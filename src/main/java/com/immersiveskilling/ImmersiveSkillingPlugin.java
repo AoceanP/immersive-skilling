@@ -114,7 +114,7 @@ import net.runelite.client.util.ImageUtil;
 public class ImmersiveSkillingPlugin extends Plugin
 {
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String VERSION = "1.6.0";
+	static final String PLUGIN_VERSION = "1.6.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -131,7 +131,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** Ambient sparks and chips keep going this long (seconds) after the last item. */
 	static final double AMBIENT_SECONDS = 6;
 	/** One tile, in the game's local units. */
-	private static final int TILE = Units.TILE;
+	private static final int TILE_SIZE = Units.TILE_SIZE;
 	/** Height of your hands, where items leave from and fly back into your pack. */
 	static final int HAND_HEIGHT = 80;
 	/** How far in front of you made items appear, in local units. */
@@ -592,7 +592,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether two spots are on the same tile.
-	 * FUNCTION: Both differences must be within TILE / 2.
+	 * FUNCTION: Both differences must be within TILE_SIZE / 2.
 	 * WHY: A stump's position can be a little off the tree's, especially for big trees.
 	 * PRE: All values are local units.
 	 * POST: Nothing changes.
@@ -601,7 +601,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	static boolean sameSpot(double ax, double ay, double bx, double by)
 	{
-		return Math.abs(ax - bx) <= TILE / 2 && Math.abs(ay - by) <= TILE / 2;
+		return Math.abs(ax - bx) <= TILE_SIZE / 2 && Math.abs(ay - by) <= TILE_SIZE / 2;
 	}
 
 	/**
@@ -638,7 +638,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a tree falling or rock crumbling for the panel's button.
-	 * FUNCTION: clientThread.invokeLater() moves it to the client thread, and it plays deplete() one TILE in front
+	 * FUNCTION: clientThread.invokeLater() moves it to the client thread, and it plays deplete() one TILE_SIZE in front
 	 * of you if you're logged in.
 	 * WHY: So you can see the effect without finding a tree that's about to fall.
 	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
@@ -659,7 +659,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			overlay.setView(wv.getId(), wv.getPlane());
 			double[] face = facing();
 			LocalPoint at = player.getLocalLocation();
-			deplete(activity, at.getX() + face[0] * TILE, at.getY() + face[1] * TILE, 1);
+			deplete(activity, at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE, 1);
 		});
 	}
 
@@ -789,7 +789,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		while (each.hasNext())
 		{
 			Pile pile = each.next();
-			double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE;
+			double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE_SIZE;
 			// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
 			boolean faded = fadeAfter > 0 && clock - pile.lastUsed > fadeAfter;
 			if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane || wv.getId() != pile.view
@@ -1013,7 +1013,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!ImmersiveSkillingConfig.GROUP.equals(event.getGroup()))
+		if (!ImmersiveSkillingConfig.CONFIG_GROUP.equals(event.getGroup()))
 		{
 			return;
 		}
@@ -1256,7 +1256,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (before == null || before != itemId)
 		{
 			String key = skill == Skill.WOODCUTTING ? "lastWoodcutting" : skill == Skill.FISHING ? "lastFishing" : "lastMining";
-			configManager.setConfiguration(ImmersiveSkillingConfig.GROUP, key, itemId);
+			configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, itemId);
 		}
 	}
 
@@ -1310,7 +1310,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether a potion just lost a dose (you drank it).
-	 * FUNCTION: DOSE reads the number in brackets, like "(3)". If the new item is the same potion with a lower
+	 * FUNCTION: DOSE_PATTERN reads the number in brackets, like "(3)". If the new item is the same potion with a lower
 	 * number than one that left, it was a sip. A "Vial" arriving as a "(1)" potion left is the last sip.
 	 * WHY: Drinking a potion while you skill is not making one (issue #6), so it must never play a Herblore effect.
 	 * PRE: gained is the arrived item's name; lost holds what left. Either may be null.
@@ -1324,10 +1324,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return false;
 		}
-		java.util.regex.Matcher g = DOSE.matcher(gained);
+		java.util.regex.Matcher g = DOSE_PATTERN.matcher(gained);
 		for (String name : lost)
 		{
-			java.util.regex.Matcher l = name == null ? null : DOSE.matcher(name);
+			java.util.regex.Matcher l = name == null ? null : DOSE_PATTERN.matcher(name);
 			if (l == null || !l.matches())
 			{
 				continue;
@@ -1345,7 +1345,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/** A potion's name and its dose in brackets, such as "Prayer potion(3)": group 1 is the name, group 2 the dose. */
-	private static final java.util.regex.Pattern DOSE = java.util.regex.Pattern.compile("(.+)\\((\\d)\\)");
+	private static final java.util.regex.Pattern DOSE_PATTERN = java.util.regex.Pattern.compile("(.+)\\((\\d)\\)");
 
 	/**
 	 * WHAT: Whether the plugin has effects for a skill.
@@ -1557,8 +1557,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double angle = player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
 		double fx = -Math.sin(angle);
 		double fy = -Math.cos(angle);
-		double tx = at.getX() + fx * TILE;
-		double ty = at.getY() + fy * TILE;
+		double tx = at.getX() + fx * TILE_SIZE;
+		double ty = at.getY() + fy * TILE_SIZE;
 		double now = seconds();
 		double amount = config.amount().getScale();
 		Particles particles = overlay.getParticles();
@@ -1783,7 +1783,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Which pile an item goes on.
 	 * FUNCTION: On a boat it's one key per boat. With no resource (size <= 0) it's one key beside you. Otherwise
-	 * it's the resource's tile from midX / TILE and midY / TILE, so each tree gets its own pile.
+	 * it's the resource's tile from midX / TILE_SIZE and midY / TILE_SIZE, so each tree gets its own pile.
 	 * WHY: Moving between trees should give each tree its own pile instead of one shared heap.
 	 * PRE: midX and midY are the resource's middle in local units; size is 0 when there's no resource.
 	 * POST: Nothing changes.
@@ -1800,7 +1800,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return activity + ":here:" + plane + ":" + view;
 		}
-		return activity + ":" + (int) Math.floor(midX / TILE) + "," + (int) Math.floor(midY / TILE) + ":" + plane + ":" + view;
+		return activity + ":" + (int) Math.floor(midX / TILE_SIZE) + "," + (int) Math.floor(midY / TILE_SIZE) + ":" + plane + ":" + view;
 	}
 
 	/**
@@ -1887,7 +1887,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: A free tile right beside a resource.
 	 * FUNCTION: It reads which tiles are walkable from the collision map flags (BLOCK_MOVEMENT_FULL), adds the
 	 * tiles other piles use to taken, and asks PileLayout.tileBeside() for the best one. The tile's middle is tile
-	 * * TILE + TILE / 2.0.
+	 * * TILE_SIZE + TILE_SIZE / 2.0.
 	 * WHY: Each resource's pile sits where it grew, never on another pile and never in a wall or the water.
 	 * PRE: Client thread. (midX, midY) is the resource's middle; size is its width in tiles.
 	 * POST: Nothing changes.
@@ -1907,12 +1907,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 		java.util.Set<Long> taken = new java.util.HashSet<>();
 		for (Pile each : piles)
 		{
-			taken.add(PileLayout.key((int) Math.floor(each.x / TILE), (int) Math.floor(each.y / TILE)));
+			taken.add(PileLayout.key((int) Math.floor(each.x / TILE_SIZE), (int) Math.floor(each.y / TILE_SIZE)));
 		}
 		int[] tile = PileLayout.tileBeside(midX, midY, size, at.getSceneX(), at.getSceneY(),
 			(x, y) -> x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
 				|| (flags[x][y] & CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0, taken);
-		return tile == null ? null : new double[]{tile[0] * TILE + TILE / 2.0, tile[1] * TILE + TILE / 2.0};
+		return tile == null ? null : new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0, tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
 	}
 
 	/**
@@ -2331,7 +2331,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return new double[]{cx, cy};
 		}
-		double reach = Math.min(d, Math.max(1, size) * TILE / 2.0 - 16);
+		double reach = Math.min(d, Math.max(1, size) * TILE_SIZE / 2.0 - 16);
 		return new double[]{cx + dx / d * reach, cy + dy / d * reach};
 	}
 
@@ -2393,7 +2393,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return fallback;
 		}
-		return new double[]{tile[0] * TILE + TILE / 2.0, tile[1] * TILE + TILE / 2.0};
+		return new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0, tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
 	}
 
 	/**
@@ -2778,7 +2778,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays the imp for the panel's button.
-	 * FUNCTION: On the client thread, impCollect() runs one TILE in front of you.
+	 * FUNCTION: On the client thread, impCollect() runs one TILE_SIZE in front of you.
 	 * WHY: So you can see the imp without building a pile and walking away.
 	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
 	 * POST: The imp plays.
@@ -2799,13 +2799,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 			props.setView(wv.getId());
 			double[] face = facing();
 			LocalPoint at = player.getLocalLocation();
-			impCollect(at.getX() + face[0] * TILE, at.getY() + face[1] * TILE, wv.getPlane(), at);
+			impCollect(at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE, wv.getPlane(), at);
 		});
 	}
 
 	/**
 	 * WHAT: Plays a trip hammer strike for the panel's button.
-	 * FUNCTION: On the client thread, foundryAt("trip hammer", ...) runs one TILE in front of you.
+	 * FUNCTION: On the client thread, foundryAt("trip hammer", ...) runs one TILE_SIZE in front of you.
 	 * WHY: So you can see the Giants' Foundry effect without going there.
 	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
 	 * POST: The effect plays.
@@ -2825,7 +2825,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			overlay.setView(wv.getId(), wv.getPlane());
 			double[] face = facing();
 			LocalPoint at = player.getLocalLocation();
-			foundryAt("trip hammer", at.getX() + face[0] * TILE, at.getY() + face[1] * TILE);
+			foundryAt("trip hammer", at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE);
 		});
 	}
 
@@ -2925,7 +2925,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			LocalPoint at = player.getLocalLocation();
 			double[] face = facing();
-			toss(ItemID.PAYDIRT, "Pay-dirt", 1, at.getX(), at.getY(), HAND_HEIGHT, at.getX() + face[0] * TILE, at.getY() + face[1] * TILE,
+			toss(ItemID.PAYDIRT, "Pay-dirt", 1, at.getX(), at.getY(), HAND_HEIGHT, at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE,
 				40, Particles.Kind.DUST, false, client.getTickCount());
 		});
 	}
@@ -3074,7 +3074,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		// A new fire lights on your own tile; a brazier or campfire is a tile or two away.
 		double x = fire != null ? fire.getX() : at.getX();
 		double y = fire != null ? fire.getY() : at.getY();
-		boolean onYourTile = Math.hypot(x - at.getX(), y - at.getY()) < TILE / 2.0;
+		boolean onYourTile = Math.hypot(x - at.getX(), y - at.getY()) < TILE_SIZE / 2.0;
 		double fromX = onYourTile ? at.getX() + fx * 90 : at.getX();
 		double fromY = onYourTile ? at.getY() + fy * 90 : at.getY();
 		if (config.tossedLog())
@@ -3197,8 +3197,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if ("deliver".equals(kind))
 		{
 			LocalPoint table = findObjectWithin(4, "ledger table");
-			double x = table != null ? table.getX() : at.getX() + fx * TILE;
-			double y = table != null ? table.getY() : at.getY() + fy * TILE;
+			double x = table != null ? table.getX() : at.getX() + fx * TILE_SIZE;
+			double y = table != null ? table.getY() : at.getY() + fy * TILE_SIZE;
 			if (config.cargoFlight())
 			{
 				Props.Prop crate = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), HAND_HEIGHT,
@@ -3217,8 +3217,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if ("sort".equals(kind))
 		{
 			LocalPoint station = findObjectWithin(6, "salvaging station");
-			double x = station != null ? station.getX() : at.getX() + fx * TILE;
-			double y = station != null ? station.getY() : at.getY() + fy * TILE;
+			double x = station != null ? station.getX() : at.getX() + fx * TILE_SIZE;
+			double y = station != null ? station.getY() : at.getY() + fy * TILE_SIZE;
 			if (config.salvageHaul())
 			{
 				// The salvage breaks open: splinters and dust, and the find pops out to you.
@@ -3239,8 +3239,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		// Salvage: up from the hook, dripping, and onto the pile on deck.
 		LocalPoint hook = findObjectWithin(8, "salvaging hook");
-		double x = hook != null ? hook.getX() : at.getX() + fx * TILE;
-		double y = hook != null ? hook.getY() : at.getY() + fy * TILE;
+		double x = hook != null ? hook.getX() : at.getX() + fx * TILE_SIZE;
+		double y = hook != null ? hook.getY() : at.getY() + fy * TILE_SIZE;
 		if (config.seaSpray())
 		{
 			particles.burst(Particles.Kind.DROPLET, x, y, 20, 12, amount);
@@ -3358,7 +3358,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether a Crafting product shines.
-	 * FUNCTION: Uncut gems return false. Anything with a word from SHINY in its name returns true.
+	 * FUNCTION: Uncut gems return false. Anything with a word from SHINY_WORDS in its name returns true.
 	 * WHY: Shiny things glint; leather and pottery get dust instead.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
@@ -3372,7 +3372,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return false;
 		}
-		for (String word : SHINY)
+		for (String word : SHINY_WORDS)
 		{
 			if (name.contains(word))
 			{
@@ -3383,7 +3383,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/** Words that make a Crafting product shine: gems, precious metals, glass and jewellery. */
-	private static final String[] SHINY = {"opal", "jade", "topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone",
+	private static final String[] SHINY_WORDS = {"opal", "jade", "topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone",
 		"onyx", "zenyte", "gold", "silver", "glass", "orb", "ring", "amulet", "necklace", "bracelet", "tiara"};
 
 	/**
@@ -3802,7 +3802,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		List<RareLog.Achievement> unlocked = rareLog.record(activity.skillName(), itemName, System.currentTimeMillis());
 		if (rareProfile != null)
 		{
-			configManager.setRSProfileConfiguration(ImmersiveSkillingConfig.GROUP, RARE_LOG_KEY, rareLog.save());
+			configManager.setRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY, rareLog.save());
 		}
 		for (int i = 0; i < unlocked.size(); i++)
 		{
@@ -3845,7 +3845,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (key != null && !key.equals(rareProfile))
 		{
 			rareProfile = key;
-			rareLog = RareLog.load(configManager.getRSProfileConfiguration(ImmersiveSkillingConfig.GROUP, RARE_LOG_KEY));
+			rareLog = RareLog.load(configManager.getRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY));
 			refreshPanel();
 		}
 	}
@@ -3942,7 +3942,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		double now = seconds();
 		if (now - lastActivityTime > AMBIENT_SECONDS || player.getAnimation() == -1
-			|| lastStandPoint == null || player.getLocalLocation().distanceTo(lastStandPoint) > TILE)
+			|| lastStandPoint == null || player.getLocalLocation().distanceTo(lastStandPoint) > TILE_SIZE)
 		{
 			return;
 		}

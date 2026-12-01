@@ -43,7 +43,7 @@ import net.runelite.client.config.ConfigSection;
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
-@ConfigGroup(ImmersiveSkillingConfig.GROUP)
+@ConfigGroup(ImmersiveSkillingConfig.CONFIG_GROUP)
 public interface ImmersiveSkillingConfig extends Config
 {
 	/**
@@ -55,7 +55,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	String GROUP = "immersiveskilling";
+	String CONFIG_GROUP = "immersiveskilling";
 
 	/**
 	 * WHAT: How many items a pile can hold, from 1 to 10.
@@ -196,7 +196,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 */
 	enum Amount
 	{
-		SUBTLE("Subtle", 0.5), NORMAL("Normal", 1.0), LOTS("Lots", 1.8);
+		SUBTLE_COLOUR("Subtle", 0.5), NORMAL("Normal", 1.0), LOTS("Lots", 1.8);
 
 		private final String label;
 		private final double scale;

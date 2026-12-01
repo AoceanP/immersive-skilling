@@ -26,7 +26,7 @@ package com.immersiveskilling;
 
 /**
  * WHAT: The game's measuring units, given names so the rest of the plugin never has to write 128 or 2048.
- * FUNCTION: TILE = 128 is how many units wide one tile is, so anything times TILE is a distance in tiles.
+ * FUNCTION: TILE_SIZE = 128 is how many units wide one tile is, so anything times TILE_SIZE is a distance in tiles.
  * FULL_TURN = 2048 is one full spin in the game's rotation numbers, which is why a quarter turn is 512 and
  * half a turn is 1024. TURN_MASK = 2047 is used as "& TURN_MASK" to wrap any rotation back into 0 to 2047.
  * NORMAL_SCALE = 128 is how the game says "normal size" for a model, so 64 would be half size.
@@ -39,9 +39,9 @@ package com.immersiveskilling;
 final class Units
 {
 	/** One tile, in the game's local units. */
-	static final int TILE = 128;
-	/** Half a tile: the middle of a tile is at TILE * x + HALF_TILE. */
-	static final int HALF_TILE = TILE / 2;
+	static final int TILE_SIZE = 128;
+	/** Half a tile: the middle of a tile is at TILE_SIZE * x + HALF_TILE. */
+	static final int HALF_TILE = TILE_SIZE / 2;
 	/** One full turn in the game's rotation units. */
 	static final int FULL_TURN = 2048;
 	/** Half a turn: facing the opposite way. */

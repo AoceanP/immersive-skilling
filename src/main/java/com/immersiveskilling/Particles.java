@@ -46,11 +46,11 @@ import java.util.Random;
 final class Particles
 {
 	/** The most particles alive at once, so a busy moment can never pile up thousands of them. */
-	static final int MAX = 400;
+	static final int MAX_PARTICLES = 400;
 	/** The longest step update() takes at once, in seconds. */
 	static final double MAX_STEP = 0.1;
 	/** How much sideways speed a falling particle keeps when it hits the ground. */
-	static final double SKID = 0.6;
+	static final double SKID_KEEP = 0.6;
 	/** The widest random spin a burst gives, in radians per second (from -7 to +7). */
 	static final double SPIN_RANGE = 14;
 
@@ -200,8 +200,8 @@ final class Particles
 				// Things that fall stop on the ground and slide a little.
 				p.z = 0;
 				p.vz = 0;
-				p.vx *= SKID;
-				p.vy *= SKID;
+				p.vx *= SKID_KEEP;
+				p.vy *= SKID_KEEP;
 			}
 		}
 	}
@@ -239,7 +239,7 @@ final class Particles
 	 */
 	void single(Kind kind, double x, double y, double z, int rgb, float size, double life)
 	{
-		if (live.size() >= MAX || (kind == Kind.RIPPLE && !rings))
+		if (live.size() >= MAX_PARTICLES || (kind == Kind.RIPPLE && !rings))
 		{
 			return;
 		}
@@ -259,14 +259,14 @@ final class Particles
 	 *   5. size: how big it's drawn.
 	 * WHY: One call per chop or hammer strike gives a natural-looking spray, and every kind's tuning lives here.
 	 * PRE: Client thread. n is the count at Normal; amount is the Effect amount (0.5 Subtle, 1 Normal, 1.8 Lots).
-	 * POST: New particles are added, up to MAX.
+	 * POST: New particles are added, up to MAX_PARTICLES.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
 	void burst(Kind kind, double x, double y, double z, int n, double amount)
 	{
 		int count = (int) Math.round(n * amount);
-		for (int i = 0; i < count && live.size() < MAX; i++)
+		for (int i = 0; i < count && live.size() < MAX_PARTICLES; i++)
 		{
 			double angle = random.nextDouble() * Math.PI * 2;
 			double speed;

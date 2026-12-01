@@ -44,7 +44,7 @@ import java.util.function.BiPredicate;
 final class PileLayout
 {
 	/** Spacing between items in a row, and height of one layer, in local units. */
-	static final int SPACING = 26;
+	static final int ITEM_SPACING = 26;
 	static final int LAYER_HEIGHT = 14;
 
 	/**
@@ -154,7 +154,7 @@ final class PileLayout
 			layer += pos;
 			pos = 0;
 		}
-		int offset = (pos * 2 - (count - 1)) * SPACING / 2;
+		int offset = (pos * 2 - (count - 1)) * ITEM_SPACING / 2;
 		boolean across = layer % 2 == 1;
 		// A little unevenness, the same every time, so it looks stacked by hand.
 		int wobble = index * 37 % 9 - 4;
@@ -270,8 +270,8 @@ final class PileLayout
 		java.util.Set<Long> taken)
 	{
 		double half = Math.max(1, size) * (double) Units.HALF_TILE;
-		int cx = (int) Math.floor(midX / Units.TILE);
-		int cy = (int) Math.floor(midY / Units.TILE);
+		int cx = (int) Math.floor(midX / Units.TILE_SIZE);
+		int cy = (int) Math.floor(midY / Units.TILE_SIZE);
 		int reach = Math.max(1, size) / 2 + 2;
 		int[] best = null;
 		long bestDistance = Long.MAX_VALUE;
@@ -279,10 +279,10 @@ final class PileLayout
 		{
 			for (int y = cy - reach; y <= cy + reach; y++)
 			{
-				double ax = Math.abs(x * Units.TILE + Units.HALF_TILE - midX);
-				double ay = Math.abs(y * Units.TILE + Units.HALF_TILE - midY);
+				double ax = Math.abs(x * Units.TILE_SIZE + Units.HALF_TILE - midX);
+				double ay = Math.abs(y * Units.TILE_SIZE + Units.HALF_TILE - midY);
 				boolean onResource = ax < half && ay < half;
-				boolean beside = ax < half + Units.TILE && ay < half + Units.TILE;
+				boolean beside = ax < half + Units.TILE_SIZE && ay < half + Units.TILE_SIZE;
 				if (onResource || !beside || (x == px && y == py) || taken.contains(key(x, y)) || blocked.test(x, y))
 				{
 					continue;

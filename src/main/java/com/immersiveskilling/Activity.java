@@ -74,7 +74,7 @@ enum Activity
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final java.util.regex.Pattern JEWELLERY = java.util.regex.Pattern.compile(
+	private static final java.util.regex.Pattern JEWELLERY_PATTERN = java.util.regex.Pattern.compile(
 		".*\\b(ring|necklace|amulet|bracelet)\\b.*");
 
 	/**
@@ -403,7 +403,7 @@ enum Activity
 	/**
 	 * WHAT: Which item-changing spell you just cast.
 	 * FUNCTION: Coins return null, since alching has its own effect. Then, for each lost item: a bar from ore is
-	 * "superheat", a plank from logs is "plank", and "bolts (e)" from bolts is "bolts". Jewellery that JEWELLERY
+	 * "superheat", a plank from logs is "plank", and "bolts (e)" from bolts is "bolts". Jewellery that JEWELLERY_PATTERN
 	 * matches is "string" when it ends in " (u)", and "enchant" otherwise.
 	 * WHY: These spells swap one item for another, and some also give other skills' XP (Superheat gives Smithing,
 	 * String Jewellery gives Crafting). Spotting the spell first stops them being mistaken for smelting or
@@ -439,7 +439,7 @@ enum Activity
 			{
 				return "bolts";
 			}
-			if (JEWELLERY.matcher(used).matches() && !used.equals(name))
+			if (JEWELLERY_PATTERN.matcher(used).matches() && !used.equals(name))
 			{
 				return used.endsWith(" (u)") ? "string" : "enchant";
 			}

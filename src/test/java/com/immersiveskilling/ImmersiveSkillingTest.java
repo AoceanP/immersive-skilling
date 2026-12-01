@@ -571,7 +571,7 @@ public class ImmersiveSkillingTest
 		assertEquals(2, log.skills());
 		assertEquals(4, log.count("Woodcutting"));
 		assertEquals("Newest first", "Raw lobster", log.recent().get(0).item);
-		assertEquals(RareLog.RECENT, log.recent().size());
+		assertEquals(RareLog.RECENT_KEPT, log.recent().size());
 		for (String skill : new String[]{"Mining", "Prayer", "Magic"})
 		{
 			log.record(skill, "x", 20);
@@ -609,7 +609,7 @@ public class ImmersiveSkillingTest
 		{
 			skills.add(a.skillName());
 		}
-		assertEquals("Every skill with a rare moment, counted once", RareLog.SKILLS, skills.size());
+		assertEquals("Every skill with a rare moment, counted once", RareLog.SKILL_COUNT, skills.size());
 	}
 
 	@Test
@@ -647,7 +647,7 @@ public class ImmersiveSkillingTest
 		{
 			p.burst(Particles.Kind.CHIP, 0, 0, 50, 10, 1.0);
 		}
-		assertEquals(Particles.MAX, p.getLive().size());
+		assertEquals(Particles.MAX_PARTICLES, p.getLive().size());
 	}
 
 	@Test
@@ -746,8 +746,8 @@ public class ImmersiveSkillingTest
 	{
 		String props = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("runelite-plugin.properties")),
 			java.nio.charset.StandardCharsets.UTF_8);
-		assertTrue("Bump ImmersiveSkillingPlugin.VERSION with the release",
-			props.contains("version=" + ImmersiveSkillingPlugin.VERSION));
+		assertTrue("Bump ImmersiveSkillingPlugin.PLUGIN_VERSION with the release",
+			props.contains("version=" + ImmersiveSkillingPlugin.PLUGIN_VERSION));
 	}
 
 	@Test
@@ -755,7 +755,7 @@ public class ImmersiveSkillingTest
 	{
 		String link = ImmersiveSkillingPanel.bugLink();
 		assertTrue(link.startsWith("https://github.com/AoceanP/immersive-skilling/issues/new?labels=bug&body="));
-		assertTrue(link.contains("Plugin%20version%3A%20" + ImmersiveSkillingPlugin.VERSION + "%0A"));
+		assertTrue(link.contains("Plugin%20version%3A%20" + ImmersiveSkillingPlugin.PLUGIN_VERSION + "%0A"));
 		assertFalse("No raw spaces or new lines in a link", link.contains(" ") || link.contains("\n"));
 		assertEquals("a%20b%0Ac%3A%28d%29", ImmersiveSkillingPanel.encode("a b\nc:(d)"));
 	}

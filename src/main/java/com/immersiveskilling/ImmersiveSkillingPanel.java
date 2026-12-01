@@ -84,7 +84,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final String ISSUES = "https://github.com/AoceanP/immersive-skilling/issues/new";
+	private static final String ISSUES_LINK = "https://github.com/AoceanP/immersive-skilling/issues/new";
 	/**
 	 * WHAT: The background colour of every card.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -93,7 +93,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color CARD = ColorScheme.DARKER_GRAY_COLOR;
+	private static final Color CARD_COLOUR = ColorScheme.DARKER_GRAY_COLOR;
 	/**
 	 * WHAT: The darker colour behind buttons, selectors and the progress bar.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -102,7 +102,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color SLOT = new Color(22, 22, 22);
+	private static final Color SLOT_COLOUR = new Color(22, 22, 22);
 	/**
 	 * WHAT: The colour for titles and button text.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -111,7 +111,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color TEXT = Color.WHITE;
+	private static final Color TEXT_COLOUR = Color.WHITE;
 	/**
 	 * WHAT: The colour for setting names and normal small text.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -120,7 +120,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color MUTED = new Color(168, 168, 168);
+	private static final Color MUTED_COLOUR = new Color(168, 168, 168);
 	/**
 	 * WHAT: The colour for hints and the quietest text.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -129,7 +129,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color SUBTLE = new Color(118, 118, 118);
+	private static final Color SUBTLE_COLOUR = new Color(118, 118, 118);
 	/**
 	 * WHAT: The colour for "on": switches, "showing", and finished goals.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -138,12 +138,12 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color GREEN = new Color(96, 220, 140);
+	private static final Color GREEN_COLOUR = new Color(96, 220, 140);
 	/** A button under the mouse, the chosen option in a selector, an off switch, and the pile bar's fill. */
-	private static final Color HOVER = new Color(44, 44, 44);
-	private static final Color CHOSEN = new Color(88, 62, 28);
-	private static final Color OFF = new Color(70, 70, 70);
-	private static final Color FILL = new Color(160, 110, 60);
+	private static final Color HOVER_COLOUR = new Color(44, 44, 44);
+	private static final Color CHOSEN_COLOUR = new Color(88, 62, 28);
+	private static final Color OFF_COLOUR = new Color(70, 70, 70);
+	private static final Color FILL_COLOUR = new Color(160, 110, 60);
 	/** How round the corners are on cards, selector bars and buttons. */
 	private static final int CARD_ROUND = 12;
 	private static final int BAR_ROUND = 10;
@@ -156,7 +156,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	private static final Color ORANGE = ColorScheme.BRAND_ORANGE;
+	private static final Color ORANGE_COLOUR = ColorScheme.BRAND_ORANGE;
 
 	private final ImmersiveSkillingPlugin plugin;
 	private final ImmersiveSkillingConfig config;
@@ -173,12 +173,12 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private final List<Runnable> refreshers = new ArrayList<>();
 
-	private final JLabel statusTitle = bold("Nothing showing yet", TEXT);
-	private final JLabel statusState = small("", GREEN);
-	private final JLabel statusDetail = small("Start skilling, or try a Preview.", SUBTLE);
+	private final JLabel statusTitle = bold("Nothing showing yet", TEXT_COLOUR);
+	private final JLabel statusState = small("", GREEN_COLOUR);
+	private final JLabel statusDetail = small("Start skilling, or try a Preview.", SUBTLE_COLOUR);
 	private final Bar statusBar = new Bar();
 	private final JLabel pauseButton;
-	private final RoundPanel statusCard = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD, CARD_ROUND);
+	private final RoundPanel statusCard = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD_COLOUR, CARD_ROUND);
 
 	/**
 	 * WHAT: Builds the whole panel.
@@ -210,8 +210,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 		header.setOpaque(false);
 		JPanel titles = new JPanel(new GridLayout(2, 1));
 		titles.setOpaque(false);
-		titles.add(bold("Immersive Skilling", TEXT));
-		titles.add(small("Visual only. Only you can see it.", SUBTLE));
+		titles.add(bold("Immersive Skilling", TEXT_COLOUR));
+		titles.add(small("Visual only. Only you can see it.", SUBTLE_COLOUR));
 		header.add(titles, BorderLayout.CENTER);
 		header.add(toggle("enabled", config::enabled), BorderLayout.EAST);
 		stack.add(header);
@@ -318,7 +318,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		stack.add(rareCard());
 
 		RoundPanel general = card();
-		general.add(bold("General", TEXT));
+		general.add(bold("General", TEXT_COLOUR));
 		// Pile settings first, together, then the effects themselves.
 		general.add(segmented("Pile size", "pileSize", ImmersiveSkillingConfig.PileSize.values(), config::pileSize));
 		general.add(row("Piles for made items", "productionPiles", config::productionPiles));
@@ -336,8 +336,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 		stack.add(general);
 
 		RoundPanel fun = card();
-		fun.add(bold("Just for fun", TEXT));
-		fun.add(small("Extras, off until you turn them on", MUTED));
+		fun.add(bold("Just for fun", TEXT_COLOUR));
+		fun.add(small("Extras, off until you turn them on", MUTED_COLOUR));
 		fun.add(row("Imp collects piles", "impCollector", config::impCollector));
 		fun.add(button("Preview imp", "An imp collects a pile in front of you", plugin::previewImp));
 		stack.add(fun);
@@ -347,7 +347,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		feedback.add(button("Report bug", "Opens the plugin's GitHub page to report a bug",
 			() -> LinkBrowser.browse(bugLink())));
 		feedback.add(button("Suggest", "Opens the plugin's GitHub page to suggest a feature",
-			() -> LinkBrowser.browse(ISSUES + "?labels=enhancement")));
+			() -> LinkBrowser.browse(ISSUES_LINK + "?labels=enhancement")));
 		stack.add(feedback);
 
 		// Seventeen cards don't fit any screen, so the panel scrolls; it always fills the sidebar's width.
@@ -396,7 +396,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			String hint = plugin.getHint();
 			statusTitle.setText("Nothing showing yet");
 			statusState.setText(paused ? "paused" : "");
-			statusState.setForeground(ORANGE);
+			statusState.setForeground(ORANGE_COLOUR);
 			// The tip is a sentence, so it wraps to the card's width instead of running off it.
 			statusDetail.setText(hint.isEmpty() ? "Start skilling, or try a Preview."
 				: "<html><body style='width:130px'>" + hint + "</body></html>");
@@ -407,13 +407,13 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			statusTitle.setText(activity);
 			statusState.setText(paused ? "paused" : "● showing");
-			statusState.setForeground(paused ? ORANGE : GREEN);
+			statusState.setForeground(paused ? ORANGE_COLOUR : GREEN_COLOUR);
 			int count = plugin.getStatusCount();
 			int cap = plugin.getStatusCap();
 			statusDetail.setText(cap > 0 ? "Pile: " + count + " / " + cap : "Effects playing as you work");
 			statusBar.setVisible(cap > 0);
 			statusBar.setFill(cap > 0 ? count / (double) cap : 0);
-			statusCard.outline(paused ? ORANGE : GREEN);
+			statusCard.outline(paused ? ORANGE_COLOUR : GREEN_COLOUR);
 		}
 		revalidate();
 		repaint();
@@ -422,7 +422,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	/**
 	 * WHAT: The link for a new bug report, with questions filled in.
 	 * FUNCTION: It writes the version and two questions into body, runs it through encode(), and adds it to the
-	 * ISSUES link with ?labels=bug.
+	 * ISSUES_LINK link with ?labels=bug.
 	 * WHY: Bug reports are far more useful when they say which version and which skill, so the form asks up front.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -431,10 +431,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	static String bugLink()
 	{
-		String body = "Plugin version: " + ImmersiveSkillingPlugin.VERSION + "\n\n"
+		String body = "Plugin version: " + ImmersiveSkillingPlugin.PLUGIN_VERSION + "\n\n"
 			+ "What happened:\n\n"
 			+ "Which skill and where (for example fishing from a boat):\n";
-		return ISSUES + "?labels=bug&body=" + encode(body);
+		return ISSUES_LINK + "?labels=bug&body=" + encode(body);
 	}
 
 	/**
@@ -498,8 +498,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private RoundPanel rareCard()
 	{
-		JLabel totals = small("", MUTED);
-		JLabel skills = small("", MUTED);
+		JLabel totals = small("", MUTED_COLOUR);
+		JLabel skills = small("", MUTED_COLOUR);
 		JPanel goals = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 		goals.setOpaque(false);
 		List<Runnable> goalRefreshers = new ArrayList<>();
@@ -507,9 +507,9 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			JPanel r = new JPanel(new BorderLayout(6, 0));
 			r.setOpaque(false);
-			JLabel name = small(a.getTitle(), SUBTLE);
+			JLabel name = small(a.getTitle(), SUBTLE_COLOUR);
 			name.setToolTipText(a.getDescription());
-			JLabel progress = small("", SUBTLE);
+			JLabel progress = small("", SUBTLE_COLOUR);
 			r.add(name, BorderLayout.CENTER);
 			r.add(progress, BorderLayout.EAST);
 			goals.add(r);
@@ -517,25 +517,25 @@ class ImmersiveSkillingPanel extends PluginPanel
 			{
 				RareLog log = plugin.getRareLog();
 				boolean done = log.has(a);
-				name.setForeground(done ? GREEN : MUTED);
+				name.setForeground(done ? GREEN_COLOUR : MUTED_COLOUR);
 				progress.setText(done ? "Done" : a.progress(log.total(), log.skills()) + " / " + a.getTarget());
-				progress.setForeground(done ? GREEN : SUBTLE);
+				progress.setForeground(done ? GREEN_COLOUR : SUBTLE_COLOUR);
 			});
 		}
-		JLabel latestTitle = small("Latest golden items", TEXT);
+		JLabel latestTitle = small("Latest golden items", TEXT_COLOUR);
 		JPanel latest = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 		latest.setOpaque(false);
-		JLabel[] lines = new JLabel[RareLog.RECENT];
+		JLabel[] lines = new JLabel[RareLog.RECENT_KEPT];
 		for (int i = 0; i < lines.length; i++)
 		{
-			lines[i] = small("", MUTED);
+			lines[i] = small("", MUTED_COLOUR);
 			latest.add(lines[i]);
 		}
 		refreshers.add(() ->
 		{
 			RareLog log = plugin.getRareLog();
 			totals.setText("Total " + log.total() + "   This session " + plugin.getRareCount());
-			skills.setText("Skills " + log.skills() + " / " + RareLog.SKILLS);
+			skills.setText("Skills " + log.skills() + " / " + RareLog.SKILL_COUNT);
 			goalRefreshers.forEach(Runnable::run);
 			List<RareLog.Entry> recent = log.recent();
 			for (int i = 0; i < lines.length; i++)
@@ -548,7 +548,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			() -> plugin.getRareLog().total() + " found",
 			row("Rare moments", "rareMoments", config::rareMoments),
 			segmented("How rare", "rareChance", ImmersiveSkillingConfig.RareChance.values(), config::rareChance),
-			totals, skills, small("Achievements", TEXT), goals, latestTitle, latest,
+			totals, skills, small("Achievements", TEXT_COLOUR), goals, latestTitle, latest,
 			button("Preview a rare one", "Plays a rare moment for the last skill you did", plugin::previewRare));
 	}
 
@@ -607,14 +607,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		RoundPanel c = card();
 		JPanel head = new JPanel(new BorderLayout(6, 0));
 		head.setOpaque(false);
-		head.add(bold(title, TEXT), BorderLayout.CENTER);
-		JLabel count = small("", SUBTLE);
+		head.add(bold(title, TEXT_COLOUR), BorderLayout.CENTER);
+		JLabel count = small("", SUBTLE_COLOUR);
 		head.add(count, BorderLayout.EAST);
 		c.add(head);
 		JPanel sub = new JPanel(new BorderLayout(6, 0));
 		sub.setOpaque(false);
-		sub.add(small(what, SUBTLE), BorderLayout.CENTER);
-		JLabel showHide = small("Show", ORANGE);
+		sub.add(small(what, SUBTLE_COLOUR), BorderLayout.CENTER);
+		JLabel showHide = small("Show", ORANGE_COLOUR);
 		sub.add(showHide, BorderLayout.EAST);
 		c.add(sub);
 
@@ -671,11 +671,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 			if (status != null)
 			{
 				count.setText(status.get());
-				count.setForeground(ORANGE);
+				count.setForeground(ORANGE_COLOUR);
 				return;
 			}
 			count.setText(on + " of " + toggles.size() + " on");
-			count.setForeground(on == toggles.size() ? GREEN : on == 0 ? SUBTLE : MUTED);
+			count.setForeground(on == toggles.size() ? GREEN_COLOUR : on == 0 ? SUBTLE_COLOUR : MUTED_COLOUR);
 		});
 		return c;
 	}
@@ -706,7 +706,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A blank rounded card.
-	 * FUNCTION: A RoundPanel with CARD colour, CARD_ROUND corners and the standard padding.
+	 * FUNCTION: A RoundPanel with CARD_COLOUR colour, CARD_ROUND corners and the standard padding.
 	 * WHY: Every card in the panel starts from the same look.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -715,7 +715,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private static RoundPanel card()
 	{
-		RoundPanel c = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD, CARD_ROUND);
+		RoundPanel c = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD_COLOUR, CARD_ROUND);
 		c.setBorder(BorderFactory.createEmptyBorder(7, 8, 8, 8));
 		return c;
 	}
@@ -733,14 +733,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		JPanel r = new JPanel(new BorderLayout(6, 0));
 		r.setOpaque(false);
-		r.add(small(label, MUTED), BorderLayout.CENTER);
+		r.add(small(label, MUTED_COLOUR), BorderLayout.CENTER);
 		r.add(toggle(key, value), BorderLayout.EAST);
 		return r;
 	}
 
 	/**
 	 * WHAT: An on/off switch tied to a setting.
-	 * FUNCTION: Clicking it calls configManager.setConfiguration(GROUP, key, !value.getAsBoolean()), saving the
+	 * FUNCTION: Clicking it calls configManager.setConfiguration(CONFIG_GROUP, key, !value.getAsBoolean()), saving the
 	 * opposite of what it is now, then refresh(). Its refresher keeps it showing the real value.
 	 * WHY: Writing straight to RuneLite's settings means the panel and the settings screen always agree.
 	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
@@ -766,7 +766,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
-				configManager.setConfiguration(ImmersiveSkillingConfig.GROUP, key, !value.getAsBoolean());
+				configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, !value.getAsBoolean());
 				refresh();
 			}
 		});
@@ -777,7 +777,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	/**
 	 * WHAT: A row of buttons for picking one option.
 	 * FUNCTION: One RoundLabel per option, side by side in a GridLayout. Clicking one saves option.name() with
-	 * setConfiguration. Each refresher paints the chosen one CHOSEN and orange, and the rest plain.
+	 * setConfiguration. Each refresher paints the chosen one CHOSEN_COLOUR and orange, and the rest plain.
 	 * WHY: Shows every choice at once, which is quicker than a dropdown for a handful of options.
 	 * PRE: Swing thread. options are the enum's values; value reads the current choice.
 	 * POST: Each button registers its refresher.
@@ -788,8 +788,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		JPanel wrap = new JPanel(new BorderLayout(0, 3));
 		wrap.setOpaque(false);
-		wrap.add(small(label, MUTED), BorderLayout.NORTH);
-		RoundPanel bar = new RoundPanel(new GridLayout(1, options.length, 2, 0), SLOT, BAR_ROUND);
+		wrap.add(small(label, MUTED_COLOUR), BorderLayout.NORTH);
+		RoundPanel bar = new RoundPanel(new GridLayout(1, options.length, 2, 0), SLOT_COLOUR, BAR_ROUND);
 		bar.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 		for (E option : options)
 		{
@@ -811,15 +811,15 @@ class ImmersiveSkillingPanel extends PluginPanel
 				@Override
 				public void mouseReleased(MouseEvent e)
 				{
-					configManager.setConfiguration(ImmersiveSkillingConfig.GROUP, key, option.name());
+					configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, option.name());
 					refresh();
 				}
 			});
 			refreshers.add(() ->
 			{
 				boolean selected = value.get() == option;
-				cell.setBackground(selected ? CHOSEN : SLOT);
-				cell.setForeground(selected ? ORANGE : MUTED);
+				cell.setBackground(selected ? CHOSEN_COLOUR : SLOT_COLOUR);
+				cell.setForeground(selected ? ORANGE_COLOUR : MUTED_COLOUR);
 			});
 			bar.add(cell);
 		}
@@ -829,7 +829,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A rounded button that runs an action when clicked.
-	 * FUNCTION: A RoundLabel styled as a button. On hover it turns HOVER and back to SLOT when the mouse leaves. On
+	 * FUNCTION: A RoundLabel styled as a button. On hover it turns HOVER_COLOUR and back to SLOT_COLOUR when the mouse leaves. On
 	 * release it runs onClick, but only for a left click that's still on the button.
 	 * WHY: Swing's own buttons don't match RuneLite's dark look, so the panel draws its own.
 	 * PRE: Swing thread. onClick runs on the Swing thread.
@@ -841,8 +841,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		RoundLabel b = new RoundLabel(text, BUTTON_ROUND);
 		b.setFont(FontManager.getRunescapeSmallFont());
-		b.setForeground(TEXT);
-		b.setBackground(SLOT);
+		b.setForeground(TEXT_COLOUR);
+		b.setBackground(SLOT_COLOUR);
 		b.setToolTipText(tooltip);
 		b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		b.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
@@ -850,7 +850,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			/**
 			 * WHAT: Lightens the button under the mouse.
-			 * FUNCTION: b.setBackground(HOVER);
+			 * FUNCTION: b.setBackground(HOVER_COLOUR);
 			 * WHY: Shows that it can be clicked.
 			 * PRE: None.
 			 * POST: The background is lighter.
@@ -860,12 +860,12 @@ class ImmersiveSkillingPanel extends PluginPanel
 			@Override
 			public void mouseEntered(MouseEvent e)
 			{
-				b.setBackground(HOVER);
+				b.setBackground(HOVER_COLOUR);
 			}
 
 			/**
 			 * WHAT: Puts the button's colour back.
-			 * FUNCTION: b.setBackground(SLOT);
+			 * FUNCTION: b.setBackground(SLOT_COLOUR);
 			 * WHY: Ends the hover highlight.
 			 * PRE: None.
 			 * POST: The background is back to normal.
@@ -875,7 +875,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			@Override
 			public void mouseExited(MouseEvent e)
 			{
-				b.setBackground(SLOT);
+				b.setBackground(SLOT_COLOUR);
 			}
 
 			/**
@@ -1165,7 +1165,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: An on/off switch.
-	 * FUNCTION: on decides the look: GREEN with the knob on the right, or OFF with it on the left.
+	 * FUNCTION: on decides the look: GREEN_COLOUR with the knob on the right, or OFF_COLOUR with it on the left.
 	 * WHY: Checkboxes look out of place in RuneLite's dark sidebar; a switch reads at a glance.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -1222,7 +1222,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Paints the switch.
-		 * FUNCTION: It fills a rounded track, GREEN or OFF, then a white circle at w - h + 2 (on) or 2 (off).
+		 * FUNCTION: It fills a rounded track, GREEN_COLOUR or OFF_COLOUR, then a white circle at w - h + 2 (on) or 2 (off).
 		 * WHY: Custom painting is how the switch is drawn.
 		 * PRE: Swing thread.
 		 * POST: The switch is painted.
@@ -1237,7 +1237,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			int h = 14;
 			int y = (getHeight() - h) / 2;
 			int w = getWidth();
-			g2.setColor(on ? GREEN : OFF);
+			g2.setColor(on ? GREEN_COLOUR : OFF_COLOUR);
 			g2.fill(new RoundRectangle2D.Float(0, y, w, h, h, h));
 			g2.setColor(Color.WHITE);
 			g2.fill(new Ellipse2D.Float(on ? w - h + 2 : 2, y + 2, h - 4, h - 4));
@@ -1289,7 +1289,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Paints the bar.
-		 * FUNCTION: It fills the track in SLOT, then getWidth() * fill of it in FILL.
+		 * FUNCTION: It fills the track in SLOT_COLOUR, then getWidth() * fill of it in FILL_COLOUR.
 		 * WHY: Custom painting gives the rounded ends.
 		 * PRE: Swing thread.
 		 * POST: The bar is painted.
@@ -1301,9 +1301,9 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			Graphics2D g2 = (Graphics2D) g.create();
 			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setColor(SLOT);
+			g2.setColor(SLOT_COLOUR);
 			g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 6, 6));
-			g2.setColor(FILL);
+			g2.setColor(FILL_COLOUR);
 			g2.fill(new RoundRectangle2D.Float(0, 0, (float) (getWidth() * fill), getHeight(), 6, 6));
 			g2.dispose();
 		}

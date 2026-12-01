@@ -32,7 +32,7 @@ import java.util.Map;
 
 /**
  * WHAT: Your rare moments log: totals per skill, the latest few, and the goals they unlock.
- * FUNCTION: bySkill counts rare moments per skill and recent keeps the newest RECENT of them. record() adds one and
+ * FUNCTION: bySkill counts rare moments per skill and recent keeps the newest RECENT_KEPT of them. record() adds one and
  * reports any goals it just unlocked. save() writes everything into one line of text for your account's settings,
  * and load() reads it back, skipping anything damaged.
  * WHY: A 1 in 512 golden moment is worth remembering. A small log and a handful of goals give people something to
@@ -46,9 +46,9 @@ import java.util.Map;
 final class RareLog
 {
 	/** Skills that can have a rare moment (Smelting counts as Smithing, Alching as Magic). */
-	static final int SKILLS = 18;
+	static final int SKILL_COUNT = 18;
 	/** How many of the latest rare moments are kept. */
-	static final int RECENT = 5;
+	static final int RECENT_KEPT = 5;
 
 	/**
 	 * WHAT: The goals you can unlock with rare moments.
@@ -68,7 +68,7 @@ final class RareLog
 		GOLDEN_TOUCH("Golden touch", "25 rare moments", false, 25),
 		GILDED_HANDS("Gilded hands", "Rare moments in 10 skills", true, 10),
 		MIDAS("Midas", "100 rare moments", false, 100),
-		GILDED_EVERYTHING("Gilded everything", "A rare moment in every skill", true, SKILLS);
+		GILDED_EVERYTHING("Gilded everything", "A rare moment in every skill", true, SKILL_COUNT);
 
 		private final String title;
 		private final String description;
@@ -188,7 +188,7 @@ final class RareLog
 	/**
 	 * WHAT: Records a rare moment and says which goals it unlocked.
 	 * FUNCTION: It notes totalBefore and skillsBefore, then bySkill.merge(..., 1, Integer::sum) adds one to that
-	 * skill and recent.add(0, ...) puts the moment at the front. The while loop trims recent back to RECENT.
+	 * skill and recent.add(0, ...) puts the moment at the front. The while loop trims recent back to RECENT_KEPT.
 	 * Finally, any goal where had is false but the new progress reaches the target goes into unlocked.
 	 * WHY: The plugin celebrates each new achievement the moment it happens, so it needs to know exactly which ones
 	 * this rare moment tipped over the line.
@@ -203,7 +203,7 @@ final class RareLog
 		int skillsBefore = bySkill.size();
 		bySkill.merge(clean(skill), 1, Integer::sum);
 		recent.add(0, new Entry(time, clean(skill), clean(item == null ? "" : item)));
-		while (recent.size() > RECENT)
+		while (recent.size() > RECENT_KEPT)
 		{
 			recent.remove(recent.size() - 1);
 		}
@@ -244,7 +244,7 @@ final class RareLog
 	 * WHY: Used by the skill-count goals, such as "Rare moments in 5 skills".
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the number of skills, 0 to SKILLS
+	 * RETURN: the number of skills, 0 to SKILL_COUNT
 	 * THROWS: Nothing.
 	 */
 	synchronized int skills()
@@ -374,7 +374,7 @@ final class RareLog
 			for (String e : parts[1].split("\\^"))
 			{
 				String[] f = e.split("\\|", -1);
-				if (f.length != 3 || log.recent.size() >= RECENT)
+				if (f.length != 3 || log.recent.size() >= RECENT_KEPT)
 				{
 					continue;
 				}
