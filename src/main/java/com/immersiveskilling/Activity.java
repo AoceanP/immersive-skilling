@@ -29,11 +29,13 @@ import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 
 /**
- * WHAT: The skilling activities the plugin dresses up, and how each one is recognised.
- * WHY: Effects are chosen from what the game already told you this tick: which skill gave XP,
- * which item arrived in your inventory, and whether you stand by a furnace or anvil.
- * PRE: Nothing here touches the game; callers pass plain values.
- * POST: Nothing changes.
+ * WHAT: Every kind of skilling the plugin can show, and the rules for recognising each one from what the game tells
+ * us: which skill just gave XP, what item arrived, and what left your inventory at the same time.
+ * WHY: The game never says "you just chopped a log". It only says your Woodcutting XP went up and a log appeared.
+ * This enum turns those clues into "this was Woodcutting", so the plugin knows which effect to play. Keeping the
+ * rules here, as plain name checks, means they can all be tested without a game client.
+ * PRE: Item names are the game's own names; every check ignores upper and lower case.
+ * POST: Not applicable.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
@@ -60,29 +62,64 @@ enum Activity
 	COOKING("Cooking"),
 	SPELLCASTING("Spellcasting");
 
-	/** Ring, necklace, amulet or bracelet as a whole word, so "Bow string" isn't jewellery. */
+	/**
+	 * WHAT: Matches a ring, necklace, amulet or bracelet, as a whole word anywhere in the name.
+	 * WHY: Enchanting and String Jewellery both turn one piece of jewellery into another. Matching whole words
+	 * means "Bow string" isn't mistaken for jewellery.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final java.util.regex.Pattern JEWELLERY = java.util.regex.Pattern.compile(
 		".*\\b(ring|necklace|amulet|bracelet)\\b.*");
 
-	/** Fish that don't start with "raw": eels, minnows and the aerial fishing catches. */
+	/**
+	 * WHAT: Fish whose names don't start with "raw" or contain "fish": eels, minnows and the aerial fishing
+	 * catches.
+	 * WHY: Most catches are "Raw something", but these are the exceptions, and without this list they would get no
+	 * basket at all.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final java.util.Set<String> OTHER_CATCHES = new java.util.HashSet<>(java.util.Arrays.asList(
 		"infernal eel", "sacred eel", "minnow", "bluegill", "common tench", "mottled eel", "greater siren"));
 
 	private final String displayName;
 
+	/**
+	 * WHAT: Sets up an activity with the name the panel shows for it.
+	 * WHY: Each constant above passes its own name, such as "Woodcutting".
+	 * PRE: displayName is not null.
+	 * POST: The activity knows its name.
+	 * RETURN: Nothing (a constructor).
+	 * THROWS: Nothing.
+	 */
 	Activity(String displayName)
 	{
 		this.displayName = displayName;
 	}
 
+	/**
+	 * WHAT: The activity's name as people read it, such as "Smelting" or "Alching".
+	 * WHY: Shown in the panel's "What's showing now" card.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the display name
+	 * THROWS: Nothing.
+	 */
 	String getDisplayName()
 	{
 		return displayName;
 	}
 
 	/**
-	 * WHAT: The skill this activity trains, for the rare moments log.
-	 * WHY: Smelting and Smithing are both Smithing; Alching and the other spells are Magic.
+	 * WHAT: The real skill an activity belongs to. Smelting is Smithing, and Alching and Spellcasting are Magic;
+	 * everything else is its own name.
+	 * WHY: Rare moments and the rare log are counted per skill, so "Smelting" and "Smithing" must add to the same
+	 * count.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the skill's name
@@ -94,13 +131,25 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Works out which activity made an item: the skill that gave XP in the same tick, the
-	 * item's name and what you're standing next to.
-	 * WHY: XP alone isn't enough (Smithing covers both the furnace and the anvil), and an item
-	 * alone isn't either (logs can come from a bank or a trade).
-	 * PRE: skill is the skill that gained XP this tick, or null; itemName may be null.
+	 * WHAT: Works out which activity gave you an item, from the skill that just gained XP, the item's name and what
+	 * you're standing next to.
+	 *   1. Woodcutting counts logs, plus Gauntlet bark and Wintertodt roots.
+	 *   2. Fishing counts "Raw" fish, anything with "fish" in the name, leaping fish and the special catches.
+	 *   3. Mining counts anything at all, because whatever arrives with Mining XP was mined (issue #17: this is how
+	 *      Sunstone and any future rocks work).
+	 *   4. Smithing is Smelting when a bar arrives at a furnace, and Smithing when something else arrives at an
+	 *      anvil.
+	 *   5. Runecraft counts runes; Magic only counts coins (that's alching).
+	 *   6. Farming counts anything except buckets and empty pots (issue #15: emptying compost hands the bucket
+	 *      back).
+	 *   7. Cooking counts anything that isn't burnt; Fletching, Thieving, Herblore, Crafting and Hunter count
+	 *      anything.
+	 * WHY: XP alone isn't enough, because Smithing covers both the furnace and the anvil. An item alone isn't
+	 * either, because logs can come from a bank or a trade. Together they tell us what really happened.
+	 * PRE: skill is the skill that gained XP this tick, or null. itemName may be null. nearFurnace and nearAnvil
+	 * say whether one is close by.
 	 * POST: Nothing changes.
-	 * RETURN: the activity, or null if this isn't one the plugin shows
+	 * RETURN: the activity, or null if this isn't something the plugin shows
 	 * THROWS: Nothing.
 	 */
 	static Activity classify(Skill skill, String itemName, boolean nearFurnace, boolean nearAnvil)
@@ -156,9 +205,13 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The logs a tree gives, from the tree's name.
-	 * WHY: With a log basket filling, no log reaches your pack, so effects replay a log; it must be
-	 * this tree's log, not the last one you had (issue #18: redwoods showed teak).
+	 * WHAT: The logs a tree gives, worked out from the tree's name.
+	 *   1. Look for a known tree word in the name: redwood, magic, yew, mahogany, maple, teak, willow, oak or
+	 *      arctic pine. The order matters, so the more specific names are checked first.
+	 *   2. A plain "Tree", "Dead tree" or "Evergreen" gives normal logs.
+	 *   3. Anything else is unknown.
+	 * WHY: With a log basket filling, no log reaches your inventory, so the plugin has to replay a log. It must be
+	 * this tree's log, not the last one you happened to have (issue #18: redwoods showed teak).
 	 * PRE: treeName may be null.
 	 * POST: Nothing changes.
 	 * RETURN: the logs' item id, or -1 for a tree it doesn't know
@@ -185,11 +238,14 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether an arrived herb was cleaned: a clean herb in, a grimy one out.
-	 * WHY: Cleaning herbs has its own switch (issue #15), apart from making potions.
-	 * PRE: lost holds the names of what left the inventory; either may hold nulls.
+	 * WHAT: Whether an item that arrived was a herb you just cleaned: a clean herb came in while a grimy one went
+	 * out.
+	 * WHY: Cleaning herbs has its own switch (issue #15), apart from making potions, so the plugin needs to tell
+	 * the two apart.
+	 * PRE: gained is the arrived item's name. lost holds the names of what left the inventory in the same change.
+	 * Either may be null or hold nulls.
 	 * POST: Nothing changes.
-	 * RETURN: true for a cleaned herb
+	 * RETURN: true for a cleaned herb, false for anything else
 	 * THROWS: Nothing.
 	 */
 	static boolean isCleanedHerb(String gained, java.util.List<String> lost)
@@ -209,13 +265,15 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Works out which activity used up an item: Firemaking burns logs and roots, Prayer
-	 * buries or offers bones and scatters ashes, all without giving you anything back.
-	 * WHY: Every other activity is recognised by what arrives; these only by what leaves.
-	 * PRE: skill is the skill that gained XP this tick, or null; itemName may be null.
+	 * WHAT: Works out which activity used up an item without giving anything back.
+	 *   1. Firemaking burns logs, roots and kindling.
+	 *   2. Prayer buries or offers bones and scatters ashes.
+	 *   3. Construction uses planks (nails and cloth go too, but the plank is what you see fly).
+	 * WHY: Every other activity is recognised by what arrives in your inventory. These three only show up as
+	 * something leaving it.
+	 * PRE: skill is the skill that gained XP this tick, or null. itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: FIREMAKING for a burnt log, root or kindling, PRAYER for bones or ashes,
-	 * CONSTRUCTION for planks, otherwise null
+	 * RETURN: FIREMAKING, PRAYER or CONSTRUCTION, or null for anything else
 	 * THROWS: Nothing.
 	 */
 	static Activity classifyUsed(Skill skill, String itemName)
@@ -242,14 +300,16 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Which part of Sailing an item belongs to: salvage hauled up by your hook, finds
-	 * sorted out of salvage at a salvaging station, or courier crates handed over at a ledger table.
-	 * WHY: Sailing XP comes with very different items, and sorting can give almost anything, so
-	 * the item alone can't say what happened; what left the inventory with it can.
-	 * PRE: gained is the item's name (for a delivery, the crate that left); lost holds the names of
-	 * what left the inventory in the same change; used is true when nothing arrived.
+	 * WHAT: Which part of Sailing an item belongs to.
+	 *   1. If nothing arrived and a courier crate left, it's a delivery.
+	 *   2. If salvage arrived, it was hauled up by your salvaging hook.
+	 *   3. If salvage left while something else arrived, it was sorted at a salvaging station.
+	 * WHY: Sailing XP comes with very different items, and sorting salvage can give almost anything, so the item
+	 * alone can't say what happened. What left your inventory with it can.
+	 * PRE: gained is the item's name (for a delivery, the crate that left). lost holds the names of what left in
+	 * the same change. used is true when nothing arrived.
 	 * POST: Nothing changes.
-	 * RETURN: "salvage", "sort", "deliver", or null when it isn't one the plugin shows
+	 * RETURN: "salvage", "sort" or "deliver", or null when it's none of them
 	 * THROWS: Nothing.
 	 */
 	static String sailing(String gained, java.util.List<String> lost, boolean used)
@@ -281,15 +341,17 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: What an item is dropped into at a minigame: pay-dirt into the Motherlode hopper, ore
-	 * and coal onto the Blast Furnace conveyor belt, harpoonfish into a Tempoross ammunition crate,
-	 * bars into the Giants' Foundry crucible, runes into the Guardians of the Rift deposit pool and
-	 * guardian stones to the Great Guardian.
-	 * WHY: These hand-ins give no XP (or XP with nothing arriving), so they're told apart by the
-	 * item that left and the object you stand at.
+	 * WHAT: Where a minigame hand-in goes, from the item that left your inventory.
+	 *   1. Pay-dirt goes into the Motherlode hopper.
+	 *   2. Ore and coal go onto the Blast Furnace conveyor belt.
+	 *   3. Bars go into the Giants' Foundry crucible.
+	 *   4. Runes go into the Guardians of the Rift deposit pool, and guardian stones to the Great Guardian.
+	 *   5. Harpoonfish go into a Tempoross ammunition crate.
+	 * WHY: These hand-ins give no item and often no XP, so the only clue is what left your inventory while you were
+	 * standing beside the right object. The plugin then looks for an object (or creature) with this name.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: the object's (or, for "great guardian", the NPC's) name in lower case, or null
+	 * RETURN: the lower case name of the object to look for, or null when the item isn't a hand-in
 	 * THROWS: Nothing.
 	 */
 	static String depositTarget(String itemName)
@@ -323,12 +385,13 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether an item comes out of the Motherlode Mine sack: cleaned ore, coal, golden
-	 * nuggets and uncut gems.
-	 * WHY: Searching the sack gives no XP, so the haul is told apart by what arrives beside it.
+	 * WHAT: Whether an item comes out of the Motherlode Mine sack: cleaned ore, coal, golden nuggets and uncut
+	 * gems.
+	 * WHY: Collecting from the sack gives no XP, so the haul is recognised by what arrives while you're beside the
+	 * sack.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for a sack find
+	 * RETURN: true for something the sack gives
 	 * THROWS: Nothing.
 	 */
 	static boolean fromSack(String itemName)
@@ -342,14 +405,19 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Which item-changing spell was cast: Superheat (ore into a bar), Plank Make (logs into
-	 * a plank), an enchant on bolts or jewellery, or String Jewellery.
-	 * WHY: These all give Magic XP with one item swapped for another, so they're told apart by
-	 * what arrived and what left with it. Alching pays coins and is handled on its own.
-	 * PRE: gained is the name of what arrived; lost holds the names of what left in the same
-	 * change (the item and its runes); either may be null.
+	 * WHAT: Which item-changing spell turned what you lost into what you got.
+	 *   1. Coins are alching, which has its own effect, so they're skipped here.
+	 *   2. A bar from ore or coal is Superheat.
+	 *   3. A plank from logs is Plank Make.
+	 *   4. Enchanted bolts from plain bolts are a bolt enchant.
+	 *   5. A piece of jewellery turning into another is String Jewellery when the old one was unstrung "(u)", and
+	 *      an enchant otherwise.
+	 * WHY: These spells swap one item for another, and some also give other skills' XP (Superheat gives Smithing,
+	 * String Jewellery gives Crafting). Spotting the spell first stops them being mistaken for smelting or
+	 * crafting.
+	 * PRE: gained is the arrived item's name; lost holds the names of what left. Either may be null.
 	 * POST: Nothing changes.
-	 * RETURN: "superheat", "plank", "bolts", "string", "enchant", or null for anything else
+	 * RETURN: "superheat", "plank", "bolts", "string" or "enchant", or null for anything else
 	 * THROWS: Nothing.
 	 */
 	static String spell(String gained, java.util.List<String> lost)
@@ -387,11 +455,12 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The colour of the gem named in an item, for an enchant's glow.
-	 * WHY: A ruby bolt should flash red and a sapphire ring blue, not every enchant the same.
-	 * PRE: names may be null; it can hold several item names together.
+	 * WHAT: The colour of the gem named in the text: sapphire blue, emerald green, ruby red, and so on.
+	 * WHY: A ruby bolt should flash red and a sapphire ring blue. Every enchant glowing the same colour would look
+	 * flat.
+	 * PRE: names is any text holding the item names, or null.
 	 * POST: Nothing changes.
-	 * RETURN: an RGB colour; a pale blue when no gem is named
+	 * RETURN: the gem's colour as 0xRRGGBB, or a soft blue when no gem is named
 	 * THROWS: Nothing.
 	 */
 	static int gemColor(String names)
@@ -410,11 +479,11 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether an item is burnt food.
-	 * WHY: Burning food gives no XP, so it's told apart by its name, beside a range or fire.
+	 * WHAT: Whether a cooked item came out burnt (its name starts with "Burnt").
+	 * WHY: Burnt food gets a puff of dark smoke instead of the nice "cooked food lifts off" effect.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for "Burnt ..." items
+	 * RETURN: true for burnt food
 	 * THROWS: Nothing.
 	 */
 	static boolean isBurnt(String itemName)
@@ -423,11 +492,12 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether the activity builds a pile beside you.
-	 * WHY: Only gathering piles up; the rest play and fade.
+	 * WHAT: Whether this activity gathers from a resource and builds a pile beside it: Woodcutting, Fishing, Mining
+	 * and Farming.
+	 * WHY: Gathering piles up next to the tree, rock, spot or patch; everything else plays its effect and fades.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: true for woodcutting, fishing, mining and farming harvests
+	 * RETURN: true for the four gathering activities
 	 * THROWS: Nothing.
 	 */
 	boolean isGathering()
@@ -436,11 +506,11 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether the product glows hot when it's made.
-	 * WHY: Only metalwork comes out red-hot and cools; logs and fish don't.
+	 * WHAT: Whether this activity's items come out red-hot: Smelting and Smithing.
+	 * WHY: Hot items swap through heated models as they cool down.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: true for smelting and smithing
+	 * RETURN: true for Smelting and Smithing
 	 * THROWS: Nothing.
 	 */
 	boolean isHot()

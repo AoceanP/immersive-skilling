@@ -62,29 +62,104 @@ import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.LinkBrowser;
 
 /**
- * WHAT: The sidebar panel: what's showing now (with Clear and Pause), a card per skill with a
- * switch for each effect and a Preview button, shared options, and feedback links.
- * WHY: Every setting at a glance, in plain words, with a way to try each effect.
- * PRE: Swing thread only. It reads the config and calls plugin methods that hop to the client
- * thread themselves; it never touches the game directly.
+ * WHAT: The sidebar panel. From top to bottom: the title and master switch, a "What's showing now" card (with how
+ * full your pile is, Clear props and Pause), one folding card per skill with its switches and a Preview button, the
+ * Rare moments card, the General options, the Just for fun card, and Report bug and Suggest buttons.
+ * WHY: RuneLite's own settings list is long and plain. The panel puts the same settings into tidy cards with real
+ * switches, shows what the plugin is doing right now, and lets you preview any effect where you stand without
+ * having to go and train the skill.
+ * PRE: Built and refreshed on the Swing thread. The plugin calls refresh() through invokeLater.
  * POST: Not applicable.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
 class ImmersiveSkillingPanel extends PluginPanel
 {
+	/**
+	 * WHAT: The GitHub page for new issues; Report bug and Suggest open it.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final String ISSUES = "https://github.com/AoceanP/immersive-skilling/issues/new";
+	/**
+	 * WHAT: The background colour of every card.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color CARD = ColorScheme.DARKER_GRAY_COLOR;
+	/**
+	 * WHAT: The darker colour behind buttons, selectors and the progress bar.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color SLOT = new Color(22, 22, 22);
+	/**
+	 * WHAT: The colour for titles and button text.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color TEXT = Color.WHITE;
+	/**
+	 * WHAT: The colour for setting names and normal small text.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color MUTED = new Color(168, 168, 168);
+	/**
+	 * WHAT: The colour for hints and the quietest text.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color SUBTLE = new Color(118, 118, 118);
+	/**
+	 * WHAT: The colour for "on": switches, "showing", and finished goals.
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color GREEN = new Color(96, 220, 140);
+	/**
+	 * WHAT: RuneLite's orange, for Show/Hide, the chosen option and "paused".
+	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final Color ORANGE = ColorScheme.BRAND_ORANGE;
 
 	private final ImmersiveSkillingPlugin plugin;
 	private final ImmersiveSkillingConfig config;
 	private final ConfigManager configManager;
+	/**
+	 * WHAT: One small job per switch, selector and card that updates it from the current settings.
+	 * WHY: Each control registers its own refresher when it's built, so refresh() can update everything without
+	 * knowing about every control by name.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private final List<Runnable> refreshers = new ArrayList<>();
 
 	private final JLabel statusTitle = bold("Nothing showing yet", TEXT);
@@ -94,6 +169,23 @@ class ImmersiveSkillingPanel extends PluginPanel
 	private final JLabel pauseButton;
 	private final RoundPanel statusCard = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD, 12);
 
+	/**
+	 * WHAT: Builds the whole panel, card by card.
+	 *   1. The header: the plugin's name, "Visual only", and the master switch.
+	 *   2. The "What's showing now" card with its progress bar and the Clear props and Pause buttons.
+	 *   3. A folding card per skill, each with its switches and a Preview button.
+	 *   4. The Minigames and Rare moments cards.
+	 *   5. The General card: pile settings first, then pops, effect amount, ground rings and level-ups.
+	 *   6. The Just for fun card with the imp and its preview.
+	 *   7. Report bug and Suggest buttons.
+	 *   8. Everything goes into a scroll pane that always fills the sidebar's width, then refresh() fills in the
+	 *      current values.
+	 * WHY: Built once when the plugin starts; after that only refresh() runs.
+	 * PRE: Swing thread. plugin, config and configManager are the running plugin's.
+	 * POST: The panel is ready to show in the sidebar.
+	 * RETURN: Nothing (a constructor).
+	 * THROWS: Nothing.
+	 */
 	ImmersiveSkillingPanel(ImmersiveSkillingPlugin plugin, ImmersiveSkillingConfig config, ConfigManager configManager)
 	{
 		super(false);
@@ -264,10 +356,17 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: Redraws every switch and selector from the config, and the status card from the plugin.
-	 * WHY: Settings can change from RuneLite's own config page too; the panel follows them.
+	 * WHAT: Updates every switch and selector from the settings, and the status card from what the plugin is doing.
+	 *   1. Run every control's refresher.
+	 *   2. Set the Pause button to say Pause or Resume.
+	 *   3. If effects are off, say so and how to turn them back on.
+	 *   4. If nothing is playing yet, show the plugin's tip (such as the log basket hint) or "Start skilling".
+	 *   5. Otherwise show the activity, "showing" or "paused", and how full the pile is with its bar, with a green
+	 *      or orange outline on the card.
+	 * WHY: Settings can change from the panel, from RuneLite's settings or from another device, and the plugin's
+	 * state changes as you skill, so the panel redraws itself whenever either changes.
 	 * PRE: Swing thread.
-	 * POST: The panel shows the current state.
+	 * POST: Every control shows the current value.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -318,11 +417,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: The link for a new bug report, with the version and a few questions filled in.
-	 * WHY: A report that says the version and where it happened can be fixed straight away.
+	 * WHAT: The link for a new bug report, with the plugin's version and a few questions already filled in.
+	 * WHY: Bug reports are far more useful when they say which version and which skill, so the form asks up front.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the GitHub new-issue link
+	 * RETURN: the full link
 	 * THROWS: Nothing.
 	 */
 	static String bugLink()
@@ -334,11 +433,13 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: Escapes text for a link's query string.
-	 * WHY: The body has spaces, new lines and colons; java.net's encoder is off limits here.
+	 * WHAT: Makes text safe to put in a link: letters, digits and - _ . ~ stay as they are, and everything else
+	 * becomes %XX.
+	 * WHY: The bug report's questions contain spaces, colons and new lines, which would break the link. Written by
+	 * hand so it needs no extra library.
 	 * PRE: text is not null.
 	 * POST: Nothing changes.
-	 * RETURN: the escaped text
+	 * RETURN: the encoded text
 	 * THROWS: Nothing.
 	 */
 	static String encode(String text)
@@ -360,6 +461,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	// ---- Building blocks ---------------------------------------------------------------------
 
+	/**
+	 * WHAT: A folding skill card: its switches, plus a "Preview at your feet" button at the bottom.
+	 * WHY: Every skill card works the same way, so they're all made here.
+	 * PRE: Swing thread. rows are the card's switches and buttons.
+	 * POST: The card's controls register their refreshers.
+	 * RETURN: the card
+	 * THROWS: Nothing.
+	 */
 	private RoundPanel skillCard(String title, String what, Activity activity, JComponent... rows)
 	{
 		JComponent[] body = Arrays.copyOf(rows, rows.length + 1);
@@ -369,11 +478,15 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: The Rare moments card: the switch and chance, your totals, the achievements with
-	 * their progress, the latest golden items, and a preview button.
-	 * WHY: The log gives the rare moments a home and something to chase.
+	 * WHAT: The Rare moments card: the on/off switch and the chance, your totals, the achievements with progress,
+	 * and the latest golden items.
+	 *   1. Make a row per achievement, ticked green with "Done" when reached, or showing progress like "3 / 5".
+	 *   2. Make empty lines for the latest golden items.
+	 *   3. Register one refresher that fills in the totals, the goals and the latest items from the log.
+	 *   4. Fold it all into a card whose header shows how many you've found.
+	 * WHY: Gives the rare moments a home: something to look back on and goals to chase.
 	 * PRE: Swing thread.
-	 * POST: The card is built folded; refreshers keep it up to date.
+	 * POST: The card's refresher is registered.
 	 * RETURN: the card
 	 * THROWS: Nothing.
 	 */
@@ -433,6 +546,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 			button("Preview a rare one", "Plays a rare moment for the last skill you did", plugin::previewRare));
 	}
 
+	/**
+	 * WHAT: The Smithing card, with two previews side by side: one for the furnace and one for the anvil.
+	 * WHY: Smithing covers two different effects, so it gets two Preview buttons instead of one.
+	 * PRE: Swing thread.
+	 * POST: Nothing changes.
+	 * RETURN: the card
+	 * THROWS: Nothing.
+	 */
 	private RoundPanel metalCard()
 	{
 		JPanel previews = new JPanel(new GridLayout(1, 2, 4, 0));
@@ -447,12 +568,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: A skill card that folds: the title with how many of its effects are on, a line on
-	 * what it shows, and Show or Hide to open its switches and Preview button.
-	 * WHY: Seventeen open cards made the panel over two screens tall. Folded, every skill fits at a
-	 * glance and nothing is lost: the switches are one click away.
-	 * PRE: Swing thread. body holds the card's rows and buttons.
-	 * POST: The card is built folded; a refresher keeps its count up to date.
+	 * WHAT: A folding card whose header shows how many of its switches are on, such as "3 of 4 on".
+	 * WHY: Most cards want the switch count; this is the short way to ask for it.
+	 * PRE: Swing thread.
+	 * POST: Nothing changes.
 	 * RETURN: the card
 	 * THROWS: Nothing.
 	 */
@@ -462,10 +581,17 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: A folding card whose header shows a custom status instead of how many switches are on.
-	 * WHY: The Rare moments card's header says how many golden items you've found.
-	 * PRE: Swing thread. status may be null for the usual "2 of 2 on".
-	 * POST: The card is built folded.
+	 * WHAT: A folding card: a title, a short line about it, and a body of switches that opens and closes.
+	 *   1. Make the header: the title on the left, the count or status on the right.
+	 *   2. Make the line under it with Show (or Hide) on the right.
+	 *   3. Put the body in a holder and hide it, so a folded card takes up only two lines.
+	 *   4. Let a click anywhere on the header or the line open or close it.
+	 *   5. Register a refresher that shows the custom status if there is one, or how many switches are on, coloured
+	 *      green when all are on.
+	 * WHY: With a card per skill the panel would be very long. Folding keeps it short while showing at a glance how
+	 * much of each skill is on.
+	 * PRE: Swing thread. status may be null to show the switch count.
+	 * POST: The card's refresher is registered.
 	 * RETURN: the card
 	 * THROWS: Nothing.
 	 */
@@ -503,6 +629,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		MouseAdapter flip = new MouseAdapter()
 		{
+			/**
+			 * WHAT: Opens or closes the card's body when you click its header.
+			 * WHY: The fold toggle. The text switches between Show and Hide to match.
+			 * PRE: Swing thread.
+			 * POST: The body is shown or hidden and the panel is laid out again.
+			 * RETURN: Nothing.
+			 * THROWS: Nothing.
+			 */
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
@@ -537,6 +671,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return c;
 	}
 
+	/**
+	 * WHAT: Finds every on/off switch inside a component, however deeply it's nested.
+	 * WHY: A card counts its own switches for its "3 of 4 on" header, even ones inside rows or groups.
+	 * PRE: c is not null.
+	 * POST: Every switch found is added to into.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private static void collectToggles(Component c, List<Toggle> into)
 	{
 		if (c instanceof Toggle)
@@ -552,6 +694,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		}
 	}
 
+	/**
+	 * WHAT: A blank rounded card with the standard padding.
+	 * WHY: Every card in the panel starts from the same look.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the card
+	 * THROWS: Nothing.
+	 */
 	private static RoundPanel card()
 	{
 		RoundPanel c = new RoundPanel(new DynamicGridLayout(0, 1, 0, 4), CARD, 12);
@@ -559,6 +709,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return c;
 	}
 
+	/**
+	 * WHAT: A setting row: the setting's name on the left and its switch on the right.
+	 * WHY: The most common control in the panel.
+	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
+	 * POST: The switch registers its refresher.
+	 * RETURN: the row
+	 * THROWS: Nothing.
+	 */
 	private JPanel row(String label, String key, BooleanSupplier value)
 	{
 		JPanel r = new JPanel(new BorderLayout(6, 0));
@@ -568,12 +726,28 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return r;
 	}
 
+	/**
+	 * WHAT: An on/off switch tied to a setting: clicking it saves the opposite value and refreshes the panel.
+	 * WHY: Writing straight to RuneLite's settings means the panel and the settings screen always agree.
+	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
+	 * POST: The switch registers its refresher.
+	 * RETURN: the switch
+	 * THROWS: Nothing.
+	 */
 	private JComponent toggle(String key, BooleanSupplier value)
 	{
 		Toggle t = new Toggle();
 		t.setToolTipText("Turn on or off");
 		t.addMouseListener(new MouseAdapter()
 		{
+			/**
+			 * WHAT: Flips the setting when you click the switch.
+			 * WHY: Saves the opposite of the current value and redraws the panel to match.
+			 * PRE: Swing thread.
+			 * POST: The setting is saved and the panel refreshed.
+			 * RETURN: Nothing.
+			 * THROWS: Nothing.
+			 */
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
@@ -585,6 +759,18 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return t;
 	}
 
+	/**
+	 * WHAT: A row of buttons for choosing one option, like "Normal | Large | Huge".
+	 *   1. Put the setting's name above.
+	 *   2. Make a button for each option, showing its text.
+	 *   3. Clicking a button saves that option and refreshes the panel.
+	 *   4. Each button highlights itself in orange when it's the chosen one.
+	 * WHY: Shows every choice at once, which is quicker than a dropdown for a handful of options.
+	 * PRE: Swing thread. options are the enum's values; value reads the current choice.
+	 * POST: Each button registers its refresher.
+	 * RETURN: the selector
+	 * THROWS: Nothing.
+	 */
 	private <E extends Enum<E>> JPanel segmented(String label, String key, E[] options, Supplier<E> value)
 	{
 		JPanel wrap = new JPanel(new BorderLayout(0, 3));
@@ -600,6 +786,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 			cell.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 			cell.addMouseListener(new MouseAdapter()
 			{
+				/**
+				 * WHAT: Saves this option when you click its button.
+				 * WHY: RuneLite saves an enum setting by its name, so the option's name is written.
+				 * PRE: Swing thread.
+				 * POST: The setting is saved and the panel refreshed.
+				 * RETURN: Nothing.
+				 * THROWS: Nothing.
+				 */
 				@Override
 				public void mouseReleased(MouseEvent e)
 				{
@@ -619,6 +813,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return wrap;
 	}
 
+	/**
+	 * WHAT: A rounded button that lights up when you hover over it and runs an action when you click it.
+	 * WHY: Swing's own buttons don't match RuneLite's dark look, so the panel draws its own.
+	 * PRE: Swing thread. onClick runs on the Swing thread.
+	 * POST: Nothing changes.
+	 * RETURN: the button
+	 * THROWS: Nothing.
+	 */
 	private static JLabel button(String text, String tooltip, Runnable onClick)
 	{
 		RoundLabel b = new RoundLabel(text, 8);
@@ -630,18 +832,42 @@ class ImmersiveSkillingPanel extends PluginPanel
 		b.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
 		b.addMouseListener(new MouseAdapter()
 		{
+			/**
+			 * WHAT: Lightens the button while the mouse is over it.
+			 * WHY: Shows that it can be clicked.
+			 * PRE: None.
+			 * POST: The background is lighter.
+			 * RETURN: Nothing.
+			 * THROWS: Nothing.
+			 */
 			@Override
 			public void mouseEntered(MouseEvent e)
 			{
 				b.setBackground(new Color(44, 44, 44));
 			}
 
+			/**
+			 * WHAT: Puts the button's colour back when the mouse leaves.
+			 * WHY: Ends the hover highlight.
+			 * PRE: None.
+			 * POST: The background is back to normal.
+			 * RETURN: Nothing.
+			 * THROWS: Nothing.
+			 */
 			@Override
 			public void mouseExited(MouseEvent e)
 			{
 				b.setBackground(SLOT);
 			}
 
+			/**
+			 * WHAT: Runs the button's action, but only for a left click that's still on the button.
+			 * WHY: Dragging off a button before letting go cancels the click, like normal buttons do.
+			 * PRE: None.
+			 * POST: The action may have run.
+			 * RETURN: Nothing.
+			 * THROWS: Nothing.
+			 */
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
@@ -654,6 +880,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return b;
 	}
 
+	/**
+	 * WHAT: A label in RuneScape's bold font.
+	 * WHY: Used for titles, so the panel feels like part of the game.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the label
+	 * THROWS: Nothing.
+	 */
 	private static JLabel bold(String text, Color colour)
 	{
 		JLabel l = new JLabel(text);
@@ -662,6 +896,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return l;
 	}
 
+	/**
+	 * WHAT: A label in RuneScape's small font.
+	 * WHY: Used for setting names, hints and counts.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the label
+	 * THROWS: Nothing.
+	 */
 	private static JLabel small(String text, Color colour)
 	{
 		JLabel l = new JLabel(text);
@@ -671,53 +913,94 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: A panel painted as a rounded rectangle, with an optional outline.
-	 * WHY: The rounded card look.
-	 * PRE: Swing thread.
-	 * POST: Paints itself.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
-	/**
-	 * WHAT: The panel inside the scroll pane, as wide as the sidebar and as tall as its cards.
-	 * WHY: A plain panel in a scroll pane keeps its own width and can push past the sidebar.
-	 * PRE: Swing thread.
+	 * WHAT: The panel inside the scroll pane: as wide as the sidebar and as tall as its cards.
+	 * WHY: Without it, the cards would either be squeezed to fit the height or spill out sideways. This makes the
+	 * panel scroll up and down only, and scroll by a sensible amount.
+	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
 	static class ScrollStack extends JPanel implements Scrollable
 	{
+		/**
+		 * WHAT: Makes the holder with the panel's background.
+		 * WHY: The cards go in at the top.
+		 * PRE: None.
+		 * POST: The holder is ready.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		ScrollStack()
 		{
 			super(new BorderLayout());
 			setBackground(ColorScheme.DARK_GRAY_COLOR);
 		}
 
+		/**
+		 * WHAT: The size the scroll pane should show: the cards' own size.
+		 * WHY: Part of Swing's Scrollable contract.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: the preferred size
+		 * THROWS: Nothing.
+		 */
 		@Override
 		public Dimension getPreferredScrollableViewportSize()
 		{
 			return getPreferredSize();
 		}
 
+		/**
+		 * WHAT: How far one click of the mouse wheel scrolls: 16 pixels.
+		 * WHY: Swing's default of 1 pixel makes scrolling painfully slow.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: 16
+		 * THROWS: Nothing.
+		 */
 		@Override
 		public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction)
 		{
 			return 16;
 		}
 
+		/**
+		 * WHAT: How far a page scroll moves: one full screen of the panel.
+		 * WHY: Clicking the scroll bar's track should page through.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: the visible height
+		 * THROWS: Nothing.
+		 */
 		@Override
 		public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction)
 		{
 			return visible.height;
 		}
 
+		/**
+		 * WHAT: Says yes, the cards should always be exactly as wide as the sidebar.
+		 * WHY: So nothing ever needs a sideways scroll bar.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: true
+		 * THROWS: Nothing.
+		 */
 		@Override
 		public boolean getScrollableTracksViewportWidth()
 		{
 			return true;
 		}
 
+		/**
+		 * WHAT: Says no, the cards keep their own height.
+		 * WHY: So the panel scrolls up and down instead of squashing the cards.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: false
+		 * THROWS: Nothing.
+		 */
 		@Override
 		public boolean getScrollableTracksViewportHeight()
 		{
@@ -725,11 +1008,28 @@ class ImmersiveSkillingPanel extends PluginPanel
 		}
 	}
 
+	/**
+	 * WHAT: A panel painted as a rounded rectangle, with an optional coloured outline.
+	 * WHY: Cards and selector bars look softer with rounded corners, and the status card outlines itself green
+	 * while effects are playing and orange while paused.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	static class RoundPanel extends JPanel
 	{
 		private final int radius;
 		private Color outline;
 
+		/**
+		 * WHAT: Makes a rounded panel with a layout, a background colour and a corner size.
+		 * WHY: It paints its own background, so it's marked see-through for Swing.
+		 * PRE: None.
+		 * POST: The panel is ready.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		RoundPanel(LayoutManager layout, Color background, int radius)
 		{
 			super(layout);
@@ -738,12 +1038,28 @@ class ImmersiveSkillingPanel extends PluginPanel
 			setOpaque(false);
 		}
 
+		/**
+		 * WHAT: Sets or clears the outline colour.
+		 * WHY: The status card shows green while showing and orange while paused.
+		 * PRE: colour may be null for no outline.
+		 * POST: The panel repaints with the new outline.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		void outline(Color colour)
 		{
 			outline = colour;
 			repaint();
 		}
 
+		/**
+		 * WHAT: Paints the rounded background, and the outline if there is one.
+		 * WHY: Custom painting is how the rounded look is made.
+		 * PRE: Swing thread.
+		 * POST: The panel is painted.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		@Override
 		protected void paintComponent(Graphics g)
 		{
@@ -762,10 +1078,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: A label on a rounded background, for buttons and selector cells.
-	 * WHY: Matches the rounded cards.
-	 * PRE: Swing thread.
-	 * POST: Paints itself.
+	 * WHAT: A label on a rounded background, used for buttons and selector options.
+	 * WHY: Matches the cards' rounded look.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
@@ -773,6 +1089,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		private final int radius;
 
+		/**
+		 * WHAT: Makes a centred, rounded label.
+		 * WHY: It paints its own background, so it's marked see-through for Swing.
+		 * PRE: None.
+		 * POST: The label is ready.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		RoundLabel(String text, int radius)
 		{
 			super(text, SwingConstants.CENTER);
@@ -780,6 +1104,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 			setOpaque(false);
 		}
 
+		/**
+		 * WHAT: Paints the rounded background, then the text on top.
+		 * WHY: Custom painting gives the rounded corners.
+		 * PRE: Swing thread.
+		 * POST: The label is painted.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		@Override
 		protected void paintComponent(Graphics g)
 		{
@@ -793,10 +1125,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: An on/off switch: green with the knob on the right when on, grey when off.
-	 * WHY: Clearer than a checkbox at a glance.
-	 * PRE: Swing thread.
-	 * POST: Paints itself.
+	 * WHAT: An on/off switch: green with the knob on the right when on, grey with the knob on the left when off.
+	 * WHY: Checkboxes look out of place in RuneLite's dark sidebar; a switch reads at a glance.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
@@ -804,23 +1136,55 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		private boolean on;
 
+		/**
+		 * WHAT: Makes a small switch with a hand cursor.
+		 * WHY: The size fits neatly at the end of a setting row.
+		 * PRE: None.
+		 * POST: The switch is ready, showing off until refreshed.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Toggle()
 		{
 			setPreferredSize(new Dimension(28, 16));
 			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		}
 
+		/**
+		 * WHAT: Shows the switch as on or off.
+		 * WHY: Called by the switch's refresher with the setting's current value.
+		 * PRE: None.
+		 * POST: The switch repaints.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		void setOn(boolean on)
 		{
 			this.on = on;
 			repaint();
 		}
 
+		/**
+		 * WHAT: Whether the switch is showing as on.
+		 * WHY: Cards count their switches that are on.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: true when on
+		 * THROWS: Nothing.
+		 */
 		boolean isOn()
 		{
 			return on;
 		}
 
+		/**
+		 * WHAT: Paints the switch: a rounded track, green or grey, and a white knob at one end.
+		 * WHY: Custom painting is how the switch is drawn.
+		 * PRE: Swing thread.
+		 * POST: The switch is painted.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		@Override
 		protected void paintComponent(Graphics g)
 		{
@@ -838,10 +1202,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
-	 * WHAT: A thin progress bar for the pile.
-	 * WHY: Shows how full the pile is at a glance.
-	 * PRE: Swing thread.
-	 * POST: Paints itself.
+	 * WHAT: A thin progress bar showing how full your current pile is.
+	 * WHY: The status card shows "Pile: 4 / 6" and this bar fills to match.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
@@ -849,17 +1213,41 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		private double fill;
 
+		/**
+		 * WHAT: Makes a thin bar 6 pixels tall that stretches to the card's width.
+		 * WHY: Small enough to sit under the pile count.
+		 * PRE: None.
+		 * POST: The bar is ready, empty.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Bar()
 		{
 			setPreferredSize(new Dimension(0, 6));
 		}
 
+		/**
+		 * WHAT: Sets how full the bar is, from 0 (empty) to 1 (full).
+		 * WHY: Called on refresh with the pile's count divided by its size.
+		 * PRE: fill is clamped to 0..1.
+		 * POST: The bar repaints.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		void setFill(double fill)
 		{
 			this.fill = Motion.clamp(fill);
 			repaint();
 		}
 
+		/**
+		 * WHAT: Paints the dark track and the filled part on top.
+		 * WHY: Custom painting gives the rounded ends.
+		 * PRE: Swing thread.
+		 * POST: The bar is painted.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
 		@Override
 		protected void paintComponent(Graphics g)
 		{

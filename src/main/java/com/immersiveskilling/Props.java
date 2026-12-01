@@ -40,27 +40,56 @@ import net.runelite.api.RuneLiteObject;
 import net.runelite.api.coords.LocalPoint;
 
 /**
- * WHAT: The 3D props: the game's own item models, placed in the world as client-side objects
- * that only you see. They can fly along an arc, bounce as they land, cool from red-hot, slowly
- * spin, and disappear after a while.
- * WHY: Piles, the catch basket, hot bars and finished items are real models, lit and shaded by
- * the game like everything else.
- * PRE: Every method runs on the client thread (game events or before each frame is drawn).
- * POST: Objects are registered with the client while shown and removed on clear().
+ * WHAT: Manages every 3D prop the plugin puts in the world: logs on a pile, fish in a basket, a bar cooling on the
+ * ground, a coin flying to you, the imp. Each prop is a RuneLite object showing an item's model, and this class
+ * moves it along arcs, bounces it, spins it, grows and shrinks it, cools it from red-hot, and removes it when it's
+ * done.
+ * WHY: Particles are flat dots; props are the real game models that make an effect feel solid. Keeping all the prop
+ * logic in one place means every effect can just say "fly this item from here to there" and the details (timing,
+ * cooling, sizing, cleanup) are handled the same way everywhere.
+ * PRE: Every method runs on the client thread, because RuneLite objects may only be touched there.
+ * POST: Props are added, animated each frame and removed when they expire.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
 final class Props
 {
-	/** Cooling is shown in this many steps, from fully hot to normal. */
+	/**
+	 * WHAT: How many steps a red-hot item cools through, from fully glowing back to its normal colour.
+	 * WHY: Each step is a separately coloured model. Eight steps look smooth while keeping the model cache small.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	static final int HEAT_STEPS = 8;
 
-	/** Which group a prop belongs to, so a group can be cleared on its own. */
+	/**
+	 * WHAT: What a prop is part of: PILE (sitting on a gathering pile), BASKET (a catch in a fishing basket) or
+	 * FLOATING (anything passing through, such as a flying coin or a cooling bar).
+	 * WHY: Whole groups can be nudged, cleared or dissolved at once, and a pile's props become FLOATING as they
+	 * shrink away so a new pile can start straight away.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	enum Group
 	{
 		PILE, BASKET, FLOATING
 	}
 
+	/**
+	 * WHAT: One prop and everything about how it moves: where its current flight starts and ends, how high it arcs,
+	 * whether it bounces as it lands, any flights still to come, how it spins, grows, shrinks and cools, and when
+	 * it should disappear.
+	 * WHY: update() reads these fields every frame to place the prop, so all the behaviour of an effect is set up
+	 * once when it's launched and then runs on its own.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	static final class Prop
 	{
 		final RuneLiteObject object;
@@ -105,6 +134,14 @@ final class Props
 		// Flights still to come, each {start, x, y, z, peak, duration}: e.g. into your pack.
 		final ArrayDeque<double[]> legs = new ArrayDeque<>();
 
+		/**
+		 * WHAT: Wraps a RuneLite object as a prop, in a group, on a plane, in a worldview.
+		 * WHY: launch() fills in the flight details right after.
+		 * PRE: object is a freshly created RuneLite object; view is the worldview id (the main world, or a boat).
+		 * POST: The prop exists but isn't tracked until launch() adds it.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Prop(RuneLiteObject object, Group group, int plane, int view)
 		{
 			this.object = object;
@@ -120,16 +157,25 @@ final class Props
 	private int view = -1;
 	private boolean golden;
 
+	/**
+	 * WHAT: Makes an empty prop manager for the game client.
+	 * WHY: The plugin makes one when it starts and keeps it until it stops.
+	 * PRE: client is the game client.
+	 * POST: No props exist yet.
+	 * RETURN: Nothing (a constructor).
+	 * THROWS: Nothing.
+	 */
 	Props(Client client)
 	{
 		this.client = client;
 	}
 
 	/**
-	 * WHAT: Sets the worldview new props are placed in.
-	 * WHY: On a Sailing boat your position is on the boat's own worldview, not the main world.
-	 * PRE: Client thread. view is a WorldView id (-1 is the main world).
-	 * POST: Props launched from now on use it.
+	 * WHAT: Sets which worldview new props are placed in: the main world, or the boat you're on.
+	 * WHY: On a Sailing boat, props must live in the boat's worldview so they sail along with you instead of being
+	 * left in the sea.
+	 * PRE: view is a worldview id.
+	 * POST: Props launched from now on go into that worldview.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -138,16 +184,25 @@ final class Props
 		this.view = view;
 	}
 
+	/**
+	 * WHAT: The worldview new props are placed in.
+	 * WHY: Used to check whether the view has changed, such as after boarding a boat.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the worldview id, or -1 before one is set
+	 * THROWS: Nothing.
+	 */
 	int getView()
 	{
 		return view;
 	}
 
 	/**
-	 * WHAT: Whether props launched from now on are golden.
-	 * WHY: During a rare moment the item itself turns gold, in flight, in the pile, into your pack.
+	 * WHAT: Sets whether props launched from now on are golden (a rare moment).
+	 * WHY: The plugin turns this on just before playing a rare moment's effect and off right after, so only that
+	 * item turns gold.
 	 * PRE: Client thread.
-	 * POST: New props take this setting; it only shows on props sized with resize.
+	 * POST: New props pick up this setting when they're launched.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -156,6 +211,14 @@ final class Props
 		this.golden = golden;
 	}
 
+	/**
+	 * WHAT: How many props are in a group right now.
+	 * WHY: Used by tests and to check how full things are.
+	 * PRE: group is not null.
+	 * POST: Nothing changes.
+	 * RETURN: the count
+	 * THROWS: Nothing.
+	 */
 	int count(Group group)
 	{
 		int n = 0;
@@ -169,16 +232,32 @@ final class Props
 		return n;
 	}
 
+	/**
+	 * WHAT: How many props exist right now, in every group.
+	 * WHY: Used by tests to check effects add and clean up their props.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the count
+	 * THROWS: Nothing.
+	 */
 	int size()
 	{
 		return props.size();
 	}
 
 	/**
-	 * WHAT: The model for an item, scaled, and heated by a step (0 is normal, HEAT_STEPS is
-	 * fully hot, -1 is gold). Models are made once and reused.
-	 * WHY: Loading and lighting a model is the costly part; props reuse the same few models.
-	 * PRE: Client thread. scale is 128 for the item's normal size.
+	 * WHAT: The 3D model for an item, ready to show: recoloured the way the game recolours it, optionally heated or
+	 * gilded, and scaled.
+	 *   1. Return a cached copy if this exact item, scale and heat has been made before.
+	 *   2. Load the item's inventory model and copy it, so the original is never changed.
+	 *   3. Apply the item's own colour swaps (that's how one model becomes bronze, iron, rune and so on).
+	 *   4. Turn every face gold for a rare moment (heatStep below 0), or heat every face for a hot item (heatStep
+	 *      above 0).
+	 *   5. Scale it, light it, and cache the finished model.
+	 * WHY: Making a model is slow and the same ones are used again and again (every log on a pile), so they are
+	 * built once and reused.
+	 * PRE: Client thread. scale is 128 for normal size. heatStep is 0 for normal, 1..HEAT_STEPS for hot, or -1 for
+	 * gold.
 	 * POST: The model may be added to the cache.
 	 * RETURN: the model, or null if the item has no model
 	 * THROWS: Nothing.
@@ -240,10 +319,14 @@ final class Props
 	}
 
 	/**
-	 * WHAT: A creature's model, built from its parts and recoloured as the game does.
-	 * WHY: The imp that collects piles (issue #11).
+	 * WHAT: A creature's 3D model, built from its parts and coloured the way the game colours it.
+	 *   1. Return the cached model if it has been built before.
+	 *   2. Load each part the creature is made of and merge them into one model.
+	 *   3. Apply the creature's own colour swaps and its width and height scale.
+	 *   4. Light it and cache it.
+	 * WHY: The imp that collects piles (issue #11) is a creature, not an item, so it needs its own loader.
 	 * PRE: Client thread.
-	 * POST: The model is cached.
+	 * POST: The model may be added to the cache.
 	 * RETURN: the model, or null when it can't be loaded
 	 * THROWS: Nothing.
 	 */
@@ -295,11 +378,19 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Adds a prop that flies from one point to another along an arc, then stays.
-	 * WHY: Logs onto the pile, catches into the basket, ore out of the rock.
-	 * PRE: Client thread. Points are in local units; heights are above the ground.
-	 * POST: A new object is shown in the world.
-	 * RETURN: the prop, or null if there was no model
+	 * WHAT: Adds a prop that flies from one point to another along an arc and then stays there (until it expires or
+	 * flies on).
+	 *   1. Create a RuneLite object showing the model, turned to the given orientation.
+	 *   2. Record the flight: start and end points, how high it arcs, how long it takes, and whether it bounces
+	 *      when it lands.
+	 *   3. Mark it golden if a rare moment is playing.
+	 *   4. Put it at its starting point, show it, and start tracking it.
+	 * WHY: This is the heart of every effect: logs onto the pile, catches into the basket, ore out of the rock,
+	 * coins to you.
+	 * PRE: Client thread. Points are in local units; heights are above the ground. now is the start time in
+	 * seconds; a start in the future makes the prop wait unseen until then.
+	 * POST: A new object is in the world.
+	 * RETURN: the prop, so the caller can add spin, sizing or more flights, or null if there was no model
 	 * THROWS: Nothing.
 	 */
 	Prop launch(Model model, Group group, int plane, double fromX, double fromY, double fromZ, double toX, double toY,
@@ -332,10 +423,10 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Makes a prop cool from red-hot over a few seconds.
-	 * WHY: Smelted bars and smithed items.
-	 * PRE: models has HEAT_STEPS + 1 entries, from normal (0) to fully hot.
-	 * POST: The prop swaps models as it cools.
+	 * WHAT: Makes a prop cool from red-hot over a few seconds by stepping through heated models.
+	 * WHY: Smelted bars and smithed items come out glowing and fade back to their normal colour.
+	 * PRE: models has HEAT_STEPS + 1 entries, from normal (0) to fully hot. start and duration are in seconds.
+	 * POST: The prop will swap models as it cools.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -347,11 +438,11 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Adds another flight after the current one: from where the prop is to a new point.
-	 * WHY: Finished goods don't just vanish where they're made: a bar cools, then goes into your
-	 * pack; runes hang over the altar, then stream to you.
-	 * PRE: Client thread. at is when the flight starts, in seconds, after the current one ends.
-	 * Heights are above the ground.
+	 * WHAT: Queues another flight after the current one: from wherever the prop ends up to a new point, starting at
+	 * a set time.
+	 * WHY: Finished goods don't just vanish where they're made: a bar cools and then goes into your pack, runes
+	 * hang over the altar and then stream to you.
+	 * PRE: at is when the flight starts, in seconds, after the current one ends. Heights are above the ground.
 	 * POST: The prop will fly there at that time.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -362,19 +453,11 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Makes every landed prop in a group hop a little at a given time.
-	 * WHY: A log landing on the pile should jolt the logs under it; a still pile looked pasted on.
-	 * PRE: Client thread. at is when the hop starts, in seconds (it may be in the future, when
-	 * the new item will land).
-	 * POST: The group's landed props hop once.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
-	/**
-	 * WHAT: Makes one pile's items hop, as a new item lands on it.
-	 * WHY: With several piles out, only the one being added to should move.
-	 * PRE: Client thread.
-	 * POST: That pile's resting items hop once.
+	 * WHAT: Makes every prop on one pile hop a little at a given time.
+	 * WHY: When a new item lands, everything already on the pile jumps slightly, as if it was knocked. It makes the
+	 * pile feel alive.
+	 * PRE: pile is the pile's id; at is when the hop starts, in seconds.
+	 * POST: The props will hop then (props still in flight are left alone).
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -390,10 +473,11 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Shrinks one pile away item by item, leaving the others.
-	 * WHY: Walking away from one tree clears its pile, not the pile at the next tree.
-	 * PRE: Client thread. now is the current time in seconds.
-	 * POST: The pile's props shrink and are removed shortly.
+	 * WHAT: Clears one pile by shrinking its props away one after another.
+	 * WHY: A pile that blinked out at once looked like a glitch. Shrinking item by item reads as the pile being
+	 * cleared. Passing a time slightly in the future (as the imp does) waits a moment before starting.
+	 * PRE: pile is the pile's id; now is when the shrinking starts, in seconds.
+	 * POST: The pile's props become FLOATING and will each shrink away a little after the last.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -413,6 +497,14 @@ final class Props
 		}
 	}
 
+	/**
+	 * WHAT: Makes every prop in a group hop a little at a given time.
+	 * WHY: The group-wide version of nudgePile(), used for baskets.
+	 * PRE: at is when the hop starts, in seconds.
+	 * POST: The props will hop then (props still in flight are left alone).
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void nudge(Group group, double at)
 	{
 		for (Prop p : props)
@@ -425,11 +517,10 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Clears a group by shrinking its props away one after another, instead of at once.
-	 * WHY: A pile that blinked out when you walked away or banked felt like a glitch.
-	 * PRE: Client thread. now is the current time in seconds.
-	 * POST: The props move to FLOATING (so a new pile can start straight away) and expire within
-	 * about a second.
+	 * WHAT: Clears a whole group by shrinking its props away one after another, instead of all at once.
+	 * WHY: Walking away or banking clears every pile; doing it gently looks deliberate rather than broken.
+	 * PRE: now is when the shrinking starts, in seconds.
+	 * POST: The group's props become FLOATING and will each shrink away a little after the last.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -449,12 +540,12 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Makes a prop grow in when it appears and shrink away before it goes.
-	 * WHY: Props used to blink in and out; a quick grow with a small overshoot, and a shrink at
-	 * the end, read as the item arriving and leaving.
-	 * PRE: The prop's model is the item at this scale, from itemModel. growIn and shrinkOut are
-	 * seconds; 0 leaves that end as it was.
-	 * POST: The prop resizes as it plays.
+	 * WHAT: Sets up a prop to grow in when it appears and shrink away before it goes.
+	 * WHY: Items popping into existence at full size looked abrupt. Growing in with a little overshoot and
+	 * shrinking out is much softer.
+	 * PRE: itemId is the item shown; scale is its normal size (128 is 1x). growIn and shrinkOut are in seconds, 0
+	 * for none.
+	 * POST: update() will size the prop over time.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -467,11 +558,14 @@ final class Props
 	}
 
 	/**
-	 * WHAT: How big a resizing prop is right now, as a fraction of its normal size.
-	 * WHY: Grows in with a small overshoot (1.12 at its peak), then shrinks to nothing at the end.
-	 * PRE: age and left are seconds since it started and until it expires.
+	 * WHAT: How big a prop should be right now, as a fraction of its normal size.
+	 *   1. While growing in, it swells from 30% to 112% (a little overshoot) and then settles back to 100%.
+	 *   2. While shrinking out, it smoothly goes down to nothing.
+	 *   3. Otherwise it's full size.
+	 * WHY: Kept as plain maths so it can be tested on its own.
+	 * PRE: age is seconds since it appeared; left is seconds until it expires. growIn and shrinkOut are in seconds.
 	 * POST: Nothing changes.
-	 * RETURN: the size, 0 to about 1.12
+	 * RETURN: the size factor, 0 or more (normally 0..1.12)
 	 * THROWS: Nothing.
 	 */
 	static double size(double age, double left, double growIn, double shrinkOut)
@@ -490,10 +584,19 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Moves, cools, spins and expires every prop for the current time.
-	 * WHY: Called before each frame is drawn, so motion is as smooth as the frame rate.
-	 * PRE: Client thread. now is in seconds.
-	 * POST: Props are updated; expired ones are removed from the world.
+	 * WHAT: Moves, spins, sizes and cools every prop for the current moment, and removes the ones that are
+	 * finished.
+	 *   1. Remove props that have expired, or whose boat has sailed out of the scene.
+	 *   2. Keep props that start later hidden until their start time.
+	 *   3. If a queued flight is due, start it from where the last one ended.
+	 *   4. Move props in flight along their arc; a bouncing prop hops as it lands, then stops being moved.
+	 *   5. Make settled props hop if a nudge is playing.
+	 *   6. Step a hot prop through its cooling models; once cool it becomes a normal prop.
+	 *   7. Resize props that grow in or shrink out (in at most ten sizes, to keep the model cache small).
+	 *   8. Turn spinning props; a settling spin slows smoothly to a stop.
+	 * WHY: Called every frame, so everything moves by real time and stays smooth at any frame rate.
+	 * PRE: Client thread. now is the current time in seconds.
+	 * POST: Props are moved or removed.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -614,6 +717,15 @@ final class Props
 		}
 	}
 
+	/**
+	 * WHAT: Puts a prop at a point and height in the world.
+	 * WHY: setLocation() drops an object onto the ground, so we then lift it by the height we want. In the game, up
+	 * is a negative number, which is why the height is subtracted.
+	 * PRE: Client thread. (x, y) are local units; heightAboveGround is in local units.
+	 * POST: The prop is at that spot.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void place(Prop p, double x, double y, double heightAboveGround)
 	{
 		LocalPoint lp = new LocalPoint((int) x, (int) y, p.view);
@@ -623,11 +735,11 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Removes every prop in a group, or all of them.
-	 * WHY: Piles clear when you walk away or bank; everything clears on logout or when the
-	 * plugin stops.
+	 * WHAT: Removes props straight away: one group, or every prop when group is null.
+	 * WHY: Logging out, hopping worlds and loading a new map clear everything at once, because the old spots no
+	 * longer mean anything.
 	 * PRE: Client thread. group may be null for all.
-	 * POST: The props are gone from the world.
+	 * POST: Those props are gone from the world.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -646,10 +758,10 @@ final class Props
 	}
 
 	/**
-	 * WHAT: Removes everything and forgets the cached models.
-	 * WHY: When the plugin stops, nothing should stay in the world or in memory.
+	 * WHAT: Removes every prop and empties the model cache.
+	 * WHY: When the plugin is turned off, nothing it made should stay in the world or in memory.
 	 * PRE: Client thread.
-	 * POST: No props and no cached models.
+	 * POST: No props exist and no models are cached.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */

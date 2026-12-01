@@ -96,11 +96,30 @@ import net.runelite.client.util.ImageUtil;
 	tags = {"immersive", "visual", "cosmetic", "woodcutting", "fishing", "mining", "smithing", "smelting", "fletching",
 		"firemaking", "runecraft", "thieving", "herblore", "skilling"}
 )
+/**
+ * WHAT: Immersive Skilling itself: purely visual effects while you skill. Logs pile up beside the tree, your catch
+ * flies into a basket, ore bounces out of the rock, bars come out of the furnace red-hot, logs land on the fire,
+ * runes burst from the altar, loot flies to you, potions bubble, and much more.
+ *   1. Watch your XP drops (onStatChanged) and your inventory (onItemContainerChanged).
+ *   2. When an item arrives, or leaves, close in time to an XP drop, pair them up (match) and work out what you
+ *      were doing (Activity.classify).
+ *   3. Play that activity's effect (play): props flying, piles growing, particles and an item pop.
+ *   4. Every tick, tidy up: clear piles you walked away from, label piles for hovering, cover items that went into
+ *      a bag, and play small ambient effects while you keep working.
+ * WHY: Skilling is most of the game, and most of it has nothing to look at beyond an XP drop. This makes the work
+ * feel physical. It only ever reacts to things the game already told you (your XP and your inventory), never
+ * changes anything, and only you can see it.
+ * PRE: RuneLite starts and stops it. Every game event arrives on the client thread; the panel calls in from the
+ * Swing thread and hops over with clientThread.invokeLater.
+ * POST: Not applicable.
+ * RETURN: Not applicable.
+ * THROWS: Nothing.
+ */
 public class ImmersiveSkillingPlugin extends Plugin
 {
-	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
 	static final String VERSION = "1.6.0";
+	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
 	static final int PENDING_TICKS = 2;
@@ -115,6 +134,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int FAR_TILES = 20;
 	/** Ambient sparks and chips keep going this long (seconds) after the last item. */
 	static final double AMBIENT_SECONDS = 6;
+	/** One tile, in the game's local units. */
 	private static final int TILE = 128;
 	/** On a boat the pile is packed this much closer, so a full pile still fits on your own tile. */
 	static final double BOAT_SPREAD = 0.8;
@@ -211,14 +231,27 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private volatile int statusCap;
 
 	/**
-	 * One pile beside the resource it came from: where it is, which way it's turned, and how full.
+	 * WHAT: A small job to run at a set time on the client thread, such as the imp's second puff.
+	 * WHY: Particles play the moment they're added, so an effect that needs something to happen a second later
+	 * queues it here. onBeforeRender() runs the ones that are due.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
 	 */
-	/** Something to run at a set time, on the client thread. */
 	private static final class Later
 	{
 		final double at;
 		final Runnable run;
 
+		/**
+		 * WHAT: Makes a job that runs at a given time.
+		 * WHY: Added to the later list by effects that need a delay.
+		 * PRE: at is in seconds, on the same clock as seconds().
+		 * POST: The job exists; it runs once it's in the list and its time comes.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Later(double at, Runnable run)
 		{
 			this.at = at;
@@ -226,6 +259,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: One pile or basket beside a resource: which activity made it, which resource it belongs to, where it
+	 * is, which way it faces, how many items it holds, when it was last added to, and the name of its last item.
+	 * WHY: Each tree, rock, fishing spot and patch keeps its own pile, so the plugin keeps a short list of them.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	private static final class Pile
 	{
 		final int id;
@@ -243,6 +285,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		// The last item that landed on it, for the hover label.
 		String name = "";
 
+		/**
+		 * WHAT: Records a new, empty pile.
+		 * WHY: Made by newPile() when the first item from a resource arrives.
+		 * PRE: id is unique; (x, y) are local units; yaw is the game's 0-2047 turn; spread is 1 on land and smaller
+		 * on a boat.
+		 * POST: The pile exists with a count of 0.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Pile(int id, Activity activity, String key, double x, double y, int plane, int view, int yaw, double spread)
 		{
 			this.id = id;
@@ -258,8 +309,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * An item that arrived in the inventory, with what left it in the same change. When nothing
-	 * arrived, each item that left is recorded with used set, for Firemaking.
+	 * WHAT: One change to your inventory waiting to be matched with an XP drop: the item, how many, which tick,
+	 * what left your inventory at the same time, and whether it was used up rather than gained.
+	 * WHY: Items and XP don't always arrive in the same order within a tick, so each change waits a moment for its
+	 * XP drop. Used items (logs burnt, bones buried, planks built) are recorded too, because those skills only show
+	 * up as something leaving.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
 	 */
 	static final class Gain
 	{
@@ -269,6 +327,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		final List<Integer> lost;
 		final boolean used;
 
+		/**
+		 * WHAT: Records one inventory change.
+		 * WHY: Made in onItemContainerChanged() and matched in match().
+		 * PRE: quantity is 1 or more; lost is never null (it may be empty).
+		 * POST: The change exists; it waits in pending until matched or too old.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Gain(int itemId, int quantity, int tick, List<Integer> lost, boolean used)
 		{
 			this.itemId = itemId;
@@ -279,12 +345,33 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: Hands RuneLite the plugin's settings so they can be injected wherever they're needed.
+	 * WHY: This is how RuneLite's injector knows how to make an ImmersiveSkillingConfig for the plugin and the
+	 * overlay.
+	 * PRE: Called by RuneLite's injector.
+	 * POST: Nothing changes.
+	 * RETURN: the settings
+	 * THROWS: Nothing.
+	 */
 	@Provides
 	ImmersiveSkillingConfig provideConfig(ConfigManager configManager)
 	{
 		return configManager.getConfig(ImmersiveSkillingConfig.class);
 	}
 
+	/**
+	 * WHAT: Starts the plugin.
+	 *   1. Make the prop manager and add the overlay.
+	 *   2. Build the sidebar panel and its button, and show the button if "Sidebar panel" is on.
+	 *   3. Start with a clean state.
+	 *   4. Load the last item each gathering skill gave you, so a basket or bag works right after you log in.
+	 * WHY: RuneLite calls this when the plugin is turned on or the client starts.
+	 * PRE: Called by RuneLite.
+	 * POST: The plugin is running and listening to game events.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Override
 	protected void startUp()
 	{
@@ -310,6 +397,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 		lastItem.put(Skill.MINING, config.lastMining());
 	}
 
+	/**
+	 * WHAT: Stops the plugin and removes everything it made.
+	 *   1. Remove the overlay and the sidebar button.
+	 *   2. On the client thread, remove every prop and clear the overlay (props may only be touched there).
+	 *   3. Forget any inventory changes still waiting.
+	 * WHY: Turning the plugin off must leave nothing behind in the world.
+	 * PRE: Called by RuneLite.
+	 * POST: Nothing the plugin made is left showing.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Override
 	protected void shutDown()
 	{
@@ -330,6 +428,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 		pending.clear();
 	}
 
+	/**
+	 * WHAT: Forgets everything the plugin had noticed: your last inventory and XP, the resource you were at,
+	 * waiting items, piles, the current activity and the panel's status.
+	 * WHY: After logging out or hopping worlds, nothing from before is still true, and an old inventory would make
+	 * everything look newly gained.
+	 * PRE: Client thread.
+	 * POST: The plugin starts fresh on the next event.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void resetState()
 	{
 		lastInventory = null;
@@ -354,6 +462,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	// ---- Events ----------------------------------------------------------------------------
 
+	/**
+	 * WHAT: Clears effects when you log out, hop worlds or load a new area.
+	 *   1. Nothing to do when you've just logged in.
+	 *   2. Otherwise remove every prop, particle and pile, because their positions no longer mean anything.
+	 *   3. When only the map is loading (crossing a region, sailing on), keep your XP and inventory, or the next
+	 *      item you get would play nothing.
+	 *   4. For a logout or hop, forget everything.
+	 * WHY: Local positions are only valid for the area that's loaded. A pile left over from the last area would
+	 * show up somewhere random.
+	 * PRE: Client thread.
+	 * POST: Effects are cleared, and state is reset unless only the map reloaded.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
@@ -373,6 +495,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 		resetState();
 	}
 
+	/**
+	 * WHAT: Notices XP drops and level-ups.
+	 *   1. Remember the new XP and level for the skill.
+	 *   2. If the level went up and level-up moments are on, play one.
+	 *   3. If the XP went up (not on the first value after logging in, which is your total), remember the tick.
+	 *   4. Agility gives no item, so the XP itself plays the landing effect; Smithing XP may be Giants' Foundry,
+	 *      which also has no item.
+	 *   5. Try to match waiting items with this XP drop.
+	 * WHY: The XP drop is half of how the plugin knows what you just did; the item that arrived is the other half.
+	 * PRE: Client thread.
+	 * POST: XP, level and tick are recorded; effects may play.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onStatChanged(StatChanged event)
 	{
@@ -402,11 +538,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Notices the tree or rock you were working on running out: a stump or an empty rock
-	 * appears where it stood.
-	 * WHY: The moment a tree falls or a rock is mined out deserves a beat of its own.
+	 * WHAT: Notices the tree or rock you were working on running out: a stump or an empty rock appearing right
+	 * where it was.
+	 *   1. Skip unless you were gathering from something in the last few ticks and the effect is on.
+	 *   2. Check the new object is on the same tile as the resource you were at.
+	 *   3. Skip it if it can still be chopped or mined (it grew back, or the area loaded again).
+	 *   4. Skip it if this spot already played in the last few ticks, so it only plays once.
+	 *   5. Play the tree falling or the rock crumbling.
+	 * WHY: When a tree falls or a rock runs out the game swaps it for a stump or an empty rock. That moment
+	 * deserved something better than a model blinking.
 	 * PRE: Client thread.
-	 * POST: May play a depletion moment.
+	 * POST: A depletion effect may play.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -449,10 +591,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether two points are on the same tile, give or take half a tile.
-	 * WHY: The stump appears at the same middle as the tree it replaces.
-	 * PRE: Points in local units.
+	 * WHY: A stump's position can be a little off the tree's, especially for big trees.
+	 * PRE: All values are local units.
 	 * POST: Nothing changes.
-	 * RETURN: true when they're within half a tile on both axes
+	 * RETURN: true when they're within half a tile in both directions
 	 * THROWS: Nothing.
 	 */
 	static boolean sameSpot(double ax, double ay, double bx, double by)
@@ -461,10 +603,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A depletion moment: a tree that falls puffs dust from its stump while leaves rain
-	 * down; a rock that runs out crumbles into stones and dust.
-	 * WHY: Without it a tree just swaps for a stump with nothing to mark the end of the job.
-	 * PRE: Client thread. (x, y) is the resource's middle, size its width in tiles (0 or more).
+	 * WHAT: A depletion moment. A falling tree puffs dust and chips from its stump while leaves rain down from
+	 * where the canopy was; a mined-out rock crumbles into stones, dust and a few sparks. Both get a ring on the
+	 * ground.
+	 * WHY: Bigger trees and rocks give a bigger effect, so a magic tree falling feels like more than a normal tree.
+	 * PRE: Client thread. (x, y) is the resource's middle; size is its width in tiles.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -492,10 +635,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays a tree falling or a rock crumbling on the tile in front of you.
-	 * WHY: The panel's preview buttons; waiting for a tree to fall takes a while.
-	 * PRE: Any thread. activity is WOODCUTTING or MINING.
-	 * POST: The moment plays on the client thread when logged in.
+	 * WHAT: Plays a tree falling or a rock crumbling on the tile in front of you, for the panel's preview buttons.
+	 * WHY: So you can see the effect without finding a tree that's about to fall.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
+	 * POST: The effect plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -516,6 +659,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 		});
 	}
 
+	/**
+	 * WHAT: Notices what arrived in or left your inventory, and what you put on or took off.
+	 *   1. If your worn gear changed, note every item that went on or came off, so a gear swap is never mistaken
+	 *      for something you made (issue #6).
+	 *   2. For the inventory, compare it with last time to find what was lost and what was gained.
+	 *   3. A potion with one dose fewer is just a sip, not a new potion (issue #6), so it's skipped.
+	 *   4. Each gained item may be a Motherlode sack haul or burnt food; it then waits to be matched with an XP
+	 *      drop.
+	 *   5. If nothing arrived at all, the lost items may be a minigame hand-in, or a used-up item (a log on the
+	 *      fire, a bone on the altar) that waits for its XP.
+	 *   6. Try to match.
+	 * WHY: The item is the other half of the clue, next to the XP drop.
+	 * PRE: Client thread.
+	 * POST: Inventory and gear are remembered; changes are queued; effects may play.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
@@ -593,6 +753,24 @@ public class ImmersiveSkillingPlugin extends Plugin
 		match();
 	}
 
+	/**
+	 * WHAT: The plugin's once-a-tick housekeeping (a tick is 0.6 seconds).
+	 *   1. Drop inventory changes and gear swaps that are too old to match.
+	 *   2. Match items for skills that wait until the end of the tick, when a gear swap is known.
+	 *   3. Clear piles you walked away from, piles on another floor or boat, and piles that faded. With the imp on,
+	 *      the imp collects a pile you walked away from first.
+	 *   4. Update the pile labels for hovering, remember the resource you're working, and load the rare log if the
+	 *      account changed.
+	 *   5. Copy the Ground rings setting to the particles.
+	 *   6. Cover items that went into a log basket, fish barrel, bag or herb sack.
+	 *   7. Play small ambient effects while you keep working.
+	 * WHY: Some things can't be done the moment an event arrives: they need a moment to settle, or they're about
+	 * where you are now rather than what just happened.
+	 * PRE: Client thread.
+	 * POST: Piles, labels and state are up to date; effects may play.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
@@ -649,11 +827,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays the last item again when a gathering skill gave XP but nothing arrived.
-	 * WHY: With a log basket, fish barrel or bag open, the item goes straight in, so there's no
-	 * inventory change to match. Without this those players saw no effects at all.
-	 * PRE: Client thread; called every tick, after the item for an XP drop would have arrived.
-	 * POST: May play one effect per gathering skill.
+	 * WHAT: Plays an item when a gathering skill gave XP but nothing arrived in your inventory.
+	 *   1. For each of Woodcutting, Fishing and Mining, look at its latest XP drop once, after the item would have
+	 *      arrived.
+	 *   2. Skip it if an item was matched to that XP, if it was a minigame hand-in, if you're at Tempoross (issue
+	 *      #9: harpooning and loading the cannon give Fishing XP with no catch), or if you aren't working (a
+	 *      trawling net catches on its own, so that one doesn't need you to be moving).
+	 *   3. If no item has ever been remembered, show a tip in the panel when you carry a basket, barrel or bag.
+	 *   4. For Woodcutting and Mining, use the item this tree or rock gives (issues #17 and #18), not just the last
+	 *      one you had.
+	 *   5. Play it. A resource that never gave you an item still gets its chips or dust, just no item.
+	 * WHY: With a log basket, fish barrel or bag open, the item goes straight in, so there's no inventory change to
+	 * match. Without this, those players saw no effects at all.
+	 * PRE: Client thread; called every tick.
+	 * POST: May play one effect per gathering skill, or set the panel's tip.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -701,11 +888,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Which item the tree or rock you're at gives, for an item that went into a bag.
-	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a
-	 * Sunstone rock (issue #17).
-	 * PRE: Client thread. remembered is the last item the skill gave you.
+	 *   1. Find the name of the resource you're at, or the one you were just at if it already ran out.
+	 *   2. If you can't tell, the last item is the best guess.
+	 *   3. If this resource gave you an item earlier this session, use that.
+	 *   4. For a tree, use the logs it's known to give by name.
+	 *   5. If the last item came from a different resource, show no item rather than the wrong one. If where it
+	 *      came from isn't known (it was saved before you logged in), keep using it as before.
+	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a Sunstone rock
+	 * (issue #17).
+	 * PRE: Client thread. remembered is the last item that skill gave you.
 	 * POST: Nothing changes.
-	 * RETURN: the item, or -1 when this resource has never given one you can show
+	 * RETURN: the item, or -1 when this resource has never given one the plugin can show
 	 * THROWS: Nothing.
 	 */
 	private int itemHere(Skill skill, Activity activity, LocalPoint at, int remembered)
@@ -734,7 +927,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a harvest when Farming XP comes in at a herb patch but the herb went into a herb sack.
-	 * WHY: With an open herb sack nothing reaches your pack, so pops and soil never played (issue #19).
+	 *   1. Look at the latest Farming XP once, after the item would have arrived.
+	 *   2. Skip it if an item was matched, you aren't working, or you don't carry a herb sack.
+	 *   3. Only carry on at a patch you're picking from; planting, composting and raking have no pick action.
+	 *   4. If this same patch gave you a herb in your inventory before, show that herb; otherwise show "+1 Herb"
+	 *      without an icon, plus the soil.
+	 * WHY: With an open herb sack nothing reaches your inventory, so the pops and soil never played (issue #19).
 	 * PRE: Client thread; called every tick.
 	 * POST: May play one harvest.
 	 * RETURN: Nothing.
@@ -764,6 +962,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 			Collections.emptyList(), null, 1);
 	}
 
+	/**
+	 * WHAT: Runs just before each frame is drawn: starts any queued jobs that are due, then moves every prop.
+	 * WHY: Props move every frame, not every tick, so they glide smoothly. Running jobs here means a delayed effect
+	 * (such as the imp's second puff) starts on the right frame.
+	 * PRE: Client thread.
+	 * POST: Due jobs have run and props are in their new positions.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
@@ -786,6 +993,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: Clears piles when you open a bank, unless piles are set to clear only at logout.
+	 * WHY: Banking usually means you're done with what you gathered, so the piles tidy themselves up.
+	 * PRE: Client thread.
+	 * POST: Piles may start shrinking away.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onWidgetLoaded(WidgetLoaded event)
 	{
@@ -795,6 +1010,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: Reacts to a setting changing.
+	 *   1. Ignore settings that belong to other plugins.
+	 *   2. Show or hide the sidebar button when "Sidebar panel" changes.
+	 *   3. Clear piles when effects are turned off or a pile setting changes, so no pile is left in the old style.
+	 *   4. Clear everything when effects are turned off.
+	 *   5. Refresh the panel so it shows the new value.
+	 * WHY: Settings can change from the panel, RuneLite's settings or another device, and the world should match
+	 * straight away.
+	 * PRE: Any thread; world changes hop to the client thread.
+	 * POST: The panel and the world match the settings.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
@@ -828,12 +1057,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Matching XP to items ---------------------------------------------------------------
 
 	/**
-	 * WHAT: Pairs each new item with the skill that gave XP in the same tick (or one apart),
-	 * and plays the effect.
-	 * WHY: An item alone could be a bank withdrawal; XP alone could be from anything. Together
-	 * they say exactly what you just did.
+	 * WHAT: Tries to match waiting items with XP drops right away.
+	 * WHY: The short form used by events. Skills that take any item wait for the end of the tick instead (see the
+	 * full match).
 	 * PRE: Client thread.
-	 * POST: Matched items are played and removed from the pending list.
+	 * POST: Matched items play their effects.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -843,11 +1071,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Matches waiting items to XP; with endOfTick false, skills that take any item wait.
-	 * WHY: Fletching, Herblore, Crafting, Thieving, Farming and Hunter can't tell a product from an
-	 * item you just took off, so they're matched once the tick's equipment change is in (issue #6).
-	 * PRE: Client thread.
-	 * POST: Matched items are played and removed from the pending list.
+	 * WHAT: Pairs each waiting inventory change with the skill that gave XP in the same tick (or one either side),
+	 * and plays its effect.
+	 *   1. Find the skill: Magic if it was an item-changing spell, otherwise whichever skill's XP is nearest in
+	 *      time.
+	 *   2. Skills that count any item, and spells, wait until the end of the tick, when we know whether it was
+	 *      really a gear swap.
+	 *   3. Drop items you just put on or took off; you didn't make them.
+	 *   4. For Smithing, look for a furnace (or the Blast Furnace's bar dispenser) and an anvil nearby.
+	 *   5. Work out the activity from the skill, the item and what you're standing next to.
+	 *   6. Remember the item for a basket or bag, play the effect, and learn which item this resource gives.
+	 * WHY: The game sends the XP drop and the inventory change separately, in either order. Matching them is how
+	 * the plugin knows what you actually did.
+	 * PRE: Client thread. endOfTick is true when called from onGameTick.
+	 * POST: Matched changes are removed from pending and played.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -911,6 +1148,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Remembers which item the resource you just gathered from gave.
+	 *   1. Only when the resource is known and belongs to this activity.
+	 *   2. For a tree or rock, remember its item and that the skill's last item came from it.
+	 *   3. For a grimy herb from a patch, remember the herb and the patch, for a herb sack later.
 	 * WHY: So a basket or bag later replays the right item for that tree, rock or herb patch.
 	 * PRE: Client thread; called right after the item played, when its resource is known.
 	 * POST: The resource's item may be remembered.
@@ -938,8 +1178,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Which item-changing spell an arrived item came from, if Magic XP came with it.
-	 * WHY: Superheat, Plank Make, enchants and String Jewellery swap one item for another; see
-	 * Activity.spell.
+	 * WHY: Superheat, Plank Make, enchants and String Jewellery swap one item for another, and some give other
+	 * skills' XP too, so the spell is checked first (see Activity.spell).
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: the spell's kind, or null when it isn't one
@@ -956,11 +1196,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Where an effect comes from: the furnace, anvil, fire, altar, or who you're stealing from.
-	 * WHY: Bars come out of the furnace you use, runes out of the altar, loot out of the pocket.
+	 * WHAT: Where an effect comes from or goes to: the furnace, anvil, fire, range, altar, the creature you're
+	 * hunting or pickpocketing, a trap or a stall.
+	 *   1. Smelting and Smithing use the furnace and anvil already found.
+	 *   2. Firemaking looks for a fire or brazier; Cooking for a range or fire; Runecraft and Prayer for an altar.
+	 *   3. Hunter uses what you're interacting with, or a trap you can check or reset nearby.
+	 *   4. Thieving uses who you're pickpocketing, or a stall or chest you're stealing from.
+	 * WHY: The log should land on the fire you're using and loot should fly from the person you robbed, not from
+	 * some fixed spot in front of you.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: the place, or null to use the tile in front of you
+	 * RETURN: the spot, or null to use the tile in front of you
 	 * THROWS: Nothing.
 	 */
 	private LocalPoint station(Activity activity, LocalPoint furnace, LocalPoint anvil)
@@ -1012,10 +1258,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Remembers the last item a gathering skill gave you, in the settings.
+	 * WHAT: Remembers the last item a gathering skill gave you, and saves it in the settings when it changed.
 	 * WHY: So a basket or barrel gets effects even right after logging in.
-	 * PRE: Client thread.
-	 * POST: The item is saved when it changed.
+	 * PRE: Client thread. skill is Woodcutting, Fishing or Mining.
+	 * POST: The item is remembered, and saved if it changed.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -1029,6 +1275,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: The skill whose latest XP drop is closest in time to a tick, within the matching window.
+	 * WHY: An item belongs to the skill that gave XP at the same moment. Skills the plugin doesn't show are
+	 * ignored, and Cooking is ignored entirely while all its effects are off.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the skill, or null when no shown skill gave XP close enough
+	 * THROWS: Nothing.
+	 */
 	private Skill skillNear(int tick)
 	{
 		Skill best = null;
@@ -1051,11 +1306,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int WORN_TICKS = 2;
 
 	/**
-	 * WHAT: Whether a skill counts any item that arrives as its product.
-	 * WHY: These can't tell a product from a swapped item by name, so they wait for the tick to end.
+	 * WHAT: Whether a skill counts any item that arrives as its product: Fletching, Thieving, Herblore, Crafting,
+	 * Farming, Hunter, Sailing and Cooking.
+	 * WHY: For these, anything could be the product, so they wait until the end of the tick, when a gear swap would
+	 * be known, before matching.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: true for Fletching, Thieving, Herblore, Crafting, Farming, Hunter and Sailing (sorting)
+	 * RETURN: true for those skills
 	 * THROWS: Nothing.
 	 */
 	static boolean takesAnyItem(Skill skill)
@@ -1065,9 +1322,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether an item that arrived is just a potion with one dose fewer, or the empty vial.
-	 * WHY: Drinking a Prayer potion(4) leaves a Prayer potion(3); that isn't Herblore (issue #6).
-	 * PRE: lost holds the names of what left the inventory in the same change; either may hold nulls.
+	 * WHAT: Whether an item that arrived is just a potion with one dose fewer, or the empty vial from its last
+	 * dose.
+	 *   1. Read the dose number in brackets from each name, such as "(3)".
+	 *   2. If the new item is the same potion with fewer doses than one that left, it was a sip.
+	 *   3. If a Vial arrived as a one-dose potion left, it was the last sip.
+	 * WHY: Drinking a potion while you skill is not making one (issue #6), so it must never play a Herblore effect.
+	 * PRE: gained is the arrived item's name; lost holds what left. Either may be null.
 	 * POST: Nothing changes.
 	 * RETURN: true for a sip
 	 * THROWS: Nothing.
@@ -1098,8 +1359,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return false;
 	}
 
+	/** A potion's name and its dose in brackets, such as "Prayer potion(3)": group 1 is the name, group 2 the dose. */
 	private static final java.util.regex.Pattern DOSE = java.util.regex.Pattern.compile("(.+)\\((\\d)\\)");
 
+	/**
+	 * WHAT: Whether the plugin has effects for a skill.
+	 * WHY: XP in a skill without effects (such as Attack) must never be matched with an item.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: true for the skills with effects
+	 * THROWS: Nothing.
+	 */
 	static boolean isShown(Skill skill)
 	{
 		return skill == Skill.WOODCUTTING || skill == Skill.FISHING || skill == Skill.MINING || skill == Skill.SMITHING
@@ -1110,11 +1380,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The names of the given items.
-	 * WHY: Sailing is told apart by what left the inventory with an item.
+	 * WHAT: The names of the given items, in the same order.
+	 * WHY: Most rules work on names (Sailing, spells, cleaned herbs), and the inventory gives item ids.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: the names, in the same order
+	 * RETURN: the names
 	 * THROWS: Nothing.
 	 */
 	private List<String> names(List<Integer> ids)
@@ -1127,6 +1397,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return out;
 	}
 
+	/**
+	 * WHAT: How many of each item a container holds, adding up stacks of the same item.
+	 * WHY: Comparing two of these is how gains and losses are found.
+	 * PRE: container may be null.
+	 * POST: Nothing changes.
+	 * RETURN: item id to count, empty when there's no container
+	 * THROWS: Nothing.
+	 */
 	private static Map<Integer, Integer> counts(ItemContainer container)
 	{
 		Map<Integer, Integer> counts = new HashMap<>();
@@ -1145,11 +1423,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The nearest object within 3 tiles whose name contains one of the given words, e.g. "anvil".
-	 * WHY: Hot bars appear at the furnace you're using and items on the anvil you're using.
-	 * PRE: Client thread.
+	 * WHAT: The nearest object within 3 tiles whose name contains one of the given words.
+	 * WHY: Finds the furnace, anvil, fire or altar you're using.
+	 * PRE: Client thread. words are lower case.
 	 * POST: Nothing changes.
-	 * RETURN: its location, or null if there isn't one nearby
+	 * RETURN: its location, or null when there isn't one
 	 * THROWS: Nothing.
 	 */
 	private LocalPoint findObject(String... words)
@@ -1158,11 +1436,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Like findObject, but within the given number of tiles.
-	 * WHY: Your salvaging hook or trawling net can be at the far end of a long boat.
-	 * PRE: Client thread.
+	 * WHAT: Like findObject, but within any number of tiles.
+	 *   1. Look at every tile in a square around you on your floor.
+	 *   2. For each object there, use its real name (some objects change what they are, so the current version is
+	 *      used).
+	 *   3. Keep the closest one whose name contains one of the words.
+	 * WHY: Some things are further away, such as a Tempoross crate or a trawling net on a boat.
+	 * PRE: Client thread. reach is in tiles; words are lower case.
 	 * POST: Nothing changes.
-	 * RETURN: its location, or null if there isn't one in reach
+	 * RETURN: its location, or null when there isn't one in reach
 	 * THROWS: Nothing.
 	 */
 	private LocalPoint findObjectWithin(int reach, String... words)
@@ -1216,12 +1498,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The worldview you're standing on: the main world, or your Sailing boat.
-	 * WHY: On a boat your position is on the boat's own worldview. Effects placed in the main
-	 * world from that position landed somewhere out at sea, so boat fishing showed nothing.
-	 * PRE: Client thread.
+	 * WHAT: The worldview you're standing in: the main world, or your Sailing boat.
+	 * WHY: On a boat, positions are relative to the boat, so everything has to use the boat's worldview.
+	 * PRE: Client thread. player may be null.
 	 * POST: Nothing changes.
-	 * RETURN: the player's worldview, or the main one if the player has none
+	 * RETURN: the worldview, falling back to the main world
 	 * THROWS: Nothing.
 	 */
 	private WorldView viewOf(Player player)
@@ -1230,6 +1511,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return wv != null ? wv : client.getTopLevelWorldView();
 	}
 
+	/**
+	 * WHAT: Whether a name contains any of the words.
+	 * WHY: Object searches accept several names, such as "fire" or "brazier".
+	 * PRE: name and words are lower case.
+	 * POST: Nothing changes.
+	 * RETURN: true if any word is in the name
+	 * THROWS: Nothing.
+	 */
 	private static boolean containsAny(String name, String[] words)
 	{
 		for (String word : words)
@@ -1245,11 +1534,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Effects ----------------------------------------------------------------------------
 
 	/**
-	 * WHAT: Plays the effect for one item made by an activity.
-	 * WHY: The heart of the plugin: decides which props fly where and which particles burst.
-	 * PRE: Client thread. station is the furnace, anvil, fire, altar or loot source, or null.
-	 * quantity is how many arrived (or were used), for the pop.
-	 * POST: Props and particles are added; the panel status is updated.
+	 * WHAT: Plays the whole effect for one item made by an activity. This is the plugin's main stage.
+	 *   1. Stop if effects are off, paused, or you aren't in the world.
+	 *   2. Work out where you are, which way you face, the tile in front of you, the time, and the effect amount.
+	 *   3. Roll for a rare moment (only when there is an item or a name to show).
+	 *   4. Find where the item really comes from: the tree's trunk, the rock face, the fishing spot, the patch.
+	 *   5. Play the activity's own effect: chips and a log onto the pile, a splash and a fish into the basket, ore
+	 *      off the rock, a bar out of the furnace, and so on. A gathering effect with no item (-1) plays its
+	 *      particles but adds nothing to the pile.
+	 *   6. Show the item pop: over you for loot, otherwise on the pile or where it was made.
+	 *   7. If it was a rare moment, play the golden flourish; then update the panel.
+	 * WHY: Every effect starts here, whether it came from a real item, a bag, a herb sack or a Preview button, so
+	 * they all behave the same way.
+	 * PRE: Client thread. itemId is the item, or -1 for none; itemName may be null when there is no item. lost
+	 * holds what left your inventory. station is the furnace, anvil, fire or altar, or null. quantity is how many
+	 * arrived.
+	 * POST: Props, particles and a pop may be added, and the panel's status is updated.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -1428,6 +1728,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 		updateStatus(activity);
 	}
 
+	/**
+	 * WHAT: Adds an item to the right pile: the log tumbles off the trunk onto its tree's stack, the fish leaps
+	 * into its spot's basket, the ore bounces onto its rock's heap.
+	 *   1. Find this resource's pile, or start a new one (on a boat there is one pile on your deck).
+	 *   2. Pick the pile's shape: a basket for fish, a stack for logs, a heap for everything else.
+	 *   3. Find the next free slot, turned to match the way the pile faces. A full pile still takes the item: it
+	 *      lands on top and sinks in.
+	 *   4. Make everything already on the pile hop as the new item lands.
+	 *   5. Launch the item from where it came from, bouncing as it lands, and count it on the pile.
+	 * WHY: Each resource keeps its own pile, and watching it grow is the most satisfying part of gathering.
+	 * PRE: Client thread. (fromX, fromY, fromZ) is where the item starts; (midX, midY) and size describe the
+	 * resource (size 0 when there isn't one); peak is how high it arcs; now is the time in seconds.
+	 * POST: The item flies onto its pile; the pile's count, name and last-used time are updated.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void addToPile(Activity activity, int itemId, LocalPoint at, double fx, double fy, int plane,
 		double fromX, double fromY, double midX, double midY, int size, double fromZ, double peak, double now)
 	{
@@ -1483,12 +1799,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Which pile an item goes on: one per resource (the tree, rock, fishing spot or patch's
-	 * tile), one shared pile when no resource was found, and one on your own tile on a boat.
-	 * WHY: Each resource keeps its own pile instead of everything landing in one place.
-	 * PRE: size is the resource's width in tiles, or 0 when none was found.
+	 * WHAT: Which pile an item goes on: one per resource (the tree, rock, fishing spot or patch it came from), one
+	 * on your deck when you're on a boat, or one beside you when there's no resource.
+	 * WHY: Moving between trees should give each tree its own pile instead of one shared heap.
+	 * PRE: midX and midY are the resource's middle in local units; size is 0 when there's no resource.
 	 * POST: Nothing changes.
-	 * RETURN: the key; items with the same key share a pile
+	 * RETURN: the key, the same for every item from the same resource
 	 * THROWS: Nothing.
 	 */
 	static String pileKey(Activity activity, boolean boat, int size, double midX, double midY, int plane, int view)
@@ -1505,11 +1821,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Starts a new pile: beside its resource on land, on your own tile on a boat, or behind
-	 * you when the resource wasn't found.
-	 * WHY: Several piles can be out at once; past MAX_PILES the oldest shrinks away first.
+	 * WHAT: Starts a new pile.
+	 *   1. If there are already four piles, shrink the oldest away to make room.
+	 *   2. Pick the spot: on your own tile on a boat, beside the resource on land, or a free tile beside and behind
+	 *      you when there's no resource or no room.
+	 *   3. Face it the way you're facing, packed a little closer on a boat.
+	 *   4. For Fishing, pop an empty basket into place.
+	 * WHY: A pile must never land in a wall, a tree or the sea, and on a raft the tile behind you is the sea (issue
+	 * #2).
 	 * PRE: Client thread.
-	 * POST: The pile is in the list (and a basket is out for fishing).
+	 * POST: A new pile is added to the list.
 	 * RETURN: the new pile
 	 * THROWS: Nothing.
 	 */
@@ -1566,19 +1887,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The middle of a free tile right beside a resource, nearest you, not used by another pile.
-	 * WHY: The tree's logs pile up at that tree; the next tree gets its own pile.
-	 * PRE: Client thread. (midX, midY) is the resource's middle in local units.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units, or null if no tile beside it is free
-	 * THROWS: Nothing.
-	 */
-	/**
-	 * WHAT: The way you're facing, as a unit vector in local units.
-	 * WHY: Smithing and smelting piles need it, and those effects aren't given it.
+	 * WHAT: The way you're facing, as a direction one unit long.
+	 * WHY: Effects play in front of you and piles go behind you, so the direction is needed everywhere.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: {x, y}
+	 * RETURN: {x, y}, pointing straight ahead (south if you're not in the world)
 	 * THROWS: Nothing.
 	 */
 	private double[] facing()
@@ -1588,6 +1901,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return new double[]{-Math.sin(angle), -Math.cos(angle)};
 	}
 
+	/**
+	 * WHAT: The middle of a free tile right beside a resource, closest to you.
+	 *   1. Read which tiles can be walked on from the game's collision map.
+	 *   2. Note the tiles other piles already use.
+	 *   3. Ask PileLayout for the best tile beside the resource.
+	 * WHY: Each resource's pile sits where it grew, never on another pile and never in a wall or the water.
+	 * PRE: Client thread. (midX, midY) is the resource's middle; size is its width in tiles.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y} in local units, or null when there's no free tile
+	 * THROWS: Nothing.
+	 */
 	private double[] besideResource(LocalPoint at, double midX, double midY, int size)
 	{
 		WorldView wv = viewOf(client.getLocalPlayer());
@@ -1610,15 +1934,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: What you used flies from you into what you're making: bars onto the anvil, the herb
-	 * and vial into the potion, logs under the knife, the uncut gem under the chisel.
-	 * WHY: The product appearing out of nothing skipped half the story; now you see the
-	 * ingredients go in, then the product come out.
-	 * PRE: Client thread. show is the skill's "Ingredients fly in" switch (issue #13); lost holds
-	 * what left your inventory; (x, y, z) is where the product appears, z above the ground.
+	 * WHAT: What you used flies from you into what you're making: bars onto the anvil, the herb and vial into the
+	 * potion, logs under the knife, the uncut gem under the chisel.
+	 *   1. Do nothing if this skill's "Ingredients fly in" switch is off (issue #13).
+	 *   2. Launch up to two of the items that left your inventory, spinning, from you to where the product appears,
+	 *      one just after the other.
+	 *   3. They never turn gold; only the product of a rare moment does.
+	 *   4. Say how long they take, so the product can appear just as they arrive.
+	 * WHY: The product appearing out of nothing skipped half the story. Now you see the ingredients go in, then the
+	 * product come out.
+	 * PRE: Client thread. show is the skill's switch; lost holds what left your inventory; (x, y, z) is where the
+	 * product appears, z above the ground.
 	 * POST: Up to two small props are added.
-	 * RETURN: how long until they arrive, in seconds (0 when nothing went in), so the product can
-	 * appear just as they do
+	 * RETURN: how long until they arrive, in seconds (0 when nothing went in)
 	 * THROWS: Nothing.
 	 */
 	private double ingredients(boolean show, List<Integer> lost, LocalPoint at, double x, double y, double z, int plane,
@@ -1651,13 +1979,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Where a gathered resource comes from: the edge of the tree, rock or patch you're
-	 * working (on your side), or the fishing spot you're fishing.
-	 * WHY: Everything used to start from the tile in front of you; a big yew's trunk or a
-	 * fishing spot two tiles out are somewhere else.
-	 * PRE: Client thread. (tx, ty) is the tile in front of you, used if nothing is found.
+	 * WHAT: Where a gathered item comes from.
+	 *   1. For Fishing, the fishing spot you're fishing at, or your trawling net on a boat.
+	 *   2. For trees, rocks and patches, the side of the one you're working that faces you, remembered for later.
+	 *   3. If it has already run out (most rocks go on the tick your ore arrives), use the one you were just
+	 *      working on.
+	 *   4. Otherwise, the tile in front of you.
+	 * WHY: Everything used to start from the tile in front of you, but a big yew's trunk or a fishing spot two
+	 * tiles out are somewhere else.
+	 * PRE: Client thread. (tx, ty) is the tile in front of you, used when nothing is found.
 	 * POST: Nothing changes.
-	 * RETURN: {x, y, middleX, middleY, size in tiles (0 when nothing was found)} in local units
+	 * RETURN: {x, y, middle x, middle y, size in tiles (0 when nothing was found)} in local units
 	 * THROWS: Nothing.
 	 */
 	private double[] source(Activity activity, LocalPoint at, double tx, double ty)
@@ -1698,10 +2030,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The right-click actions of the resource an activity gathers from.
-	 * WHY: Trees say "Chop down" (Gauntlet roots "Cut"), rocks "Mine", patches "Harvest" or "Pick".
+	 * WHY: Trees say "Chop down" (Gauntlet roots "Cut"), rocks "Mine", and patches "Harvest", "Pick" or "Dig". This
+	 * is how the plugin finds the resource you're working.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the lower case action starts, or null when the activity has no such resource
+	 * RETURN: the lower case starts of the actions, or null when the activity has no such resource
 	 * THROWS: Nothing.
 	 */
 	static String[] actionsFor(Activity activity)
@@ -1720,10 +2053,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The resource beside you with one of the actions: the side facing you, its middle, its size.
-	 * WHY: Shared by source() and the watch kept while you work.
-	 * PRE: Client thread.
-	 * POST: Nothing changes.
+	 * WHAT: The resource beside you with one of the given actions: the side facing you, its middle and its size. It
+	 * also notes the resource's name.
+	 * WHY: Shared by source(), the watch kept while you work, and the bag and herb sack checks. The name is what
+	 * lets a basket replay the right tree's logs.
+	 * PRE: Client thread. actions may be null.
+	 * POST: foundName holds the resource's name when one is found.
 	 * RETURN: {x, y, middle x, middle y, size}, or null when there isn't one
 	 * THROWS: Nothing.
 	 */
@@ -1747,6 +2082,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return new double[]{e[0], e[1], cx, cy, size};
 	}
 
+	/**
+	 * WHAT: Remembers the resource you're working: which activity, its name, where it is, where you stood and when.
+	 * WHY: A rock that gives one ore is often gone by the time that ore arrives; remembering it a tick earlier
+	 * keeps the ore landing on that rock's pile.
+	 * PRE: Client thread.
+	 * POST: The remembered resource is updated.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void rememberSource(Activity activity, LocalPoint at, double[] found)
 	{
 		sourceActivity = activity;
@@ -1757,8 +2101,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: While you keep chopping, mining or picking, remembers the resource you're at.
-	 * WHY: A rock that gives one ore is gone by the time that ore arrives; this saw it a tick before.
+	 * WHAT: While you keep chopping, mining or picking, keeps remembering the resource you're at.
+	 * WHY: So the resource is known even on the tick it runs out, when it's already gone.
 	 * PRE: Client thread; called every tick.
 	 * POST: The remembered resource may be updated.
 	 * RETURN: Nothing.
@@ -1780,8 +2124,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Hands the overlay a label for each pile you can see: how many, and of what.
-	 * WHY: Hovering a pile tells you how much you've gathered there.
+	 * WHAT: Hands the overlay a hover label for each pile you can see: how many, and of what.
+	 * WHY: Hovering a pile tells you how much you've gathered there. With "Pile count on hover" off, the list is
+	 * empty.
 	 * PRE: Client thread; called every tick.
 	 * POST: The overlay's labels are replaced.
 	 * RETURN: Nothing.
@@ -1804,11 +2149,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A pile's hover text: "23 Yew logs".
-	 * WHY: Kept apart so it can be tested.
+	 * WHAT: A pile's hover text, such as "23 Yew logs".
+	 * WHY: Kept on its own so it can be tested.
 	 * PRE: name may be null or empty.
 	 * POST: Nothing changes.
-	 * RETURN: the text
+	 * RETURN: the text, or "23 here" when there's no name
 	 * THROWS: Nothing.
 	 */
 	static String pileText(int count, String name)
@@ -1817,9 +2162,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A level-up moment: a ring of golden light and sparkles around you, and the new level
-	 * rising over you, on top of the game's own fireworks.
-	 * WHY: Levelling deserves a little more; it adds to the classic fireworks and never replaces them.
+	 * WHAT: A level-up moment: a golden glow, glints, rising motes and sparks around you, and your new level rising
+	 * over you.
+	 * WHY: A level is worth celebrating. It plays on top of the game's own fireworks and never replaces them.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop are added.
 	 * RETURN: Nothing.
@@ -1847,8 +2192,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The level-up pop: "Woodcutting level 70".
-	 * WHY: Kept apart so it can be tested.
+	 * WHAT: The level-up pop's text, such as "Woodcutting level 70".
+	 * WHY: Kept on its own so it can be tested.
 	 * PRE: skill is not null.
 	 * POST: Nothing changes.
 	 * RETURN: the text
@@ -1861,9 +2206,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a level-up moment where you stand, for the panel's preview button.
-	 * WHY: It's off by default, so you can see it before turning it on.
-	 * PRE: Any thread.
-	 * POST: The moment plays on the client thread when logged in.
+	 * WHY: So you can see it before deciding to turn it on.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
+	 * POST: The effect plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -1879,12 +2224,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The object within two tiles that has one of the given right-click actions, e.g. the
-	 * tree you can "Chop down", nearest first and in front of you when two are as near.
-	 * WHY: Matching by action finds every tree, rock and patch the game has, without a list.
-	 * PRE: Client thread. actions are lower case starts of the actions, e.g. "chop".
+	 * WHAT: The object within two tiles that has one of the given right-click actions, preferring the one in front
+	 * of you.
+	 *   1. Look at every object in a 5 by 5 square around the spot.
+	 *   2. Keep those with a matching action (using the object's current version, since some change).
+	 *   3. Score each by distance, with a bonus for being in front of you, and keep the best.
+	 * WHY: Finds the tree, rock, patch, trap or stall you're working. When there are several, the one you're facing
+	 * is almost always the right one.
+	 * PRE: Client thread. actions are lower case starts.
 	 * POST: Nothing changes.
-	 * RETURN: the object, or null
+	 * RETURN: the object, or null when there isn't one
 	 * THROWS: Nothing.
 	 */
 	private GameObject workObject(LocalPoint at, String... actions)
@@ -1945,10 +2294,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether any of an object's right-click actions starts with one of the wanted words.
-	 * WHY: Trees say "Chop down", rocks "Mine", patches "Harvest" or "Pick"; the exact wording varies.
+	 * WHY: "Chop down" and "Chop" should both count as chopping, and the game's capitals vary.
 	 * PRE: actions may be null or hold nulls; wanted are lower case.
 	 * POST: Nothing changes.
-	 * RETURN: true if one matches
+	 * RETURN: true when one matches
 	 * THROWS: Nothing.
 	 */
 	static boolean hasAction(String[] actions, String... wanted)
@@ -1976,12 +2325,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The point on an object's edge facing you, from its middle and its size in tiles.
-	 * WHY: A log comes off the trunk on your side, ore off the face you're hitting, a bar out of
-	 * the furnace's mouth, not out of the middle of the object.
-	 * PRE: (cx, cy) is the object's middle and (px, py) is you, in local units; size >= 1.
+	 * WHAT: The point on an object's edge facing you, from its middle and its size.
+	 * WHY: A big tree's logs come off its trunk on your side, not out of the middle of it.
+	 * PRE: All points are local units; size is in tiles.
 	 * POST: Nothing changes.
-	 * RETURN: {x, y}
+	 * RETURN: {x, y} of that point, or the middle when you're standing on it
 	 * THROWS: Nothing.
 	 */
 	static double[] edge(double cx, double cy, int size, double px, double py)
@@ -1998,18 +2346,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Where a new pile goes: the middle of a free tile beside and behind you.
-	 * WHY: A fixed spot behind you could be a wall, a tree or the sea.
-	 * PRE: Client thread. (fx, fy) is the way you face, as a unit vector.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units
-	 * THROWS: Nothing.
-	 */
-	/**
 	 * WHAT: Where a pile goes on a boat: on your own tile, just behind your feet.
-	 * WHY: Boats are small; a tile beside or behind you can be over the water, as on a raft.
-	 * Your own tile is always deck, whatever the boat.
-	 * PRE: (x, y) is where you stand and (fx, fy) the way you face, as a unit vector, in local units.
+	 * WHY: On a raft every other tile is the sea (issue #2), so the pile stays on the one tile you know is deck.
+	 * PRE: (x, y) is where you stand; (fx, fy) is the way you face.
 	 * POST: Nothing changes.
 	 * RETURN: {x, y} in local units
 	 * THROWS: Nothing.
@@ -2020,11 +2359,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether you're standing on a boat rather than the main world.
-	 * WHY: Piles go on your own tile on a boat, where the tiles around you may be the sea.
+	 * WHAT: Whether you're standing on a boat rather than in the main world.
+	 * WHY: Boats have their own worldview, which changes where piles go and how they're packed.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: true on a boat's deck
+	 * RETURN: true on a boat
 	 * THROWS: Nothing.
 	 */
 	private boolean onBoat()
@@ -2034,6 +2373,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return wv != null && !wv.isTopLevel();
 	}
 
+	/**
+	 * WHAT: The middle of a free tile beside and behind you, for a pile with no resource.
+	 *   1. Read which tiles can be walked on from the game's collision map.
+	 *   2. Ask PileLayout for the best free tile around you.
+	 *   3. If the map can't be read or every tile is blocked, fall back to a spot behind and to the left.
+	 * WHY: A pile in a wall, a tree or the water looked broken.
+	 * PRE: Client thread. (fx, fy) is the way you face.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y} in local units
+	 * THROWS: Nothing.
+	 */
 	private double[] pileSpot(LocalPoint at, double fx, double fy)
 	{
 		double[] fallback = {at.getX() - fx * 90 - fy * 90, at.getY() - fy * 90 + fx * 90};
@@ -2055,6 +2405,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return new double[]{tile[0] * TILE + TILE / 2.0, tile[1] * TILE + TILE / 2.0};
 	}
 
+	/**
+	 * WHAT: An item's model at every heat, from normal (0) up to fully glowing.
+	 * WHY: A cooling item steps through these, from the last (hottest) back to the first.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: HEAT_STEPS + 1 models (any may be null if the item has no model)
+	 * THROWS: Nothing.
+	 */
 	private Model[] heatModels(int itemId)
 	{
 		Model[] models = new Model[Props.HEAT_STEPS + 1];
@@ -2065,6 +2423,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return models;
 	}
 
+	/**
+	 * WHAT: Smelting: your ore flies into the furnace, embers rise, and the bar slides out red-hot and cools.
+	 *   1. Aim at the furnace's mouth on your side, not its middle.
+	 *   2. If "Ingredients fly in" is on, throw up to two of the ores and coal you used into the furnace.
+	 *   3. Puff embers and a warm glow at the mouth if sparks are on.
+	 *   4. With "Piles for made items" on, the bar lands on a pile beside the furnace instead (issue #8).
+	 *   5. Otherwise, with hot metal on, the bar slides out towards you glowing, cools on the ground, then goes
+	 *      into your pack.
+	 * WHY: Smelting is a long, quiet grind; seeing ore go in and a glowing bar come out makes it feel like a forge.
+	 * PRE: Client thread. lost holds the ore and coal that left; furnace may be null (the tile in front is used).
+	 * POST: Props and particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void smelt(int barId, List<Integer> lost, LocalPoint furnace, LocalPoint at, int plane, double now, double amount)
 	{
 		double fx = furnace != null ? furnace.getX() : targetX;
@@ -2125,6 +2497,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: Smithing: sparks fly off the anvil, the hammer flashes, and the item appears red-hot on the anvil,
+	 * cools, and goes into your pack.
+	 *   1. Burst sparks and a hammer flash at the anvil if sparks are on.
+	 *   2. With "Piles for made items" on, the item lands on a pile beside the anvil instead (issue #8).
+	 *   3. Otherwise, with hot metal on, the item drops onto the anvil glowing, cools there, then flies to you,
+	 *      finishing before the next one is hammered so the anvil never holds two.
+	 * WHY: The anvil is the most physical part of the skill; red-hot metal cooling down sells it.
+	 * PRE: Client thread. anvil may be null, in which case (tx, ty) in front of you is used.
+	 * POST: Props and particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void smith(int itemId, LocalPoint anvil, double tx, double ty, int plane, double now, double amount)
 	{
 		double ax = anvil != null ? anvil.getX() : tx;
@@ -2163,6 +2548,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: Fletching (and anything else that doesn't have its own effect): wood shavings drift down, and the
+	 * finished item rises in front of you, spins to a stop, then flies into your pack.
+	 *   1. Drop shavings if they're on.
+	 *   2. With "Piles for made items" on, the item lands on a pile beside you instead.
+	 *   3. Otherwise, if "Finished item" is on, the item rises, spins and settles, then flies to you and shrinks
+	 *      away.
+	 * WHY: You see each bow or batch of arrows you make instead of it just appearing in your pack.
+	 * PRE: Client thread. (fx, fy) is the way you face.
+	 * POST: Props and particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void fletch(int itemId, LocalPoint at, double fx, double fy, int plane, double now, double amount)
 	{
 		double x = at.getX() + fx * 80;
@@ -2194,12 +2592,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Minigame hand-ins: pay-dirt drops into the Motherlode hopper, ore onto the Blast Furnace
-	 * conveyor belt, harpoonfish into a Tempoross ammunition crate.
-	 * WHY: Minigames were where you spend hours with nothing to see; these hand-ins give no item and
-	 * often no XP, so they're caught by what left your inventory beside the object.
+	 * WHAT: Minigame hand-ins: pay-dirt drops into the Motherlode hopper, ore onto the Blast Furnace belt,
+	 * harpoonfish into a Tempoross crate, bars into the Giants' Foundry crucible, runes into the deposit pool and
+	 * guardian stones to the Great Guardian.
+	 *   1. Work out where this item would go (Activity.depositTarget).
+	 *   2. Look for that object nearby: the Great Guardian is a big creature, so it's searched for further away,
+	 *      and a Tempoross crate sits a step away from the cannon you stand at.
+	 *   3. If it's there, note the tick (so a basket doesn't also replay a fish), then, if hand-ins are on, toss
+	 *      the items in with a burst that suits the place: droplets, embers, glints or dust.
+	 * WHY: Minigames are where you spend hours with nothing to see. These hand-ins give no item and often no XP, so
+	 * they're spotted by what left your inventory beside the right object.
 	 * PRE: Client thread. count is how many left.
-	 * POST: Props, particles and a pop may be added; depositTick is set.
+	 * POST: Props, particles and a pop may be added; depositTick is set when it was a hand-in.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2229,8 +2633,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The nearest creature within reach tiles whose name contains the word.
-	 * WHY: Guardian stones are handed to the Great Guardian, which is a creature, not an object.
+	 * WHAT: The nearest creature within a number of tiles whose name contains the word.
+	 * WHY: Some things you hand items to, or work beside, are creatures rather than objects: the Great Guardian,
+	 * Tempoross, a spirit pool.
 	 * PRE: Client thread. word is lower case.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null when there isn't one in reach
@@ -2258,12 +2663,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether you're in the Tempoross fight.
-	 * WHY: There, Fishing XP comes from harpooning Tempoross and filling crates as well as from
-	 * catches, so the fish barrel fallback must not replay your last fish (issue #9).
+	 * WHAT: Whether you're in the Tempoross fight: Tempoross, a spirit pool or an ammunition crate is near.
+	 * WHY: There, Fishing XP also comes from harpooning Tempoross and loading the cannon, so the fish barrel
+	 * fallback must not replay your last fish (issue #9).
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: true when Tempoross, a spirit pool or an ammunition crate is near
+	 * RETURN: true at Tempoross
 	 * THROWS: Nothing.
 	 */
 	private boolean atTempoross()
@@ -2276,8 +2681,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private static final String[] FOUNDRY_STATIONS = {"trip hammer", "grindstone", "polishing wheel"};
 
 	/**
-	 * WHAT: Giants' Foundry: when Smithing XP comes in beside the trip hammer, grindstone or
-	 * polishing wheel, that station throws sparks or glints.
+	 * WHAT: Giants' Foundry: when Smithing XP comes in beside the trip hammer, grindstone or polishing wheel, that
+	 * station throws sparks or glints.
 	 * WHY: Working the sword gives XP every few ticks with no item, so nothing used to show.
 	 * PRE: Client thread; called when Smithing XP goes up.
 	 * POST: Particles may be added.
@@ -2304,10 +2709,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: One strike at a Giants' Foundry station: the hammer's sparks and embers, the
-	 * grindstone's spray of sparks, or the polishing wheel's glints.
-	 * WHY: Shared by the real work and the panel's preview.
-	 * PRE: Client thread. station is one of FOUNDRY_STATIONS; (x, y) is where it stands.
+	 * WHAT: One strike at a Giants' Foundry station: the trip hammer throws sparks and embers with a flash, the
+	 * grindstone a shower of sparks, and the polishing wheel soft glints.
+	 * WHY: Each station should feel different, matching what it does to the sword.
+	 * PRE: Client thread. station is one of FOUNDRY_STATIONS; (x, y) is where it is.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -2335,10 +2740,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: An imp pops in on a pile in a puff, hops while the pile goes, then teleports off.
-	 * WHY: Issue #11: a cute send-off for a pile when you walk away. Off by default.
+	 * WHAT: An imp pops in on a pile in a puff of smoke, hops while the pile goes, then teleports off in another
+	 * puff.
+	 *   1. Stop if effects are off or paused.
+	 *   2. Turn the imp to face you and drop it onto the pile with a hop.
+	 *   3. Queue a second, smaller hop as it scoops the pile up, and have it vanish a little over a second later.
+	 *   4. Puff now as it arrives, and queue the second puff for when it leaves.
+	 * WHY: Issue #11: a cute send-off for a pile when you walk away. It's off by default and only you see it.
 	 * PRE: Client thread. (x, y) is the pile; at is where you are, so the imp faces you.
-	 * POST: A prop is added and two puffs are queued.
+	 * POST: A prop is added and two puffs are played or queued.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2364,7 +2774,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		later.add(new Later(now + 1.1, () -> impPuff(x, y)));
 	}
 
-	/** The puff of smoke and sparkle an imp teleports in and out with. */
+	/**
+	 * WHAT: The puff the imp teleports in and out with: dark smoke, purple magic sparks and a soft purple glow.
+	 * WHY: Used twice per imp, so it's kept in one place.
+	 * PRE: Client thread. (x, y) is the pile.
+	 * POST: Particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void impPuff(double x, double y)
 	{
 		Particles p = overlay.getParticles();
@@ -2376,9 +2793,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays the imp collecting a pile in front of you, for the panel's preview button.
-	 * WHY: So you can see the imp without building and leaving a pile.
-	 * PRE: Any thread.
-	 * POST: The effect plays on the client thread when logged in.
+	 * WHY: So you can see the imp without building a pile and walking away.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
+	 * POST: The imp plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2403,8 +2820,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Plays a trip hammer strike in front of you, for the panel's preview button.
 	 * WHY: So you can see the Giants' Foundry effect without going there.
-	 * PRE: Any thread.
-	 * POST: The effect plays on the client thread when logged in.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
+	 * POST: The effect plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2426,7 +2843,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The Motherlode Mine sack: cleaned ore and nuggets fly up out of it to you.
+	 * WHAT: The Motherlode Mine sack: cleaned ore, coal, nuggets and gems fly up out of it to you.
+	 *   1. Stop if the effect is off.
+	 *   2. Skip items that came with Mining XP (those were mined) and items the sack doesn't give.
+	 *   3. If the sack is right beside you, toss the items from it to you with a puff of dust.
 	 * WHY: Emptying the sack is the payoff of a trip, and it gives no XP, so nothing showed.
 	 * PRE: Client thread. count is how many arrived.
 	 * POST: Props, particles and a pop may be added.
@@ -2455,10 +2875,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Throws up to three of an item from one point to another, with a burst at the object
-	 * end and a pop.
-	 * WHY: Shared by the hand-ins and the sack, which only differ in direction.
-	 * PRE: Client thread; props exists. toYou is true when the items fly to you.
+	 * WHAT: Throws up to three of an item from one point to another, with a burst and a pop.
+	 *   1. Use the worldview you're in.
+	 *   2. Count items already thrown this tick, so a big hand-in never throws more than three in total.
+	 *   3. Launch each one a moment after the last, spinning, and shrink it away as it arrives.
+	 *   4. Burst particles at the far end (the sack when it comes to you, the object when it goes in) and show a
+	 *      "+" or "-" pop there.
+	 * WHY: Shared by the hand-ins and the Motherlode sack, which both move items between you and an object.
+	 * PRE: Client thread. toYou is true when the items come to you.
 	 * POST: Props, particles and a pop may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -2500,9 +2924,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a pay-dirt hand-in in front of you, for the panel's preview button.
-	 * WHY: So you can see the minigame effects without walking to a hopper.
-	 * PRE: Any thread.
-	 * POST: The effect plays on the client thread when logged in.
+	 * WHY: So you can see the minigame effect without going to a minigame.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * POST: The effect plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2523,9 +2947,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The pop's text: "+15 Arrow shaft", or "-1 Yew logs" for what you burnt or buried.
-	 * WHY: It used to say "+1" even when 15 arrived at once.
-	 * PRE: None.
+	 * WHAT: The pop's text: "+15 Arrow shaft" for something you got, or "-1 Yew logs" for something you used up
+	 * (burnt, offered, built with, or a courier crate handed over).
+	 * WHY: The sign tells you at a glance whether you gained or spent it.
+	 * PRE: itemName is the item's name.
 	 * POST: Nothing changes.
 	 * RETURN: the text
 	 * THROWS: Nothing.
@@ -2539,8 +2964,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether any Cooking effect is turned on.
-	 * WHY: Cooking is off by default so it doesn't double up with other cooking plugins; with
-	 * every switch off it plays nothing at all, not even a pop or a rare moment.
+	 * WHY: Cooking is off by default so it never doubles up with other cooking plugins. With every switch off it
+	 * plays nothing at all, not even a pop or a rare moment, because Cooking XP is ignored completely.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true if steam, cooked food or burnt smoke is on
@@ -2553,7 +2978,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The range, fire, stove or oven within three tiles.
-	 * WHY: Food is cooked on it, so steam and the cooked food come from there.
+	 * WHY: Steam rises from where the food is actually cooking.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null
@@ -2565,11 +2990,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Cooking: the food sizzles on the range or fire, steam rises, and the cooked food lifts
-	 * off and flies to you (or onto a pile with "Piles for made items"). Mixing a pie or pizza with
-	 * no range nearby plays in front of you.
-	 * WHY: Cooking was the biggest skill with nothing to see.
-	 * PRE: Client thread. range is the range or fire nearby, or null.
+	 * WHAT: Cooking: the food sizzles on the range or fire and steam rises, then the cooked food lifts off, steams
+	 * for a moment and flies to you.
+	 *   1. Puff steam if it's on; at a range, add a flare of heat and a few embers off the pan.
+	 *   2. With "Piles for made items" on, the food lands on a pile beside the range instead.
+	 *   3. Otherwise, if "Cooked food" is on, it lifts off the range, spins gently, then flies to you.
+	 * WHY: Cooking already has the game's own animation; this adds the heat and the result.
+	 * PRE: Client thread. range may be null (the spot in front of you is used).
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -2616,8 +3043,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Burnt food: a puff of dark smoke off the range or fire.
-	 * WHY: Burning gives no XP, so it's caught by the burnt item arriving beside a range.
+	 * WHAT: Burnt food: a puff of dark smoke off the range or fire, and a pop.
+	 * WHY: Burning gives no XP, so it's caught by the burnt item arriving next to a range rather than through
+	 * match().
 	 * PRE: Client thread. count is how many arrived.
 	 * POST: Particles and a pop may be added.
 	 * RETURN: Nothing.
@@ -2646,10 +3074,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Firemaking: the log arcs onto the fire and embers rise.
-	 * WHY: Lighting a fire was the one gathering-style skill with nothing to see.
-	 * PRE: Client thread. fire is the fire or brazier nearby, or null.
-	 * POST: A prop and particles are added.
+	 * WHAT: Firemaking: the log arcs onto the fire and embers rise as it catches.
+	 *   1. Find the fire. A new fire lights on your own tile, so the log is thrown from just in front of you; a
+	 *      brazier or campfire a tile or two away gets the log thrown from you.
+	 *   2. Throw the spinning log onto it if "Log into the fire" is on.
+	 *   3. Burst embers and sparks with a warm flare if embers are on.
+	 * WHY: You see each log go into the fire instead of it just leaving your pack.
+	 * PRE: Client thread. fire may be null, meaning a new fire on your tile.
+	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2684,9 +3116,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Runecraft: up to six of your new runes burst up out of the altar, with glints.
-	 * WHY: Crafting a whole inventory of runes happens in one tick and looked like nothing.
-	 * PRE: Client thread. altar is the altar nearby, or null.
+	 * WHAT: Runecraft: up to six of your new runes burst up out of the altar into a ring hanging over it, then one
+	 * by one stream into your pack, with glints, a purple glow and a ring.
+	 * WHY: Crafting runes is magic; a burst of runes from the altar makes even a big batch look the part.
+	 * PRE: Client thread. quantity is how many runes arrived; altar may be null.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -2727,10 +3160,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Thieving: what you stole flies from the pocket or stall to you, with glints.
-	 * WHY: Shows where the loot came from.
-	 * PRE: Client thread. source is who or what you're stealing from, or null for in front of you.
-	 * POST: A prop and particles are added.
+	 * WHAT: Thieving: what you stole flies from the pocket or stall to you, with glints and a warm glow when it
+	 * arrives.
+	 * WHY: Thieving should feel like taking something.
+	 * PRE: Client thread. source is who or what you stole from, or null.
+	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2759,12 +3193,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Sailing: salvage swings up out of the sea from your salvaging hook onto a pile on deck;
-	 * sorted finds burst out of the salvaging station; courier crates swing from you onto the
-	 * ledger table.
-	 * WHY: Sailing was the one big skill with nothing to see. Everything stays on your own boat or
-	 * the pier, since wrecks and shoals are out in the main world while you stand on the boat.
-	 * PRE: Client thread.
+	 * WHAT: Sailing, in three parts.
+	 *   1. A delivery: the courier crate swings from you onto the ledger table, with a puff of dust.
+	 *   2. Sorting: the salvage breaks open at the salvaging station in splinters and dust, and the find pops out
+	 *      to you.
+	 *   3. Salvaging: the salvage comes up from your hook, dripping with spray and a ring, and lands on the pile on
+	 *      deck.
+	 * WHY: Sailing XP comes from very different jobs, so each gets its own effect (see Activity.sailing).
+	 * PRE: Client thread. lost holds what left your inventory.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -2835,11 +3271,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Herblore: the potion or clean herb appears in front of you; potions bubble, herbs
-	 * shed a few leaves.
-	 * WHY: Mixing and cleaning had no feedback beyond the inventory.
-	 * PRE: Client thread.
-	 * POST: A prop and particles are added.
+	 * WHAT: Herblore: potions bubble with a green glow and herbs shed a few leaves, then the potion or clean herb
+	 * rises in front of you, spins to a stop and flies into your pack.
+	 *   1. Bubbles for a potion, leaves for a herb, if "Bubbles and leaves" is on.
+	 *   2. If this was a cleaned herb and "Cleaned herbs" is off (issue #15), stop there: no item and no pile.
+	 *   3. With "Piles for made items" on, the item lands on a pile beside you instead.
+	 *   4. Otherwise, if "Finished item" is on, it rises, spins, settles and flies to you.
+	 * WHY: Brewing should look like brewing, and you see what you made.
+	 * PRE: Client thread. showItem is false for a cleaned herb while "Cleaned herbs" is off.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2888,11 +3328,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Crafting: the finished item rises in front of you; gems and jewellery glint, the
-	 * rest gives a puff of dust.
+	 * WHAT: Crafting: gems and jewellery glint with a soft blue glow, leather and pottery give a puff of dust, and
+	 * the finished item rises in front of you, spins and flies into your pack.
+	 *   1. Glints for something shiny, dust for anything else, if "Glints and dust" is on.
+	 *   2. With "Piles for made items" on, the item lands on a pile beside you instead.
+	 *   3. Otherwise, if "Finished item" is on, it rises, spins, settles and flies to you.
 	 * WHY: Cutting a gem or spinning a bowl had nothing to see beyond the inventory.
 	 * PRE: Client thread.
-	 * POST: A prop and particles are added.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -2934,11 +3377,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether a Crafting product shines: cut gems, jewellery, gold, silver and glass.
-	 * WHY: Those glint; leather, pottery and string get a puff of dust instead.
-	 * PRE: None.
+	 * WHAT: Whether a Crafting product shines: cut gems, jewellery, gold, silver, glass and orbs. Uncut gems don't.
+	 * WHY: Shiny things glint; leather and pottery get dust instead.
+	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for shiny things
+	 * RETURN: true for a shiny product
 	 * THROWS: Nothing.
 	 */
 	static boolean isShiny(String itemName)
@@ -2958,15 +3401,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return false;
 	}
 
+	/** Words that make a Crafting product shine: gems, precious metals, glass and jewellery. */
 	private static final String[] SHINY = {"opal", "jade", "topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone",
 		"onyx", "zenyte", "gold", "silver", "glass", "orb", "ring", "amulet", "necklace", "bracelet", "tiara"};
 
 	/**
-	 * WHAT: Prayer: the bone arcs onto the altar, or sinks into the ground when buried, and soft
-	 * light rises.
-	 * WHY: Offering a whole inventory of bones was the quietest training in the game.
-	 * PRE: Client thread. altar is the altar beside you, or null when burying.
-	 * POST: A prop and particles are added.
+	 * WHAT: Prayer: at an altar the bone arcs onto it; buried, it sinks into the ground. Ashes give a puff of dust.
+	 * Soft light and rising motes follow.
+	 * WHY: You see each offering go, and Prayer gets a little holy glow.
+	 * PRE: Client thread. altar may be null, which means burying or scattering.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3003,10 +3447,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Alching: the item vanishes above you in a green flash and coins burst out and fall.
-	 * WHY: High alching is clicked thousands of times; now each cast pays out visibly.
-	 * PRE: Client thread. lost holds what left the inventory, the alched item and its runes.
-	 * POST: Props and particles are added.
+	 * WHAT: Alching: the item vanishes above you in a green flash, then five coins burst out around you, bounce,
+	 * and gather back into your pack.
+	 *   1. If "Green flash" is on, lift the alched item above you, spin it and shrink it away in a burst of green
+	 *      magic.
+	 *   2. If "Coin shower" is on, scatter five coins in a ring around you, bouncing, then pull them back to you.
+	 * WHY: High alching is fast and repetitive; each cast deserves a little payoff.
+	 * PRE: Client thread. lost holds the item and the runes that left.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3055,13 +3503,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: An item-changing spell: what you cast it on flashes and vanishes above you, and what
-	 * it became appears in its place, then drops into your pack. Superheat ends in embers and a
-	 * red-hot bar that cools, Plank Make in shavings, an enchant in a flash of the gem's colour,
-	 * and String Jewellery in a soft white glow.
-	 * WHY: Enchanting, Superheat and Plank Make are cast thousands of times with nothing to see.
-	 * PRE: Client thread. lost holds what left the inventory, the item and its runes.
-	 * POST: Props and particles are added, if that spell's switch is on.
+	 * WHAT: An item-changing spell: what you cast it on flashes and vanishes above you, and what it became appears,
+	 * turns and drops into your pack.
+	 *   1. Work out which spell it was, and stop if that spell's switch is off.
+	 *   2. Play its burst: embers for Superheat, shavings for Plank Make, soft motes for String Jewellery, and
+	 *      glints in the gem's colour for an enchant.
+	 *   3. Lift the old item away with a quick spin.
+	 *   4. Bring in the new one; a Superheated bar arrives red-hot and cools before it goes into your pack.
+	 * WHY: Each spell should look like what it does.
+	 * PRE: Client thread. lost holds what left your inventory.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3136,11 +3587,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Which of the items that left was the one alched: the first that isn't a rune.
-	 * WHY: Casting uses up runes in the same tick as the item.
+	 * WHAT: Which of the items that left was the one cast on: the first one that isn't a rune.
+	 * WHY: Runes leave too when you cast, but it's the item you want to see flash away.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: its item id, or -1 if there isn't one
+	 * RETURN: the item's id, or -1 when only runes left
 	 * THROWS: Nothing.
 	 */
 	private int alchedItem(List<Integer> lost)
@@ -3157,10 +3608,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Hunter: a puff where the catch came from, and the catch flies to you.
-	 * WHY: Checking a trap or netting a butterfly showed nothing but the inventory.
-	 * PRE: Client thread. source is the trap, net target, or null for in front of you.
-	 * POST: A prop and particles are added.
+	 * WHAT: Hunter: a puff of dust and leaves where the catch came from, and the catch flies from the trap or net
+	 * to you.
+	 * WHY: You see what you caught come to you.
+	 * PRE: Client thread. source is the creature or trap, or null.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3189,11 +3641,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Construction: the plank flies from you to what you're building, in a cloud of
-	 * sawdust with a few hammer sparks.
-	 * WHY: Building a whole room of furniture showed only the planks leaving your inventory.
-	 * PRE: Client thread. (tx, ty) is the tile in front of you, where you build.
-	 * POST: A prop and particles are added.
+	 * WHAT: Construction: the plank flies from you to what you're building, in a cloud of sawdust, hammer sparks
+	 * and chips.
+	 *   1. Find the build spot you're working on (anything you can build, remove or repair), on your side of it.
+	 *   2. Throw the spinning plank there if "Plank flight" is on.
+	 *   3. Burst dust, sparks and chips there if "Dust and sparks" is on.
+	 * WHY: You see the material go into the build.
+	 * PRE: Client thread. (tx, ty) is in front of you, used when no build spot is found.
+	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3230,10 +3685,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Agility: a puff of dust where you land, and the obstacle's XP rising over you.
-	 * WHY: Laps are the same clicks over and over; this marks each obstacle cleared.
+	 * WHAT: Agility: a puff of dust and a ring where you land, and the obstacle's XP rising over you.
+	 *   1. Stop if effects are off or paused.
+	 *   2. Puff dust where you stand if "Landing dust" is on, and pop the XP if "XP pops" is on.
+	 *   3. Roll for a rare moment, and update the panel to show Agility.
+	 * WHY: Agility gives no item, so the XP drop itself is the sign you cleared an obstacle.
 	 * PRE: Client thread. gained is the XP from this obstacle.
-	 * POST: Particles and a pop are added; the panel status is updated.
+	 * POST: Particles and a pop may be added; the panel shows Agility.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3273,10 +3731,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Rolls for a rare moment, or takes a forced one from "Preview a rare one".
-	 * WHY: One place decides, so every skill uses the same chance setting.
+	 * WHAT: Rolls the dice for a rare moment, or uses a forced one from "Preview a rare one".
+	 * WHY: Rare moments are a tiny lottery on each item or action; the preview button needs one on demand.
 	 * PRE: Client thread.
-	 * POST: A forced rare is used up.
+	 * POST: The forced flag is cleared.
 	 * RETURN: true for a rare moment
 	 * THROWS: Nothing.
 	 */
@@ -3288,13 +3746,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A rare moment's flourish: a golden flash and ring of light, a shower of glints, and a
-	 * twist for each skill (a burst of leaves, a big splash, a fountain of sparks, the fire
-	 * roaring up, light pouring onto the altar...).
-	 * WHY: A 1-in-100 surprise keeps a long grind fun, and it's a moment worth clipping.
-	 * PRE: Client thread. targetX/targetY are where this activity's effect is centred.
-	 * POST: Particles and a "Rare moment!" pop are added; the log is updated and saved, and each
-	 * achievement it unlocks gets its own pop.
+	 * WHAT: A rare moment's flourish, then it's logged.
+	 *   1. A golden glow and ring where the item came from, a ring around you, and a shower of glints.
+	 *   2. A twist for each skill: a burst of leaves, a big splash, a fountain of sparks, steam, the fire roaring
+	 *      up, light pouring onto the altar, and so on.
+	 *   3. Pop "Rare moment!" over you.
+	 *   4. Count it, record it in the rare log (saved for your account), and pop any goals it just reached.
+	 * WHY: A 1 in 512 moment should feel special and be remembered.
+	 * PRE: Client thread. itemName is what turned gold; at is where you stand.
+	 * POST: Particles and pops are added; the log is updated and saved.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3380,9 +3840,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The pop for a newly reached rare moments goal: "Goal reached: Lucky five".
-	 * WHY: "Achievement: Lucky five" read like a bug report (issue #7).
-	 * PRE: title is the goal's name.
+	 * WHAT: The pop for a newly reached rare moments goal, such as "Goal reached: Lucky five".
+	 * WHY: Kept on its own so it can be tested.
+	 * PRE: title is the goal's title.
 	 * POST: Nothing changes.
 	 * RETURN: the text
 	 * THROWS: Nothing.
@@ -3396,10 +3856,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final String RARE_LOG_KEY = "rareLog";
 
 	/**
-	 * WHAT: Loads the rare moments log when the account changes.
-	 * WHY: Each account has its own golden moments and achievements.
-	 * PRE: Client thread; called every tick while logged in.
-	 * POST: The log is the current account's.
+	 * WHAT: Loads the rare log for the account you're on, whenever the account changes.
+	 * WHY: Each account has its own log, saved in its own RuneLite profile settings.
+	 * PRE: Client thread; called every tick.
+	 * POST: The log matches the current account.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3414,16 +3874,24 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: The rare log for the account you're on.
+	 * WHY: The panel shows totals, goals and the latest golden items from it.
+	 * PRE: Any thread; the log is safe to read from the panel.
+	 * POST: Nothing changes.
+	 * RETURN: the log
+	 * THROWS: Nothing.
+	 */
 	RareLog getRareLog()
 	{
 		return rareLog;
 	}
 
 	/**
-	 * WHAT: Plays a preview that's always a rare moment, for the last skill you did.
-	 * WHY: So you can see one without waiting for the 1 in 100.
+	 * WHAT: Plays a preview that's always a rare moment, for the last skill you did (Woodcutting if none yet).
+	 * WHY: So you can see what a rare moment looks like without waiting for a 1 in 512.
 	 * PRE: Any thread.
-	 * POST: The next effect is rare.
+	 * POST: The preview plays as a rare moment, and it counts in the log like a real one.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3434,15 +3902,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 		preview(last != null ? last : Activity.WOODCUTTING);
 	}
 
+	/**
+	 * WHAT: How many rare moments you've had this session.
+	 * WHY: Shown in the panel next to the all-time total.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the count
+	 * THROWS: Nothing.
+	 */
 	int getRareCount()
 	{
 		return rareCount;
 	}
 
 	/**
-	 * WHAT: The Agility pop's text, e.g. "+46 Agility XP".
-	 * WHY: Agility gives XP, not an item, so the pop says what you earned instead.
-	 * PRE: None.
+	 * WHAT: The Agility pop's text, such as "+46 Agility XP", with thousands separators.
+	 * WHY: Agility gives no item, so its pop shows the XP instead.
+	 * PRE: gained is the XP, at least 1 is shown.
 	 * POST: Nothing changes.
 	 * RETURN: the text
 	 * THROWS: Nothing.
@@ -3453,11 +3929,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether a Herblore product is a potion (it bubbles) rather than a cleaned herb.
-	 * WHY: Potions are named with their doses, e.g. "Prayer potion(3)", or as a mix or brew.
-	 * PRE: None.
+	 * WHAT: Whether a Herblore product is a potion (it bubbles) rather than a clean herb (it sheds leaves).
+	 * WHY: Doses in brackets, "potion", "mix" and "brew" all mean liquid.
+	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for potions
+	 * RETURN: true for a potion
 	 * THROWS: Nothing.
 	 */
 	static boolean isPotion(String itemName)
@@ -3467,11 +3943,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Small effects while you keep working: chips, sparks, splashes, embers, shavings.
-	 * WHY: Between items the scene would otherwise go still; these keep it alive while your
-	 * character is still animating at the same spot.
+	 * WHAT: Small effects while you keep working between items: chips off the tree, splashes, sparks off the rock,
+	 * embers, forge sparks and shavings.
+	 *   1. Run every other tick, and only while you're still animating on the same spot within a few seconds of
+	 *      your last item.
+	 *   2. Play a light version (half strength) of the last activity's particles at the same target.
+	 * WHY: Items only arrive every few ticks; without this, the gaps between them felt dead.
 	 * PRE: Client thread; called every tick.
-	 * POST: May add a few particles every other tick.
+	 * POST: Particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3554,10 +4033,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Panel actions (called on the Swing thread) ----------------------------------------
 
 	/**
-	 * WHAT: Plays an activity's effect at your feet, as if you'd just made one item.
-	 * WHY: The panel's Preview button lets you try each effect without training.
-	 * PRE: Any thread; the work is done on the client thread.
-	 * POST: An effect plays if you're logged in.
+	 * WHAT: Plays an activity's effect where you stand, as if you'd just made one item, for the panel's Preview
+	 * buttons.
+	 *   1. Pick a sample item for the activity: yew logs, a lobster, iron ore, a steel bar, a prayer potion, and so
+	 *      on.
+	 *   2. Some samples come with what was used (ore and coal for a steel bar, a rune platebody for an alch) so the
+	 *      ingredients fly too.
+	 *   3. Agility plays its landing; Magic's "Preview a spell" cycles through Superheat, Plank Make, a bolt
+	 *      enchant, a ring enchant and String Jewellery.
+	 * WHY: So you can see and tune every effect without going out to train each skill.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
+	 * POST: The effect plays.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3651,39 +4137,78 @@ public class ImmersiveSkillingPlugin extends Plugin
 		});
 	}
 
+	/**
+	 * WHAT: Removes every pile and prop now, for the panel's Clear props button.
+	 * WHY: A quick way to tidy up, for a screenshot or when things get busy.
+	 * PRE: Any thread; it hops to the client thread.
+	 * POST: Everything is cleared.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void clearFromPanel()
 	{
 		clientThread.invokeLater(this::clearAll);
 	}
 
+	/**
+	 * WHAT: Pauses or resumes new effects, for the panel's Pause button.
+	 * WHY: Stops new effects for a while without changing any settings; what's already showing finishes.
+	 * PRE: Any thread.
+	 * POST: Effects stop or start, and the panel updates.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void setPaused(boolean paused)
 	{
 		this.paused = paused;
 		refreshPanel();
 	}
 
+	/**
+	 * WHAT: Whether new effects are paused.
+	 * WHY: The panel shows Pause or Resume and "paused".
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: true when paused
+	 * THROWS: Nothing.
+	 */
 	boolean isPaused()
 	{
 		return paused;
 	}
 
+	/**
+	 * WHAT: The activity showing right now, such as "Woodcutting", or "" when nothing has played yet.
+	 * WHY: The panel's "What's showing now" card shows it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the activity's name, or ""
+	 * THROWS: Nothing.
+	 */
 	String getStatus()
 	{
 		return status;
 	}
 
+	/**
+	 * WHAT: How many items are on the current pile.
+	 * WHY: The panel shows "Pile: 4 / 6" and fills its bar.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the count
+	 * THROWS: Nothing.
+	 */
 	int getStatusCount()
 	{
 		return statusCount;
 	}
 
 	/**
-	 * WHAT: A tip for the panel when effects can't play yet, or "" when there's nothing to say.
-	 * WHY: With a basket or barrel from the first catch, nothing plays until one item arrives
-	 * normally; without a tip that looks like the plugin is broken.
-	 * PRE: Any thread.
+	 * WHAT: A tip for the panel when effects can't play yet, such as the log basket hint, or "" when there's none.
+	 * WHY: Better to say why nothing shows than to show nothing.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the tip, never null
+	 * RETURN: the tip, or ""
 	 * THROWS: Nothing.
 	 */
 	String getHint()
@@ -3691,6 +4216,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return hint;
 	}
 
+	/**
+	 * WHAT: Sets the panel's tip, refreshing the panel only when it actually changes.
+	 * WHY: This is called often; refreshing every time would waste work.
+	 * PRE: text is not null ("" for none).
+	 * POST: The tip is set.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void setHint(String text)
 	{
 		if (!hint.equals(text))
@@ -3701,11 +4234,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether your inventory holds the basket, barrel or bag for a gathering skill.
-	 * WHY: Only then is a missing item explained by a bag.
+	 * WHAT: Whether your inventory holds the basket, barrel, bag or sack for a gathering skill.
+	 * WHY: The bag tip should only show when one is really there, and the herb sack fallback only runs with one.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
-	 * RETURN: true if one is in the last inventory seen
+	 * RETURN: true when you carry one
 	 * THROWS: Nothing.
 	 */
 	private boolean carriesBag(Skill skill)
@@ -3725,12 +4258,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether an item is the basket, barrel or bag a gathering skill's items go into.
-	 * WHY: The bag tip should only show when one is really there, not for XP from other things
-	 * such as Forestry events.
+	 * WHAT: Whether an item is the container a gathering skill's items go into: a log or forestry basket for
+	 * Woodcutting, a fish barrel or sack for Fishing, a coal or gem bag for Mining, a herb sack for Farming.
+	 * WHY: Kept on its own so it can be tested.
 	 * PRE: name may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for a log or forestry basket, fish barrel or sack, coal or gem bag
+	 * RETURN: true for that skill's container
 	 * THROWS: Nothing.
 	 */
 	static boolean isBag(Skill skill, String name)
@@ -3756,8 +4289,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The tip for a gathering skill whose items all went into a bag so far.
-	 * WHY: Effects replay the last item; until there is one, the player needs to know why.
+	 * WHAT: The tip for a gathering skill whose items have all gone into a bag so far.
+	 * WHY: Effects replay the last item; until there is one, the player needs to know why nothing shows and what to
+	 * do about it.
 	 * PRE: skill is Woodcutting, Fishing or Mining.
 	 * POST: Nothing changes.
 	 * RETURN: the tip
@@ -3776,6 +4310,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: How many items the current pile can hold, or 0 when the activity doesn't build a pile.
+	 * WHY: The panel shows "Pile: 4 / 6" only for gathering.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the cap, or 0
+	 * THROWS: Nothing.
+	 */
 	int getStatusCap()
 	{
 		return statusCap;
@@ -3783,6 +4325,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	// ---- Helpers ----------------------------------------------------------------------------
 
+	/**
+	 * WHAT: Clears every pile gently, shrinking them away item by item.
+	 * WHY: Used for banking and when a pile setting changes. Logging out and map loads use clearAll() instead,
+	 * which is instant.
+	 * PRE: Client thread.
+	 * POST: Piles start shrinking; the plugin forgets them and the panel updates.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void clearPile()
 	{
 		if (props != null)
@@ -3798,6 +4349,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		refreshPanel();
 	}
 
+	/**
+	 * WHAT: Removes every prop, particle, pop and pile at once, and forgets the current activity.
+	 * WHY: For logging out, hopping, a new area, turning effects off and the Clear props button.
+	 * PRE: Client thread.
+	 * POST: Nothing the plugin made is showing.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void clearAll()
 	{
 		if (props != null)
@@ -3813,6 +4372,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		refreshPanel();
 	}
 
+	/**
+	 * WHAT: Updates the panel's status: the activity, and for gathering how full the current pile is.
+	 * WHY: Called after every effect, so the panel always shows what just played.
+	 * PRE: Client thread.
+	 * POST: The status is set and the panel refreshed.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void updateStatus(Activity activity)
 	{
 		status = activity.getDisplayName();
@@ -3822,6 +4389,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		refreshPanel();
 	}
 
+	/**
+	 * WHAT: Asks the panel to redraw itself on the Swing thread.
+	 * WHY: The plugin runs on the client thread, but Swing must only be touched on its own thread.
+	 * PRE: Any thread.
+	 * POST: A refresh is queued if the panel exists.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void refreshPanel()
 	{
 		ImmersiveSkillingPanel p = panel;
@@ -3831,6 +4406,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * WHAT: The current time in seconds, from the system's high-resolution clock.
+	 * WHY: Every animation is timed on this one clock, so props, particles and queued jobs all agree.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: seconds, with fractions
+	 * THROWS: Nothing.
+	 */
 	private static double seconds()
 	{
 		return System.nanoTime() / 1e9;

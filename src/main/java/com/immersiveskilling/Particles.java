@@ -30,13 +30,14 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * WHAT: Small particles in the world: wood chips, sparks, dust, splash droplets, embers,
- * shavings, potion bubbles, glints and herb leaves. Each has a position in the game's local units plus a height, a velocity, gravity,
- * and a lifetime.
- * WHY: The overlay draws these every frame, so effects move smoothly at any frame rate. Only the
- * client thread touches them (events and overlay rendering both run there).
- * PRE: Units: x and y in local units (128 per tile), z is height above the ground, time in seconds.
- * POST: Particles age and are removed when their life ends.
+ * WHAT: Every small particle drawn in the world: wood chips, sparks, dust, splash droplets, embers, shavings,
+ * potion bubbles, glints, leaves, soil, stones, steam, smoke, plus single ripples and glows. Each particle has a
+ * position, a height, a speed in each direction, gravity, a size and a lifetime.
+ * WHY: Particles are the cheap, lively part of every effect. The overlay draws them every frame and moves them by
+ * real time, so they look smooth at any frame rate. Only the client thread touches them (game events and overlay
+ * drawing both run there), so no locking is needed.
+ * PRE: Units: x and y are local units (128 per tile), z is height above the ground, and time is in seconds.
+ * POST: Particles age every frame and are removed when their life ends.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
@@ -45,11 +46,30 @@ final class Particles
 	/** A hard cap, so an effect can never pile up thousands of particles. */
 	static final int MAX = 400;
 
+	/**
+	 * WHAT: Every kind of particle. Most are sprays made by burst() (CHIP, SPARK, DUST, DROPLET, EMBER, SHAVING,
+	 * BUBBLE, GLINT, LEAF, MOTE, MAGIC, SOIL, STONE, FALLING_LEAF, STEAM, SMOKE). RIPPLE and GLOW are single shapes
+	 * made by single().
+	 * WHY: The kind decides how a particle flies (in burst()) and how it is drawn (in the overlay).
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	enum Kind
 	{
 		CHIP, SPARK, DUST, DROPLET, EMBER, SHAVING, BUBBLE, GLINT, LEAF, MOTE, MAGIC, SOIL, STONE, FALLING_LEAF, RIPPLE, GLOW, STEAM, SMOKE
 	}
 
+	/**
+	 * WHAT: One particle: what kind it is, where it is, how fast it moves, how strongly gravity pulls it, how long
+	 * it lives and how old it is now, plus its spin, size and (for ripples and glows) colour.
+	 * WHY: Plain fields keep the per-frame update fast; hundreds of these can be alive at once.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	static final class Particle
 	{
 		final Kind kind;
@@ -67,6 +87,15 @@ final class Particles
 		final double spin;
 		final float size;
 
+		/**
+		 * WHAT: Makes a particle with everything it needs to fly on its own.
+		 * WHY: burst() and single() fill these in, then the particle is left to move and fade by itself.
+		 * PRE: life is more than 0, in seconds. Speeds are in local units per second; gravity in units per second
+		 * squared.
+		 * POST: A new particle exists, aged 0. It isn't live until it's added to the list.
+		 * RETURN: Nothing (a constructor).
+		 * THROWS: Nothing.
+		 */
 		Particle(Kind kind, double x, double y, double z, double vx, double vy, double vz, double gravity, double life,
 			double spin, float size)
 		{
@@ -83,7 +112,14 @@ final class Particles
 			this.size = size;
 		}
 
-		/** How far through its life, 0..1. */
+		/**
+		 * WHAT: How far through its life the particle is, from 0 (just born) to 1 (about to vanish).
+		 * WHY: The overlay fades, grows and shrinks particles by this number.
+		 * PRE: None.
+		 * POST: Nothing changes.
+		 * RETURN: age divided by life, clamped to 0..1
+		 * THROWS: Nothing.
+		 */
 		double progress()
 		{
 			return Motion.clamp(age / life);
@@ -93,21 +129,43 @@ final class Particles
 	private final List<Particle> live = new ArrayList<>();
 	private final Random random;
 
+	/**
+	 * WHAT: Makes an empty particle system with its own random number generator.
+	 * WHY: A fixed seed makes tests repeatable: the same burst always sprays the same way in a test.
+	 * PRE: seed is any number.
+	 * POST: No particles are live yet.
+	 * RETURN: Nothing (a constructor).
+	 * THROWS: Nothing.
+	 */
 	Particles(long seed)
 	{
 		random = new Random(seed);
 	}
 
+	/**
+	 * WHAT: The list of particles that are alive right now.
+	 * WHY: The overlay walks this list to draw each one, and tests check what was added.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the live list itself (not a copy), so callers must not change it
+	 * THROWS: Nothing.
+	 */
 	List<Particle> getLive()
 	{
 		return live;
 	}
 
 	/**
-	 * WHAT: Moves every particle on by dt seconds and drops the ones whose life is over.
-	 * WHY: Called once per frame by the overlay, so motion follows real time, not frame count.
-	 * PRE: dt >= 0; very long gaps (minimised client) are capped so nothing jumps.
-	 * POST: Positions and ages are updated; dead particles are gone.
+	 * WHAT: Moves every particle on by dt seconds and removes the ones whose life is over.
+	 *   1. Cap the step at a tenth of a second, so a long pause (such as a minimised client) doesn't fling
+	 *      everything across the screen.
+	 *   2. Age each particle; remove it if its life is used up.
+	 *   3. Apply gravity to its upward speed, then move it by its speed.
+	 *   4. If a falling particle reaches the ground, stop it there and let it slide a little (losing 40% of its
+	 *      speed), like chips skittering to a halt.
+	 * WHY: Called once per frame by the overlay, so motion follows real time instead of frame count.
+	 * PRE: dt is 0 or more.
+	 * POST: Positions and ages are updated, and dead particles are gone.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -139,31 +197,41 @@ final class Particles
 		}
 	}
 
+	/**
+	 * WHAT: Removes every particle at once.
+	 * WHY: Used when you log out, hop worlds or the map reloads, so nothing is left floating where it no longer
+	 * belongs.
+	 * PRE: Client thread.
+	 * POST: No particles are live.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void clear()
 	{
 		live.clear();
 	}
 
 	/**
-	 * WHAT: A burst of n particles of one kind from a point, spraying up and outward.
-	 * WHY: One call per chop, hit, catch or hammer strike.
-	 * PRE: amount scales the count (0.5 subtle, 1 normal, 2 lots).
-	 * POST: New particles are added, up to MAX.
-	 * RETURN: Nothing.
+	 * WHAT: Whether ripple rings may be added. It mirrors the "Ground rings" setting and is updated every game
+	 * tick.
+	 * WHY: Issue #12: some players don't like the circles. With this off, single() quietly skips every RIPPLE,
+	 * wherever in the plugin it was asked for, while all other effects play as normal.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	/**
-	 * WHAT: Adds one still particle with its own colour and size: a ripple ring or a glow.
-	 * WHY: Ripples on the water and flashes of light at a fire, altar or anvil aren't sprays;
-	 * each is one shape that grows and fades where it is.
-	 * PRE: rgb is 0xRRGGBB; size is the radius in local units; life is in seconds.
-	 * POST: One particle is added, unless the limit is reached.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
-	/** False when ground rings are turned off (issue #12). */
 	volatile boolean rings = true;
 
+	/**
+	 * WHAT: Adds one still particle with its own colour and size: a ripple ring or a flash of glow.
+	 * WHY: Ripples on the water and flashes of light at a fire, altar or anvil aren't sprays. Each is one shape
+	 * that grows and fades where it is, so it gets no speed and no gravity.
+	 * PRE: rgb is 0xRRGGBB; size is the radius in local units; life is in seconds.
+	 * POST: One particle is added, unless the limit is reached or it's a ripple while ground rings are off.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void single(Kind kind, double x, double y, double z, int rgb, float size, double life)
 	{
 		if (live.size() >= MAX || (kind == Kind.RIPPLE && !rings))
@@ -175,6 +243,21 @@ final class Particles
 		live.add(p);
 	}
 
+	/**
+	 * WHAT: A burst of particles of one kind from a point, spraying up and outward.
+	 *   1. Scale the count by the effect amount setting (0.5 for Subtle, 1 for Normal, 2 for Lots).
+	 *   2. For each particle, pick a random direction around the point.
+	 *   3. Look up how that kind behaves: its speed, upward push, gravity, lifetime and size. Sparks are fast and
+	 *      short-lived, dust drifts without gravity, chips and soil fall heavily, steam and smoke rise slowly.
+	 *   4. Add a little random variation so no two particles in a burst are the same, and stop at the hard cap.
+	 * WHY: One call per chop, hit, catch or hammer strike gives a lively spray without the caller having to
+	 * describe every particle.
+	 * PRE: n is the count at Normal; amount scales it (0.5 subtle, 1 normal, 2 lots). (x, y, z) is where the burst
+	 * starts.
+	 * POST: New particles are added, up to MAX.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void burst(Kind kind, double x, double y, double z, int n, double amount)
 	{
 		int count = (int) Math.round(n * amount);

@@ -27,14 +27,15 @@ package com.immersiveskilling;
 import java.util.function.BiPredicate;
 
 /**
- * WHAT: Where each item in a pile sits, by the kind of pile: logs in a crisscross firewood
- * stack, ore and harvests in a rounded heap, catches nested in the basket. Also picks a free
- * tile beside you for the pile.
- * WHY: One crisscross for everything made ore and potatoes look like logs, and a fixed spot
- * behind you could land the pile in a wall, a tree or the water.
- * PRE: Offsets are in the game's local units (128 per tile), around the pile's centre, with
- * +y pointing the way you faced when the pile started.
- * POST: Nothing changes.
+ * WHAT: Works out two things for piles. First, exactly where each item sits inside a pile, depending on the kind of
+ * pile: logs in a crisscross firewood stack, ore and harvests in a rounded heap, catches nested in a basket.
+ * Second, which tile the pile itself goes on, so it lands somewhere sensible beside you or beside the resource.
+ * WHY: Early on, one crisscross shape was used for everything, so ore and potatoes looked like logs, and a fixed
+ * spot behind you could drop the pile inside a wall, a tree or the sea. Splitting the layout out into plain maths
+ * keeps it testable and lets each skill pile up its own way.
+ * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing the way
+ * you were facing when the pile started. The plugin turns them to match later.
+ * POST: Not applicable. The class holds no state.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
@@ -44,7 +45,15 @@ final class PileLayout
 	static final int SPACING = 26;
 	static final int LAYER_HEIGHT = 14;
 
-	/** The kinds of pile. */
+	/**
+	 * WHAT: The three kinds of pile: STACK (crisscross firewood, for logs), HEAP (a rounded mound, for ore,
+	 * harvests and made items) and BASKET (catches nested close together, a little off the ground).
+	 * WHY: Each skill picks the shape that matches what it gathers, and slot() lays the items out by shape.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
 	enum Shape
 	{
 		STACK, HEAP, BASKET
@@ -54,16 +63,25 @@ final class PileLayout
 	private static final int[] HEAP_COUNT = {5, 3, 2, 1};
 	private static final int[] HEAP_RADIUS = {24, 13, 7, 0};
 
+	/**
+	 * WHAT: A private constructor, so nobody can make a PileLayout object.
+	 * WHY: The class is only static helpers; there is nothing to create.
+	 * PRE: None.
+	 * POST: Nothing changes; this is never called.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private PileLayout()
 	{
 	}
 
 	/**
-	 * WHAT: The position of item number index (0-based) in a medium firewood stack.
-	 * WHY: Kept for the stack's original 3, 2, 1 shape.
-	 * PRE: index >= 0.
+	 * WHAT: Where item number index sits in a medium firewood stack (the shape a 6-log pile has: 3, 2, 1).
+	 * WHY: A short form kept for the original stack shape and its tests. It simply asks the full slot() for a STACK
+	 * that holds 6.
+	 * PRE: index is 0 or more (0 is the first item that landed).
 	 * POST: Nothing changes.
-	 * RETURN: {dx, dy, height, orientation}
+	 * RETURN: {dx, dy, height, orientation} for that item, as described on the full slot()
 	 * THROWS: Nothing.
 	 */
 	static int[] slot(int index)
@@ -72,12 +90,14 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: The position of item number index (0-based) in a pile of a shape that holds cap items.
-	 * WHY: Each new item lands on the next free spot, bottom layer first, so the pile builds up.
-	 * PRE: index >= 0; cap >= 1.
+	 * WHAT: Where item number index sits in a pile of the given shape that holds cap items. It hands the work to
+	 * the right layout: heap(), basket() or stack().
+	 * WHY: Each new item lands on the next free spot, bottom layer first, so you can watch the pile build up one
+	 * item at a time.
+	 * PRE: index is 0 or more; cap is 1 or more (the pile size setting).
 	 * POST: Nothing changes.
-	 * RETURN: {dx, dy, height, orientation}: offsets from the centre, height above the ground,
-	 * and the game's 0-2047 orientation, before turning to the way you face
+	 * RETURN: {dx, dy, height, orientation}: how far from the pile's centre across and along, how high above the
+	 * ground, and the item's turn in the game's 0-2047 units, all before the pile is turned to face your way
 	 * THROWS: Nothing.
 	 */
 	static int[] slot(Shape shape, int index, int cap)
@@ -94,10 +114,17 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: Firewood: rows that shrink by one as they go up (4, 3, 2, 1 for ten logs), each row
-	 * turned across the one below.
-	 * WHY: A big pile used to grow sideways in a second little stack; now it's one wider stack.
-	 * PRE: index >= 0.
+	 * WHAT: The firewood stack: rows of logs that get one shorter each layer up (for ten logs that is 4, 3, 2, 1),
+	 * with every layer turned across the one below, like a real woodpile.
+	 *   1. Find the bottom row length: the smallest row that, stepping down by one each layer, holds the whole cap.
+	 *   2. Walk up the layers, taking each full row off the index, until we find the layer and position this log
+	 *      belongs in.
+	 *   3. If the stack is already full, keep landing extra logs on the top spot, one layer higher each time.
+	 *   4. Space the logs evenly along the row, run odd layers crossways, and add a small fixed wobble so it looks
+	 *      stacked by hand rather than by a machine.
+	 * WHY: Big piles used to spill sideways into a second little stack. Building one wider stack looks much more
+	 * like real firewood.
+	 * PRE: index is 0 or more; cap is the pile size.
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation}
 	 * THROWS: Nothing.
@@ -135,10 +162,14 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: A rounded heap: a ring of five on the ground, then three, two and one on top, each
-	 * at its own angle.
-	 * WHY: Ore and potatoes tumble into a heap; they don't stack like logs.
-	 * PRE: index >= 0.
+	 * WHAT: A rounded heap: a ring of five on the ground, then a ring of three, then two, then one on the very top.
+	 * Each item gets its own angle so nothing lines up neatly.
+	 *   1. Walk up the rings until the index fits inside one.
+	 *   2. Spread the items evenly around that ring, twisting each ring a little so the layers interleave.
+	 *   3. Lift each ring 11 units higher than the one below; extra items past the top keep stacking upward.
+	 * WHY: Ore and potatoes tumble into a heap. They don't stack in tidy rows like logs, so they shouldn't look
+	 * like they do.
+	 * PRE: index is 0 or more.
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation}
 	 * THROWS: Nothing.
@@ -161,9 +192,11 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: Catches nested in the basket, round the middle and rising slowly.
-	 * WHY: In a basket they sit close together and higher than on the ground.
-	 * PRE: index >= 0.
+	 * WHAT: Catches nested inside a basket: the first fish sits in the middle and the rest spiral around it, slowly
+	 * rising as the basket fills.
+	 * WHY: In a basket, fish lie close together and sit higher than they would on the ground. The spiral uses the
+	 * golden angle (about 2.4 radians) so the fish spread out evenly without a pattern showing.
+	 * PRE: index is 0 or more.
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation}
 	 * THROWS: Nothing.
@@ -177,14 +210,18 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: Picks the tile for a new pile: behind you and to the left first, then the other
-	 * tiles around you, skipping any you couldn't walk onto.
-	 * WHY: A pile in a wall, a tree or the sea looked broken; one beside and behind you never
-	 * blocks your view of the work.
-	 * PRE: (px, py) is your tile; (fx, fy) is the way you face, each -1, 0 or 1 and not both 0.
-	 * blocked says whether a tile can't be walked on (including off the map).
+	 * WHAT: Picks the tile for a new pile next to you when there's no resource to put it beside.
+	 *   1. Work out which way is left of you and which way is behind you.
+	 *   2. Try the tiles in order of preference: behind-left, behind-right, left, right, straight behind, then the
+	 *      two front corners.
+	 *   3. Skip your own tile and the tile you're working on (straight in front).
+	 *   4. Return the first tile you could walk onto.
+	 * WHY: A pile inside a wall, a tree or the sea looked broken. Behind and to the side of you is always out of
+	 * the way of what you're doing and never blocks your view of the work.
+	 * PRE: (px, py) is your scene tile. (fx, fy) is the way you face, each -1, 0 or 1 and not both 0. blocked
+	 * answers "can this tile NOT be walked on?" and should say true for tiles off the map.
 	 * POST: Nothing changes.
-	 * RETURN: {x, y} of the tile, or null if every tile around you is blocked
+	 * RETURN: {x, y} of the chosen tile, or null if every tile around you is blocked
 	 * THROWS: Nothing.
 	 */
 	static int[] freeTile(int px, int py, int fx, int fy, BiPredicate<Integer, Integer> blocked)
@@ -213,13 +250,18 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: Picks the tile for a resource's own pile: a free tile right beside the tree, rock,
-	 * fishing spot or patch, the one nearest you.
-	 * WHY: Each resource keeps its own pile where it grew, instead of everything you gather
-	 * landing in one pile behind you.
-	 * PRE: (midX, midY) is the resource's middle in local units (a tile is 128); size is its width
-	 * in tiles (1 or more); (px, py) is your scene tile. blocked says whether a tile can't be
-	 * walked on (water, walls, off the map); taken holds tiles other piles already use, as key(x, y).
+	 * WHAT: Picks the tile for a resource's own pile: a free tile right next to the tree, rock, fishing spot or
+	 * patch, choosing the one closest to you.
+	 *   1. Work out the resource's footprint from its middle and size (big trees are 2x2 or 3x3).
+	 *   2. Look at every tile in a small square around it.
+	 *   3. Skip tiles on the resource itself, tiles not touching it, your own tile, tiles another pile already
+	 *      uses, and tiles you couldn't walk on.
+	 *   4. Keep the remaining tile nearest to you.
+	 * WHY: Each resource keeps its own pile right where it grew, so moving between trees gives each tree its own
+	 * stack instead of everything you gather landing in one pile behind you.
+	 * PRE: (midX, midY) is the resource's middle in local units (a tile is 128). size is its width in tiles (1 or
+	 * more). (px, py) is your scene tile. blocked says whether a tile can't be walked on (water, walls, off the
+	 * map). taken holds tiles other piles already use, as key(x, y).
 	 * POST: Nothing changes.
 	 * RETURN: {x, y} of the scene tile, or null if every tile around the resource is blocked or taken
 	 * THROWS: Nothing.
@@ -257,11 +299,12 @@ final class PileLayout
 	}
 
 	/**
-	 * WHAT: One number for a scene tile, for sets of taken tiles.
-	 * WHY: Piles mustn't land on top of each other.
+	 * WHAT: Packs a tile's x and y into one long number: x in the top half, y in the bottom half.
+	 * WHY: Sets of taken tiles need one value per tile so two piles never land on top of each other, and a long is
+	 * cheaper and simpler than a pair object.
 	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the key
+	 * RETURN: the key for that tile
 	 * THROWS: Nothing.
 	 */
 	static long key(int x, int y)

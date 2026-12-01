@@ -25,25 +25,40 @@
 package com.immersiveskilling;
 
 /**
- * WHAT: Easing and path maths for the animations: smooth starts and stops, arcs and bounces.
- * WHY: Every prop and particle moves on a curve, so motion looks natural at any frame rate.
- * PRE: Inputs are plain numbers; nothing here touches the game.
- * POST: Nothing changes.
+ * WHAT: A small toolbox of easing and path maths. Every animation in the plugin asks this class "how far along
+ * should I be?" and gets back a nicely curved answer instead of a straight line.
+ * WHY: Things in the real world never start or stop instantly. A log tossed onto a pile speeds up, slows down and
+ * bounces; a spark shoots out fast and then drifts. Keeping that maths in one place means every prop and particle
+ * moves the same believable way, at any frame rate, and it can all be tested without a game client.
+ * PRE: Not applicable. Everything here works on plain numbers and never touches the game.
+ * POST: Not applicable. The class holds no state at all.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
 final class Motion
 {
+	/**
+	 * WHAT: A private constructor, so nobody can make a Motion object.
+	 * WHY: Motion is just a bag of static helper methods. There is nothing to hold, so creating one would be a
+	 * mistake.
+	 * PRE: None.
+	 * POST: Nothing changes; this is never called.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private Motion()
 	{
 	}
 
 	/**
-	 * WHAT: Limits a value to 0..1.
-	 * WHY: Animation progress must never overshoot its start or end.
-	 * PRE: None.
+	 * WHAT: Pins a number into the range 0 to 1. Anything below 0 becomes 0, anything above 1 becomes 1, and
+	 * everything in between is left alone.
+	 * WHY: Animation progress is measured from 0 (just started) to 1 (finished). Timers can run a little past the
+	 * end between frames, and a prop at 1.05 would overshoot its target and jump. Clamping first keeps every curve
+	 * inside its start and end.
+	 * PRE: x can be any number, even negative or huge.
 	 * POST: Nothing changes.
-	 * RETURN: the value, clamped
+	 * RETURN: the number, limited to 0..1
 	 * THROWS: Nothing.
 	 */
 	static double clamp(double x)
@@ -52,11 +67,13 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: Smoothstep: starts slowly, speeds up, then slows into the end.
-	 * WHY: The default motion for anything sliding or growing.
-	 * PRE: None (clamped).
+	 * WHAT: The "smoothstep" curve: it starts slowly, picks up speed in the middle, then eases gently into the end.
+	 * Picture a car pulling away from a stop sign and rolling up to the next one.
+	 * WHY: This is the default motion for anything that slides, grows or fades, such as an item spinning to a stop
+	 * or a pop text rising. Moving at a constant speed looks robotic; easing at both ends looks natural.
+	 * PRE: x is the progress. It is clamped first, so any number is safe.
 	 * POST: Nothing changes.
-	 * RETURN: 0..1
+	 * RETURN: the eased progress, 0..1
 	 * THROWS: Nothing.
 	 */
 	static double smooth(double x)
@@ -66,11 +83,12 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: Ease-out: fast at first, slowing to a stop.
-	 * WHY: For bursts of sparks and chips, which fly fast then lose speed.
-	 * PRE: None (clamped).
+	 * WHAT: The "ease-out" curve: very fast at the start, then slowing steadily to a stop (a cubic curve).
+	 * WHY: Bursts of sparks, wood chips and droplets leave their source quickly and then lose speed in the air.
+	 * Using ease-out for them makes a burst look like a burst instead of a slow drift.
+	 * PRE: x is the progress. It is clamped first, so any number is safe.
 	 * POST: Nothing changes.
-	 * RETURN: 0..1
+	 * RETURN: the eased progress, 0..1
 	 * THROWS: Nothing.
 	 */
 	static double easeOut(double x)
@@ -80,11 +98,16 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: A landing curve: falls in, then bounces twice and settles at 1.
-	 * WHY: Ore chunks and logs hitting the ground.
-	 * PRE: None (clamped).
+	 * WHAT: A landing curve. The object falls in, hits the ground, bounces up a little, bounces once more even
+	 * less, and settles.
+	 *   1. For the first 60% of the time it falls, speeding up like gravity (u squared).
+	 *   2. From 60% to 85% it bounces back up by up to 18% of the drop.
+	 *   3. From 85% to the end it gives a last small bounce of 5% and comes to rest at 1.
+	 * WHY: Ore chunks, logs and harvests landing on a pile feel heavy and physical when they bounce a bit, rather
+	 * than just stopping dead.
+	 * PRE: x is the progress. It is clamped first, so any number is safe.
 	 * POST: Nothing changes.
-	 * RETURN: about 0..1, dipping below 1 during the bounces
+	 * RETURN: about 0..1. It dips just below 1 during the two bounces and ends at exactly 1.
 	 * THROWS: Nothing.
 	 */
 	static double bounce(double x)
@@ -105,11 +128,14 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: The height of a thrown object along its flight, peaking in the middle.
-	 * WHY: Gives every flying prop a natural arc.
-	 * PRE: peak is the highest point, in local units.
+	 * WHAT: How high a thrown object is at a point in its flight. It is a simple parabola: 0 at the start, the full
+	 * peak exactly halfway, and back to 0 at the end.
+	 * WHY: Every flying prop, from a log tossed onto a fire to ore leaping out of a rock, follows a natural
+	 * throwing arc. Adding this height on top of the straight-line path is what makes it look thrown.
+	 * PRE: u is the progress along the flight (clamped to 0..1). peak is the highest point, in local units (a tile
+	 * is 128 units).
 	 * POST: Nothing changes.
-	 * RETURN: the height at progress u (0 at both ends)
+	 * RETURN: the height above the straight path, in local units: 0 at both ends and peak in the middle
 	 * THROWS: Nothing.
 	 */
 	static double arcHeight(double u, double peak)
@@ -119,9 +145,11 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: Linear interpolation between two values.
-	 * WHY: Positions along a path.
-	 * PRE: None.
+	 * WHAT: Linear interpolation: the point a fraction of the way from a to b. At u = 0 you get a, at u = 1 you get
+	 * b, and at u = 0.5 you get the middle.
+	 * WHY: This is how every position along a path is worked out: start point, end point, and how far along we are
+	 * (usually after one of the easing curves above has shaped the progress).
+	 * PRE: None. u is normally 0..1, but it is not clamped, so the caller decides.
 	 * POST: Nothing changes.
 	 * RETURN: a + (b - a) * u
 	 * THROWS: Nothing.
