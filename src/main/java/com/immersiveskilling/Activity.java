@@ -26,6 +26,7 @@ package com.immersiveskilling;
 
 import java.util.Locale;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.ItemID;
 
 /**
  * WHAT: The skilling activities the plugin dresses up, and how each one is recognised.
@@ -66,9 +67,6 @@ enum Activity
 	/** Fish that don't start with "raw": eels, minnows and the aerial fishing catches. */
 	private static final java.util.Set<String> OTHER_CATCHES = new java.util.HashSet<>(java.util.Arrays.asList(
 		"infernal eel", "sacred eel", "minnow", "bluegill", "common tench", "mottled eel", "greater siren"));
-	/** Mining finds that aren't ore: Motherlode pay-dirt, amethyst and Camdozaal shards. */
-	private static final java.util.Set<String> OTHER_ROCKS = new java.util.HashSet<>(java.util.Arrays.asList(
-		"pay-dirt", "amethyst", "barronite shards", "barronite deposit", "calcified deposit", "guardian fragments"));
 
 	private final String displayName;
 
@@ -121,9 +119,9 @@ enum Activity
 				return name.startsWith("raw ") || name.contains("fish") || name.contains("leaping") || OTHER_CATCHES.contains(name)
 					? FISHING : null;
 			case MINING:
-				return name.endsWith(" ore") || name.equals("coal") || name.startsWith("uncut ") || name.contains("essence")
-					|| name.equals("clay") || name.contains("granite") || name.contains("sandstone") || OTHER_ROCKS.contains(name)
-					? MINING : null;
+				// Whatever arrives with Mining XP was mined: ore, gems, essence, Sunstone (issue #17)
+				// and finds added after this was written. Superheat is told apart before this.
+				return MINING;
 			case SMITHING:
 				if (name.endsWith(" bar") && nearFurnace)
 				{
@@ -145,7 +143,8 @@ enum Activity
 				// Only alching pays out coins for Magic XP; other spells are left alone.
 				return name.equals("coins") ? ALCHING : null;
 			case FARMING:
-				return FARMING;
+				// Emptying compost or supercompost gives the bucket back with the XP (issue #15).
+				return name.equals("bucket") || name.startsWith("empty ") || name.equals("plant pot") ? null : FARMING;
 			case HUNTER:
 				return HUNTER;
 			case COOKING:
@@ -154,6 +153,35 @@ enum Activity
 			default:
 				return null;
 		}
+	}
+
+	/**
+	 * WHAT: The logs a tree gives, from the tree's name.
+	 * WHY: With a log basket filling, no log reaches your pack, so effects replay a log; it must be
+	 * this tree's log, not the last one you had (issue #18: redwoods showed teak).
+	 * PRE: treeName may be null.
+	 * POST: Nothing changes.
+	 * RETURN: the logs' item id, or -1 for a tree it doesn't know
+	 * THROWS: Nothing.
+	 */
+	static int logsFor(String treeName)
+	{
+		if (treeName == null)
+		{
+			return -1;
+		}
+		String n = treeName.toLowerCase(Locale.ROOT);
+		String[] trees = {"redwood", "magic", "yew", "mahogany", "maple", "teak", "willow", "oak", "arctic pine"};
+		int[] logs = {ItemID.REDWOOD_LOGS, ItemID.MAGIC_LOGS, ItemID.YEW_LOGS, ItemID.MAHOGANY_LOGS, ItemID.MAPLE_LOGS,
+			ItemID.TEAK_LOGS, ItemID.WILLOW_LOGS, ItemID.OAK_LOGS, ItemID.ARCTIC_PINE_LOG};
+		for (int i = 0; i < trees.length; i++)
+		{
+			if (n.contains(trees[i]))
+			{
+				return logs[i];
+			}
+		}
+		return n.equals("tree") || n.equals("dead tree") || n.equals("evergreen tree") || n.equals("evergreen") ? ItemID.LOGS : -1;
 	}
 
 	/**

@@ -896,4 +896,43 @@ public class ImmersiveSkillingTest
 		assertFalse("Cooking is off by default so it never doubles up with other cooking plugins",
 			config.cookSteam() || config.cookedItem() || config.burntSmoke());
 	}
+
+	// ---- 1.5.4: issues #15, #17, #18, #19 ------------------------------------------------------
+
+	@Test
+	public void anythingMinedCountsAsMiningSoSunstoneDoes()
+	{
+		// Issue #17: Sunstone wasn't recognised, so the last ore was replayed instead.
+		assertEquals(Activity.MINING, Activity.classify(Skill.MINING, "Sunstone", false, false));
+		assertEquals(Activity.MINING, Activity.classify(Skill.MINING, "Coal", false, false));
+	}
+
+	@Test
+	public void eachTreeReplaysItsOwnLogs()
+	{
+		// Issue #18: a log basket at a redwood replayed teak logs.
+		assertEquals(net.runelite.api.gameval.ItemID.REDWOOD_LOGS, Activity.logsFor("Redwood tree"));
+		assertEquals(net.runelite.api.gameval.ItemID.TEAK_LOGS, Activity.logsFor("Teak tree"));
+		assertEquals(net.runelite.api.gameval.ItemID.LOGS, Activity.logsFor("Tree"));
+		assertEquals(-1, Activity.logsFor("Sulliuscep"));
+		assertEquals(-1, Activity.logsFor(null));
+	}
+
+	@Test
+	public void bucketsAreNotAHarvest()
+	{
+		// Issue #15: emptying compost gave a pile of buckets.
+		assertNull(Activity.classify(Skill.FARMING, "Bucket", false, false));
+		assertNull(Activity.classify(Skill.FARMING, "Empty plant pot", false, false));
+		assertEquals(Activity.FARMING, Activity.classify(Skill.FARMING, "Grimy ranarr weed", false, false));
+	}
+
+	@Test
+	public void aHerbSackIsABag()
+	{
+		// Issue #19: harvests into a herb sack showed nothing.
+		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Open herb sack"));
+		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Silk-lined herb sack"));
+		assertFalse(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Seed box"));
+	}
 }

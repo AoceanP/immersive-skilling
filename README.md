@@ -58,7 +58,7 @@ Each account keeps a **rare moments log** in the sidebar: your total, how many s
 
 Off by default. Turn it on and levelling up adds golden light, sparkles and your new level over you, on top of the game's own fireworks. The classic fireworks always play as normal.
 
-Effects still play with a log basket, fish barrel or bag open: the plugin replays the last item that skill gave you. They also work on a Sailing boat, where props sit on the deck and sail with you. Motherlode pay-dirt, amethyst, Camdozaal shards, infernal eels, minnows and aerial fishing catches are all recognised.
+Effects still play with a log basket, fish barrel, bag or herb sack open: the plugin replays the item that tree, rock or patch gives (a tree it knows by name, or the last item it gave you). A rock or patch that has never given you an item still gets its dust or soil and a pop, just without an item. They also work on a Sailing boat, where props sit on the deck and sail with you. Anything you mine (Motherlode pay-dirt, amethyst, Sunstone, Camdozaal shards), infernal eels, minnows and aerial fishing catches are all recognised.
 
 Cooking effects are off by default, so they don't double up with the Immersive Cooking plugin. If you don't use it, turn them on in the Cooking section.
 

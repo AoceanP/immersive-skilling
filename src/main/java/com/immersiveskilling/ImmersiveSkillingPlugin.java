@@ -99,7 +99,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 {
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String VERSION = "1.5.3";
+	static final String VERSION = "1.5.4";
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
 	static final int PENDING_TICKS = 2;
@@ -177,6 +177,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// The resource you were last working on, for when it runs out on the tick your item arrives.
 	private Activity sourceActivity;
 	private double[] sourceSeen;
+	// The name of that resource ("redwood tree", "sunstone rocks"), and of the last one found.
+	private String sourceName;
+	private String foundName;
+	// Which item each resource gave this session, and where the last item for each skill came from,
+	// so a basket or bag replays this resource's item, not the last one you had (issues #17, #18).
+	private final Map<String, Integer> resourceItem = new HashMap<>();
+	private final Map<Skill, String> itemSource = new EnumMap<>(Skill.class);
+	// The last herb picked into your pack and its patch, for a herb sack (issue #19).
+	private int lastHerb = -1;
+	private double lastHerbX;
+	private double lastHerbY;
 	private LocalPoint sourceStand;
 	private int sourceTick;
 	// The last resource that ran out, {middle x, middle y}, and when, so it only plays once.
@@ -309,6 +320,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		lastXp.clear();
 		lastLevel.clear();
 		sourceSeen = null;
+		sourceName = null;
+		itemSource.clear();
 		xpTick.clear();
 		matchedXp.clear();
 		checkedXp.clear();
@@ -606,6 +619,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		watchSource(player, at, tick);
 		syncRareLog();
 		bagFallback(player, tick);
+		herbSackFallback(player, tick);
 		ambient(player, tick);
 	}
 
@@ -651,8 +665,78 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			Activity activity = skill == Skill.WOODCUTTING ? Activity.WOODCUTTING
 				: skill == Skill.FISHING ? Activity.FISHING : Activity.MINING;
-			play(activity, itemId, client.getItemDefinition(itemId).getName(), Collections.emptyList(), null, 1);
+			if (skill != Skill.FISHING)
+			{
+				itemId = itemHere(skill, activity, player.getLocalLocation(), itemId);
+			}
+			// A resource that never gave you an item still gets its chips or dust, just no item.
+			play(activity, itemId, itemId > 0 ? client.getItemDefinition(itemId).getName() : null, Collections.emptyList(), null, 1);
 		}
+	}
+
+	/**
+	 * WHAT: Which item the tree or rock you're at gives, for an item that went into a bag.
+	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a
+	 * Sunstone rock (issue #17).
+	 * PRE: Client thread. remembered is the last item the skill gave you.
+	 * POST: Nothing changes.
+	 * RETURN: the item, or -1 when this resource has never given one you can show
+	 * THROWS: Nothing.
+	 */
+	private int itemHere(Skill skill, Activity activity, LocalPoint at, int remembered)
+	{
+		String here = resourceAt(at, actionsFor(activity)) != null ? foundName
+			: sourceActivity == activity && client.getTickCount() - sourceTick <= SOURCE_TICKS ? sourceName : null;
+		if (here == null)
+		{
+			// Can't tell where you are: the last item is the best guess.
+			return remembered;
+		}
+		Integer known = resourceItem.get(here);
+		if (known != null)
+		{
+			return known;
+		}
+		int logs = skill == Skill.WOODCUTTING ? Activity.logsFor(here) : -1;
+		if (logs > 0)
+		{
+			return logs;
+		}
+		String from = itemSource.get(skill);
+		// Remembered from before you logged in, its resource isn't known; keep the old behaviour.
+		return from == null || from.equals(here) ? remembered : -1;
+	}
+
+	/**
+	 * WHAT: Plays a harvest when Farming XP comes in at a herb patch but the herb went into a herb sack.
+	 * WHY: With an open herb sack nothing reaches your pack, so pops and soil never played (issue #19).
+	 * PRE: Client thread; called every tick.
+	 * POST: May play one harvest.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void herbSackFallback(Player player, int tick)
+	{
+		Integer xp = xpTick.get(Skill.FARMING);
+		if (xp == null || tick - xp <= MATCH_TICKS || xp.equals(checkedXp.get(Skill.FARMING)))
+		{
+			return;
+		}
+		checkedXp.put(Skill.FARMING, xp);
+		if (xp.equals(matchedXp.get(Skill.FARMING)) || player.getAnimation() == -1 || !carriesBag(Skill.FARMING))
+		{
+			return;
+		}
+		// Only at a patch you're picking: planting, composting and raking have no pick action.
+		double[] patch = resourceAt(player.getLocalLocation(), actionsFor(Activity.FARMING));
+		if (patch == null)
+		{
+			return;
+		}
+		// The same patch keeps giving the same herb; otherwise it's shown without an icon.
+		boolean known = lastHerb > 0 && lastHerbX == patch[2] && lastHerbY == patch[3];
+		play(Activity.FARMING, known ? lastHerb : -1, known ? client.getItemDefinition(lastHerb).getName() : "Herb",
+			Collections.emptyList(), null, 1);
 	}
 
 	@Subscribe
@@ -783,6 +867,34 @@ public class ImmersiveSkillingPlugin extends Plugin
 				rememberItem(skill, gain.itemId);
 			}
 			play(activity, gain.itemId, name, gain.lost, station(activity, furnace, anvil), gain.quantity);
+			learnResource(skill, activity, gain.itemId, name);
+		}
+	}
+
+	/**
+	 * WHAT: Remembers which item the resource you just gathered from gave.
+	 * WHY: So a basket or bag later replays the right item for that tree, rock or herb patch.
+	 * PRE: Client thread; called right after the item played, when its resource is known.
+	 * POST: The resource's item may be remembered.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void learnResource(Skill skill, Activity activity, int itemId, String name)
+	{
+		if (sourceActivity != activity || sourceName == null || sourceSeen == null)
+		{
+			return;
+		}
+		if (activity == Activity.WOODCUTTING || activity == Activity.MINING)
+		{
+			resourceItem.put(sourceName, itemId);
+			itemSource.put(skill, sourceName);
+		}
+		else if (activity == Activity.FARMING && name != null && name.toLowerCase(java.util.Locale.ROOT).startsWith("grimy "))
+		{
+			lastHerb = itemId;
+			lastHerbX = sourceSeen[2];
+			lastHerbY = sourceSeen[3];
 		}
 	}
 
@@ -1130,7 +1242,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 		setHint("");
 		// Now and then a rare moment: the item turns gold and a flourish of light plays.
-		boolean rare = rollRare();
+		boolean rare = (itemId > 0 || itemName != null) && rollRare();
 		props.setGolden(rare);
 		lastActivity = activity;
 		lastActivityTime = now;
@@ -1156,7 +1268,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					particles.burst(Particles.Kind.CHIP, src[0], src[1], 70, 10, amount);
 					particles.burst(Particles.Kind.FALLING_LEAF, src[2], src[3], 230, 3, amount);
 				}
-				if (config.logPile())
+				if (config.logPile() && itemId > 0)
 				{
 					// The log drops from the trunk and tumbles onto the pile.
 					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 90, 60, now);
@@ -1170,7 +1282,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					particles.single(Particles.Kind.RIPPLE, src[0], src[1], 0, 0xDCF0FF, 70, 1.0);
 					particles.single(Particles.Kind.RIPPLE, src[0], src[1], 0, 0xDCF0FF, 120, 1.4);
 				}
-				if (config.catchBasket())
+				if (config.catchBasket() && itemId > 0)
 				{
 					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 10, 130, now);
 				}
@@ -1183,7 +1295,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					particles.burst(Particles.Kind.SPARK, src[0], src[1], 60, 10, amount);
 					particles.burst(Particles.Kind.STONE, src[0], src[1], 55, 6, amount);
 				}
-				if (config.oreChunks())
+				if (config.oreChunks() && itemId > 0)
 				{
 					// The ore breaks off the face and bounces onto the heap.
 					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 45, 60, now);
@@ -1235,7 +1347,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				{
 					particles.burst(Particles.Kind.SOIL, src[0], src[1], 10, 10, amount);
 				}
-				if (config.harvestPile())
+				if (config.harvestPile() && itemId > 0)
 				{
 					// Pulled out of the patch, it pops up and drops onto the heap.
 					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 15, 80, now);
@@ -1255,7 +1367,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					now + ingredients(lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
 				break;
 		}
-		if (config.itemPops())
+		if (config.itemPops() && (itemId > 0 || itemName != null))
 		{
 			// Loot is shown over you, where it lands; the rest where it was made.
 			boolean overYou = activity == Activity.THIEVING || activity == Activity.ALCHING || activity == Activity.HUNTER
@@ -1569,11 +1681,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private double[] resourceAt(LocalPoint at, String[] actions)
 	{
-		GameObject object = workObject(at, actions);
+		GameObject object = actions == null ? null : workObject(at, actions);
 		if (object == null || object.getLocalLocation() == null)
 		{
 			return null;
 		}
+		ObjectComposition def = client.getObjectDefinition(object.getId());
+		if (def != null && def.getImpostorIds() != null)
+		{
+			def = def.getImpostor();
+		}
+		foundName = def == null || def.getName() == null ? null : def.getName().toLowerCase(java.util.Locale.ROOT);
 		double cx = object.getLocalLocation().getX();
 		double cy = object.getLocalLocation().getY();
 		int size = Math.max(1, Math.max(object.sizeX(), object.sizeY()));
@@ -1584,6 +1702,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void rememberSource(Activity activity, LocalPoint at, double[] found)
 	{
 		sourceActivity = activity;
+		sourceName = foundName;
 		sourceSeen = found;
 		sourceStand = at;
 		sourceTick = client.getTickCount();
@@ -3508,6 +3627,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				return n.contains("fish barrel") || n.contains("fish sack");
 			case MINING:
 				return n.contains("coal bag") || n.contains("gem bag");
+			case FARMING:
+				return n.contains("herb sack");
 			default:
 				return false;
 		}
