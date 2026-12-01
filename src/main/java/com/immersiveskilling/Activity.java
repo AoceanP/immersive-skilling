@@ -185,6 +185,30 @@ enum Activity
 	}
 
 	/**
+	 * WHAT: Whether an arrived herb was cleaned: a clean herb in, a grimy one out.
+	 * WHY: Cleaning herbs has its own switch (issue #15), apart from making potions.
+	 * PRE: lost holds the names of what left the inventory; either may hold nulls.
+	 * POST: Nothing changes.
+	 * RETURN: true for a cleaned herb
+	 * THROWS: Nothing.
+	 */
+	static boolean isCleanedHerb(String gained, java.util.List<String> lost)
+	{
+		if (gained == null || lost == null || gained.toLowerCase(Locale.ROOT).startsWith("grimy "))
+		{
+			return false;
+		}
+		for (String l : lost)
+		{
+			if (l != null && l.toLowerCase(Locale.ROOT).startsWith("grimy "))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * WHAT: Works out which activity used up an item: Firemaking burns logs and roots, Prayer
 	 * buries or offers bones and scatters ashes, all without giving you anything back.
 	 * WHY: Every other activity is recognised by what arrives; these only by what leaves.

@@ -66,6 +66,7 @@ import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -99,7 +100,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 {
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String VERSION = "1.5.4";
+	static final String VERSION = "1.6.0";
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
 	static final int PENDING_TICKS = 2;
@@ -188,6 +189,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private int lastHerb = -1;
 	private double lastHerbX;
 	private double lastHerbY;
+	// Effects to play a moment from now, such as the imp's puff as it leaves.
+	private final List<Later> later = new ArrayList<>();
 	private LocalPoint sourceStand;
 	private int sourceTick;
 	// The last resource that ran out, {middle x, middle y}, and when, so it only plays once.
@@ -210,6 +213,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * One pile beside the resource it came from: where it is, which way it's turned, and how full.
 	 */
+	/** Something to run at a set time, on the client thread. */
+	private static final class Later
+	{
+		final double at;
+		final Runnable run;
+
+		Later(double at, Runnable run)
+		{
+			this.at = at;
+			this.run = run;
+		}
+	}
+
 	private static final class Pile
 	{
 		final int id;
@@ -322,6 +338,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		sourceSeen = null;
 		sourceName = null;
 		itemSource.clear();
+		later.clear();
 		xpTick.clear();
 		matchedXp.clear();
 		checkedXp.clear();
@@ -605,7 +622,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane || wv.getId() != pile.view
 				|| faded)
 			{
-				props.dissolvePile(pile.id, seconds());
+				boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane && wv.getId() == pile.view
+					&& dist <= FAR_TILES;
+				if (imp)
+				{
+					impCollect(pile.x, pile.y, pile.plane, at);
+				}
+				// With the imp, the pile waits a moment so it's taken as the imp lands.
+				props.dissolvePile(pile.id, seconds() + (imp ? 0.45 : 0));
 				each.remove();
 				if (pile == lastPile)
 				{
@@ -618,6 +642,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		labelPiles(wv);
 		watchSource(player, at, tick);
 		syncRareLog();
+		overlay.getParticles().rings = config.groundRings();
 		bagFallback(player, tick);
 		herbSackFallback(player, tick);
 		ambient(player, tick);
@@ -744,7 +769,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		if (props != null)
 		{
-			props.update(seconds());
+			double now = seconds();
+			Iterator<Later> due = later.iterator();
+			List<Runnable> run = new ArrayList<>();
+			while (due.hasNext())
+			{
+				Later l = due.next();
+				if (l.at <= now)
+				{
+					run.add(l.run);
+					due.remove();
+				}
+			}
+			run.forEach(Runnable::run);
+			props.update(now);
 		}
 	}
 
@@ -1307,7 +1345,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			case SMITHING:
 			{
 				// The bars go from your pack onto the anvil, then the item takes shape on it.
-				double d = ingredients(lost, at, station != null ? station.getX() : tx, station != null ? station.getY() : ty,
+				double d = ingredients(config.smithIngredients(), lost, at, station != null ? station.getX() : tx, station != null ? station.getY() : ty,
 					station != null ? 75 : 45, plane, now);
 				smith(itemId, station, tx, ty, plane, now + d, amount);
 			}
@@ -1325,13 +1363,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 				thieve(itemId, station, at, tx, ty, plane, now, amount);
 				break;
 			case HERBLORE:
-				// The herb and vial (or the unfinished potion and its secondary) go in first.
-				herblore(itemId, itemName, at, fx, fy, plane,
-					now + ingredients(lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
+			{
+				// The herb and vial (or the unfinished potion and its secondary) go in first. Cleaning
+				// a herb has its own switch (issue #15).
+				boolean show = config.cleanedHerbs() || !Activity.isCleanedHerb(itemName, names(lost));
+				herblore(itemId, itemName, show, at, fx, fy, plane,
+					now + ingredients(show && config.herbIngredients(), lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60,
+						plane, now), amount);
 				break;
+			}
 			case CRAFTING:
 				craft(itemId, itemName, at, fx, fy, plane,
-					now + ingredients(lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
+					now + ingredients(config.craftIngredients(), lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
 				break;
 			case PRAYER:
 				pray(itemId, itemName, station, at, fx, fy, plane, now, amount);
@@ -1364,7 +1407,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				break;
 			default:
 				fletch(itemId, at, fx, fy, plane,
-					now + ingredients(lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
+					now + ingredients(config.fletchIngredients(), lost, at, at.getX() + fx * 80, at.getY() + fy * 80, 60, plane, now), amount);
 				break;
 		}
 		if (config.itemPops() && (itemId > 0 || itemName != null))
@@ -1571,15 +1614,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * and vial into the potion, logs under the knife, the uncut gem under the chisel.
 	 * WHY: The product appearing out of nothing skipped half the story; now you see the
 	 * ingredients go in, then the product come out.
-	 * PRE: Client thread. lost holds what left your inventory; (x, y, z) is where the product
-	 * appears, z above the ground.
+	 * PRE: Client thread. show is the skill's "Ingredients fly in" switch (issue #13); lost holds
+	 * what left your inventory; (x, y, z) is where the product appears, z above the ground.
 	 * POST: Up to two small props are added.
 	 * RETURN: how long until they arrive, in seconds (0 when nothing went in), so the product can
 	 * appear just as they do
 	 * THROWS: Nothing.
 	 */
-	private double ingredients(List<Integer> lost, LocalPoint at, double x, double y, double z, int plane, double now)
+	private double ingredients(boolean show, List<Integer> lost, LocalPoint at, double x, double y, double z, int plane,
+		double now)
 	{
+		if (!show)
+		{
+			return 0;
+		}
 		int shown = 0;
 		for (int id : lost)
 		{
@@ -2030,7 +2078,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		// Ore and coal fly from you into the furnace.
 		int thrown = 0;
-		for (int oreId : lost)
+		for (int oreId : config.smithIngredients() ? lost : Collections.<Integer>emptyList())
 		{
 			if (thrown++ >= 2)
 			{
@@ -2284,6 +2332,72 @@ public class ImmersiveSkillingPlugin extends Plugin
 				p.single(Particles.Kind.GLOW, x, y, 60, 0xF0F5FF, 50, 0.3);
 				break;
 		}
+	}
+
+	/**
+	 * WHAT: An imp pops in on a pile in a puff, hops while the pile goes, then teleports off.
+	 * WHY: Issue #11: a cute send-off for a pile when you walk away. Off by default.
+	 * PRE: Client thread. (x, y) is the pile; at is where you are, so the imp faces you.
+	 * POST: A prop is added and two puffs are queued.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void impCollect(double x, double y, int plane, LocalPoint at)
+	{
+		if (!config.enabled() || paused || props == null)
+		{
+			return;
+		}
+		double now = seconds();
+		int yaw = (int) (Math.atan2(at.getX() - x, at.getY() - y) / (Math.PI * 2) * 2048 + 1024) & 2047;
+		Props.Prop imp = props.launch(props.npcModel(NpcID.IMP), Props.Group.FLOATING, plane, x, y, 0, x, y, 0, 70, 0.45,
+			false, yaw, now);
+		if (imp == null)
+		{
+			return;
+		}
+		imp.golden = false;
+		// A second, smaller hop as it scoops the pile up.
+		Props.then(imp, now + 0.6, x, y, 0, 40, 0.35);
+		imp.expires = now + 1.15;
+		impPuff(x, y);
+		later.add(new Later(now + 1.1, () -> impPuff(x, y)));
+	}
+
+	/** The puff of smoke and sparkle an imp teleports in and out with. */
+	private void impPuff(double x, double y)
+	{
+		Particles p = overlay.getParticles();
+		double amount = config.amount().getScale();
+		p.burst(Particles.Kind.SMOKE, x, y, 40, 8, amount);
+		p.burst(Particles.Kind.MAGIC, x, y, 60, 8, amount);
+		p.single(Particles.Kind.GLOW, x, y, 50, 0xC8A0FF, 70, 0.5);
+	}
+
+	/**
+	 * WHAT: Plays the imp collecting a pile in front of you, for the panel's preview button.
+	 * WHY: So you can see the imp without building and leaving a pile.
+	 * PRE: Any thread.
+	 * POST: The effect plays on the client thread when logged in.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void previewImp()
+	{
+		clientThread.invokeLater(() ->
+		{
+			Player player = client.getLocalPlayer();
+			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null)
+			{
+				return;
+			}
+			WorldView wv = viewOf(player);
+			overlay.setView(wv.getId(), wv.getPlane());
+			props.setView(wv.getId());
+			double[] face = facing();
+			LocalPoint at = player.getLocalLocation();
+			impCollect(at.getX() + face[0] * TILE, at.getY() + face[1] * TILE, wv.getPlane(), at);
+		});
 	}
 
 	/**
@@ -2729,7 +2843,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void herblore(int itemId, String itemName, LocalPoint at, double fx, double fy, int plane, double now, double amount)
+	private void herblore(int itemId, String itemName, boolean showItem, LocalPoint at, double fx, double fy, int plane, double now,
+		double amount)
 	{
 		double x = at.getX() + fx * 80;
 		double y = at.getY() + fy * 80;
@@ -2742,6 +2857,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				overlay.getParticles().single(Particles.Kind.GLOW, x, y, 75, 0x8CF0A0, 50, 0.6);
 			}
+		}
+		if (!showItem)
+		{
+			targetX = x;
+			targetY = y;
+			return;
 		}
 		if (config.productionPiles())
 		{

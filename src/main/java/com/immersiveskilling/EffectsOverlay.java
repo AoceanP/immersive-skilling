@@ -44,6 +44,7 @@ import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
+import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.client.game.ItemManager;
@@ -101,11 +102,14 @@ class EffectsOverlay extends Overlay
 	private int view = -1;
 	private long lastNanos;
 
+	private final ImmersiveSkillingConfig config;
+
 	@Inject
-	EffectsOverlay(Client client, ItemManager itemManager)
+	EffectsOverlay(Client client, ItemManager itemManager, ImmersiveSkillingConfig config)
 	{
 		this.client = client;
 		this.itemManager = itemManager;
+		this.config = config;
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_SCENE);
 		setPriority(Overlay.PRIORITY_LOW);
@@ -466,7 +470,13 @@ class EffectsOverlay extends Overlay
 	private void drawPop(Graphics2D g, Pop pop, double age)
 	{
 		double rise = Motion.smooth(age) * 40;
-		Point at = project(pop.x, pop.y, 150 + rise);
+		double size = config.popSize().getScale();
+		// Issue #16: pops can rise over your head instead of where the item landed.
+		Player you = client.getLocalPlayer();
+		boolean overYou = config.popPlace() == ImmersiveSkillingConfig.PopPlace.OVER_YOU && you != null
+			&& you.getLocalLocation() != null;
+		Point at = overYou ? project(you.getLocalLocation().getX(), you.getLocalLocation().getY(),
+			you.getLogicalHeight() + 50 + rise) : project(pop.x, pop.y, 150 + rise);
 		if (at == null)
 		{
 			return;
@@ -477,8 +487,8 @@ class EffectsOverlay extends Overlay
 		Composite old = g.getComposite();
 		AffineTransform t = g.getTransform();
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
-		g.translate(at.getX(), at.getY() - pop.lane * LANE_PIXELS);
-		g.scale(scale, scale);
+		g.translate(at.getX(), at.getY() - pop.lane * LANE_PIXELS * size);
+		g.scale(scale * size, scale * size);
 		BufferedImage icon = pop.itemId > 0 ? itemManager.getImage(pop.itemId) : null;
 		int textX = 4;
 		if (icon != null)

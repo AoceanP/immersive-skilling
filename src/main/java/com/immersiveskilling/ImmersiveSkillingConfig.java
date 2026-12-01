@@ -137,6 +137,49 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 	}
 
+	enum PopSize
+	{
+		NORMAL("Normal", 1.0), LARGE("Large", 1.5), HUGE("Huge", 2.0);
+
+		private final String label;
+		private final double scale;
+
+		PopSize(String label, double scale)
+		{
+			this.label = label;
+			this.scale = scale;
+		}
+
+		double getScale()
+		{
+			return scale;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	enum PopPlace
+	{
+		ITEM("Where it lands"), OVER_YOU("Over you");
+
+		private final String label;
+
+		PopPlace(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
 	enum PileFade
 	{
 		NEVER("Never", 0), ONE("1 min", 1), FIVE("5 min", 5), TEN("10 min", 10);
@@ -224,6 +267,9 @@ public interface ImmersiveSkillingConfig extends Config
 
 	@ConfigSection(name = "General", description = "Shared options", position = 20)
 	String generalSection = "general";
+
+	@ConfigSection(name = "Just for fun", description = "Extras that are off by default", position = 21)
+	String funSection = "fun";
 
 	@ConfigItem(keyName = "enabled", name = "Effects on", description = "Turn every effect on or off at once", position = 0)
 	default boolean enabled()
@@ -577,6 +623,60 @@ public interface ImmersiveSkillingConfig extends Config
 	default RareChance rareChance()
 	{
 		return RareChance.ONE_IN_512;
+	}
+
+	@ConfigItem(keyName = "groundRings", name = "Ground rings", description = "Rings that spread on the ground or water: splashes, landings, level-ups and rare moments", section = generalSection, position = 21)
+	default boolean groundRings()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "popSize", name = "Pop size", description = "How big item pops are", section = generalSection, position = 22)
+	default PopSize popSize()
+	{
+		return PopSize.NORMAL;
+	}
+
+	@ConfigItem(keyName = "popPlace", name = "Pops appear", description = "Where item pops rise: where the item lands, or over your head", section = generalSection, position = 23)
+	default PopPlace popPlace()
+	{
+		return PopPlace.ITEM;
+	}
+
+	@ConfigItem(keyName = "smithIngredients", name = "Ingredients fly in", description = "Ore flies into the furnace and bars onto the anvil before the item appears", section = metalSection, position = 55)
+	default boolean smithIngredients()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "fletchIngredients", name = "Ingredients fly in", description = "The logs or arrow parts fly out in front of you before the item appears", section = fletchingSection, position = 56)
+	default boolean fletchIngredients()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "herbIngredients", name = "Ingredients fly in", description = "The herb, vial or secondary flies out in front of you before the potion appears", section = herbloreSection, position = 57)
+	default boolean herbIngredients()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "cleanedHerbs", name = "Cleaned herbs", description = "Show the herb when you clean a grimy one. Turn off to keep effects for potions only.", section = herbloreSection, position = 58)
+	default boolean cleanedHerbs()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "craftIngredients", name = "Ingredients fly in", description = "The gem, leather or glass flies out in front of you before the item appears", section = craftingSection, position = 59)
+	default boolean craftIngredients()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "impCollector", name = "Imp collects piles", description = "When you walk away, an imp pops in, takes the pile and teleports off in a puff", section = funSection, position = 60)
+	default boolean impCollector()
+	{
+		return false;
 	}
 
 	// The last item you got, so a log basket, fish barrel or bag still gets effects.

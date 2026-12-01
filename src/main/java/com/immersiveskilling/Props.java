@@ -34,6 +34,7 @@ import net.runelite.api.Client;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.Model;
 import net.runelite.api.ModelData;
+import net.runelite.api.NPCComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.RuneLiteObject;
 import net.runelite.api.coords.LocalPoint;
@@ -232,6 +233,61 @@ final class Props
 		if (scale != 128)
 		{
 			data.scale(scale, scale, scale);
+		}
+		Model model = data.light();
+		modelCache.put(key, model);
+		return model;
+	}
+
+	/**
+	 * WHAT: A creature's model, built from its parts and recoloured as the game does.
+	 * WHY: The imp that collects piles (issue #11).
+	 * PRE: Client thread.
+	 * POST: The model is cached.
+	 * RETURN: the model, or null when it can't be loaded
+	 * THROWS: Nothing.
+	 */
+	Model npcModel(int npcId)
+	{
+		String key = "npc:" + npcId;
+		Model cached = modelCache.get(key);
+		if (cached != null)
+		{
+			return cached;
+		}
+		NPCComposition def = client.getNpcDefinition(npcId);
+		int[] ids = def == null ? null : def.getModels();
+		if (ids == null || ids.length == 0)
+		{
+			return null;
+		}
+		ModelData[] parts = new ModelData[ids.length];
+		int n = 0;
+		for (int id : ids)
+		{
+			ModelData part = client.loadModelData(id);
+			if (part != null)
+			{
+				parts[n++] = part;
+			}
+		}
+		if (n == 0)
+		{
+			return null;
+		}
+		ModelData data = client.mergeModels(parts, n).cloneColors().cloneVertices();
+		short[] from = def.getColorToReplace();
+		short[] to = def.getColorToReplaceWith();
+		if (from != null && to != null)
+		{
+			for (int i = 0; i < Math.min(from.length, to.length); i++)
+			{
+				data.recolor(from[i], to[i]);
+			}
+		}
+		if (def.getWidthScale() != 128 || def.getHeightScale() != 128)
+		{
+			data.scale(def.getWidthScale(), def.getHeightScale(), def.getWidthScale());
 		}
 		Model model = data.light();
 		modelCache.put(key, model);

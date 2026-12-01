@@ -16,7 +16,7 @@ Purely visual effects that make skilling feel alive. Everything is drawn on your
 | **Cooking** (off by default) | Your food sizzles on the range or fire and steam rises, then the cooked food lifts off and flies to you. Burnt food gives a puff of dark smoke. |
 | **Runecraft** | Your new runes burst up out of the altar and scatter, with glints. |
 | **Thieving** | What you steal flies from the pocket or stall to you, with glints. |
-| **Herblore** | The potion or clean herb appears in front of you. Potions bubble; herbs shed a few leaves. |
+| **Herblore** | The potion or clean herb appears in front of you. Potions bubble; herbs shed a few leaves. Turn off **Cleaned herbs** to keep effects for potions only. |
 | **Crafting** | What you make rises in front of you. Gems and jewellery glint; leather and pottery give a puff of dust. |
 | **Prayer** | Each bone arcs onto the altar, or sinks into the ground when you bury it, and soft light rises. |
 | **Magic** | High alching: the item vanishes above you in a green flash and coins burst out around you. Enchanting bolts and jewellery flashes in the gem's colour, Superheat melts ore into a red-hot bar, Plank Make turns logs into a plank with shavings, and String Jewellery strings the amulet in a soft glow. |
@@ -27,12 +27,12 @@ Purely visual effects that make skilling feel alive. Everything is drawn on your
 | **Sailing** | Salvage swings up from your salvaging hook onto a pile on deck, with spray. At a salvaging station each find bursts out of the salvage to you. Trawled fish come up out of your net, and courier crates swing from you onto the ledger table. |
 | **Minigames** | Pay-dirt drops into the Motherlode hopper and ore flies out of the sack to you. Ore lands on the Blast Furnace belt and bars come hot out of the dispenser. Harpoonfish go into Tempoross crates. At Wintertodt the roots pile up, kindling is whittled and roots land in the brazier. In Giants' Foundry bars drop into the crucible and the trip hammer, grindstone and polishing wheel throw sparks as you work. In Guardians of the Rift fragments pile up as you mine, runes go into the deposit pool and guardian stones fly to the Great Guardian. |
 
-Each item you get also pops up with how many you got and its name, such as "+15 Arrow shaft". Items that appear grow in with a little overshoot, spin and slow to a stop, then shrink away.
+Each item you get also pops up with how many you got and its name, such as "+15 Arrow shaft". Pops can be Normal, Large or Huge, and can rise where the item lands or over your head. Items that appear grow in with a little overshoot, spin and slow to a stop, then shrink away.
 
 ## Where everything goes
 
 - **From where it really comes from:** logs come off the trunk of the tree you are chopping (on your side), ore off the face of the rock, catches out of the fishing spot itself, harvests out of the patch, bars out of the furnace's mouth.
-- **Ingredients go in first:** bars fly from you onto the anvil, the herb and vial into the potion, the logs under your knife, the gem under your chisel. Then the product appears.
+- **Ingredients go in first:** bars fly from you onto the anvil, the herb and vial into the potion, the logs under your knife, the gem under your chisel. Then the product appears. Smithing, Fletching, Herblore and Crafting each have an **Ingredients fly in** switch if you only want the product and the particles.
 - **Into your pack:** finished goods don't just vanish. The smithed item and the bar cool, then fly to you; fletched, crafted and Herblore items spin to a stop, then fly to you; runes hang in a ring over the altar, then stream to you one by one; alch coins bounce, then get swept up.
 
 ## Rare moments
@@ -62,11 +62,15 @@ Effects still play with a log basket, fish barrel, bag or herb sack open: the pl
 
 Cooking effects are off by default, so they don't double up with the Immersive Cooking plugin. If you don't use it, turn them on in the Cooking section.
 
+## Just for fun
+
+**Imp collects piles** (off by default): walk away from a pile and an imp pops in with a puff, scoops it up and teleports off. **Preview imp** shows it in front of you.
+
 ## Sidebar panel
 
 - **What's showing now**, with how full the pile is, plus **Clear props** and **Pause**.
 - **A card per skill**, folded to one line that shows how many of its effects are on. **Show** opens its switches and a **Preview** button that plays it at your feet.
-- **General options:** pile size, item pops, how many particles (Subtle, Normal or Lots), and when piles clear (Walk away, Bank or Logout).
+- **General options:** pile size, when piles clear (Walk away, Bank or Logout), item pops with their size and place, how many particles (Subtle, Normal or Lots), and ground rings (the circles that spread on the ground or water; turn off to hide them).
 - **Report bug** and **Suggest** buttons.
 
 Every option is also in RuneLite's normal settings for the plugin.

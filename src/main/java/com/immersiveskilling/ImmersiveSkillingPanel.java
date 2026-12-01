@@ -158,6 +158,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		stack.add(metalCard());
 		stack.add(skillCard("Fletching", "The finished item and shavings", Activity.FLETCHING,
 			row("Finished item", "fletchedItem", config::fletchedItem),
+			row("Ingredients fly in", "fletchIngredients", config::fletchIngredients),
 			row("Shavings", "shavings", config::shavings)));
 		stack.add(skillCard("Firemaking", "The log lands on the fire", Activity.FIREMAKING,
 			row("Log into the fire", "tossedLog", config::tossedLog),
@@ -174,9 +175,12 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Glints", "lootGlints", config::lootGlints)));
 		stack.add(skillCard("Herblore", "Potions bubble, herbs leaf", Activity.HERBLORE,
 			row("Finished item", "herbItem", config::herbItem),
+			row("Ingredients fly in", "herbIngredients", config::herbIngredients),
+			row("Cleaned herbs", "cleanedHerbs", config::cleanedHerbs),
 			row("Bubbles and leaves", "bubbles", config::bubbles)));
 		stack.add(skillCard("Crafting", "Gems glint, the rest gives dust", Activity.CRAFTING,
 			row("Finished item", "craftedItem", config::craftedItem),
+			row("Ingredients fly in", "craftIngredients", config::craftIngredients),
 			row("Glints and dust", "craftGlints", config::craftGlints)));
 		stack.add(skillCard("Prayer", "Bones on the altar, rising light", Activity.PRAYER,
 			row("Bone offering", "offeredBone", config::offeredBone),
@@ -224,11 +228,21 @@ class ImmersiveSkillingPanel extends PluginPanel
 		general.add(segmented("Piles fade after", "pileFade", ImmersiveSkillingConfig.PileFade.values(), config::pileFade));
 		general.add(row("Pile count on hover", "pileHover", config::pileHover));
 		general.add(row("Item pops", "itemPops", config::itemPops));
+		general.add(segmented("Pop size", "popSize", ImmersiveSkillingConfig.PopSize.values(), config::popSize));
+		general.add(segmented("Pops appear", "popPlace", ImmersiveSkillingConfig.PopPlace.values(), config::popPlace));
 		general.add(segmented("Effect amount", "amount", ImmersiveSkillingConfig.Amount.values(), config::amount));
+		general.add(row("Ground rings", "groundRings", config::groundRings));
 		general.add(row("Level-up moments", "levelUpMoments", config::levelUpMoments));
 		general.add(button("Preview level-up", "Plays a level-up moment where you stand", plugin::previewLevelUp));
 
 		stack.add(general);
+
+		RoundPanel fun = card();
+		fun.add(bold("Just for fun", TEXT));
+		fun.add(small("Extras, off until you turn them on", MUTED));
+		fun.add(row("Imp collects piles", "impCollector", config::impCollector));
+		fun.add(button("Preview imp", "An imp collects a pile in front of you", plugin::previewImp));
+		stack.add(fun);
 
 		JPanel feedback = new JPanel(new GridLayout(1, 2, 4, 0));
 		feedback.setOpaque(false);
@@ -427,6 +441,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		previews.add(button("Preview smith", "Plays the anvil effect where you stand", () -> plugin.preview(Activity.SMITHING)));
 		return fold("Smithing", "Red-hot bars and items cool",
 			row("Hot metal", "hotMetal", config::hotMetal),
+			row("Ingredients fly in", "smithIngredients", config::smithIngredients),
 			row("Sparks and embers", "forgeSparks", config::forgeSparks),
 			previews);
 	}

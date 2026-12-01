@@ -161,9 +161,12 @@ final class Particles
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
+	/** False when ground rings are turned off (issue #12). */
+	volatile boolean rings = true;
+
 	void single(Kind kind, double x, double y, double z, int rgb, float size, double life)
 	{
-		if (live.size() >= MAX)
+		if (live.size() >= MAX || (kind == Kind.RIPPLE && !rings))
 		{
 			return;
 		}

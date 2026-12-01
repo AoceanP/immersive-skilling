@@ -897,7 +897,7 @@ public class ImmersiveSkillingTest
 			config.cookSteam() || config.cookedItem() || config.burntSmoke());
 	}
 
-	// ---- 1.5.4: issues #15, #17, #18, #19 ------------------------------------------------------
+	// ---- 1.5.4: issues #11 to #19 -------------------------------------------------------------
 
 	@Test
 	public void anythingMinedCountsAsMiningSoSunstoneDoes()
@@ -919,12 +919,15 @@ public class ImmersiveSkillingTest
 	}
 
 	@Test
-	public void bucketsAreNotAHarvest()
+	public void bucketsAreNotAHarvestAndCleanedHerbsAreKnown()
 	{
 		// Issue #15: emptying compost gave a pile of buckets.
 		assertNull(Activity.classify(Skill.FARMING, "Bucket", false, false));
 		assertNull(Activity.classify(Skill.FARMING, "Empty plant pot", false, false));
 		assertEquals(Activity.FARMING, Activity.classify(Skill.FARMING, "Grimy ranarr weed", false, false));
+		assertTrue(Activity.isCleanedHerb("Ranarr weed", Arrays.asList("Grimy ranarr weed")));
+		assertFalse("making a potion isn't cleaning", Activity.isCleanedHerb("Ranarr potion (unf)", Arrays.asList("Ranarr weed", "Vial of water")));
+		assertFalse(Activity.isCleanedHerb(null, null));
 	}
 
 	@Test
@@ -934,5 +937,29 @@ public class ImmersiveSkillingTest
 		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Open herb sack"));
 		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Silk-lined herb sack"));
 		assertFalse(ImmersiveSkillingPlugin.isBag(Skill.FARMING, "Seed box"));
+	}
+
+	@Test
+	public void groundRingsCanBeTurnedOff()
+	{
+		// Issue #12.
+		Particles p = new Particles(1);
+		p.rings = false;
+		p.single(Particles.Kind.RIPPLE, 0, 0, 0, 0xFFFFFF, 100, 1);
+		assertTrue(p.getLive().isEmpty());
+		p.single(Particles.Kind.GLOW, 0, 0, 0, 0xFFFFFF, 100, 1);
+		assertEquals("other effects still play", 1, p.getLive().size());
+	}
+
+	@Test
+	public void newOptionsKeepTodaysLookByDefault()
+	{
+		ImmersiveSkillingConfig c = new ImmersiveSkillingConfig() { };
+		assertTrue(c.groundRings() && c.smithIngredients() && c.fletchIngredients() && c.herbIngredients()
+			&& c.craftIngredients() && c.cleanedHerbs());
+		assertEquals(ImmersiveSkillingConfig.PopSize.NORMAL, c.popSize());
+		assertEquals(1.0, c.popSize().getScale(), 0);
+		assertEquals(ImmersiveSkillingConfig.PopPlace.ITEM, c.popPlace());
+		assertFalse("the imp is off until you turn it on", c.impCollector());
 	}
 }
