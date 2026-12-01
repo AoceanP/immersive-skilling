@@ -54,8 +54,10 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
 /**
- * WHAT: The flat, drawn layer on top of the game: every particle (chips, sparks, dust, rings, glows), the item pops
- * that rise with "+15 Yew logs", and the count you see when you hover a pile.
+ * WHAT: The drawing layer on top of the game: particles, item pops and pile counts.
+ * FUNCTION: Every frame RuneLite calls render(). It moves the particles by however much time has passed, draws each
+ * one with drawParticle(), draws the pops with drawPop(), and shows the count for the pile under your mouse with
+ * drawPileLabel(). It stops early when there's nothing to draw.
  * WHY: 3D props show the real items, but a lot of what makes skilling feel alive is lighter than that: a puff of
  * dust, a spark, a number rising. Drawing those as an overlay is cheap and smooth, and it all runs on the client
  * thread alongside the game, so the particles never need locking.
@@ -72,10 +74,14 @@ class EffectsOverlay extends Overlay
 
 	/** How long an item pop lasts, in seconds. */
 	static final double POP_SECONDS = 1.3;
+	/** How high a pop starts above where the item landed, how far it rises, and how far above your head. */
+	static final int POP_HEIGHT = 150;
+	static final int POP_RISE = 40;
+	static final int POP_OVER_HEAD = 50;
 
 	/**
-	 * WHAT: One item pop: the item's icon, its text (such as "+15 Arrow shaft"), where it appeared, which floor,
-	 * when it started, and which row it rises in.
+	 * WHAT: One item pop: the icon, the text, where and when.
+	 * FUNCTION: lane is the row it rises in, so pops that arrive together don't overlap.
 	 * WHY: Several items can arrive at once (a fletching batch, a loot drop), so each pop remembers its own row to
 	 * keep them from overlapping.
 	 * PRE: Not applicable.
@@ -95,7 +101,8 @@ class EffectsOverlay extends Overlay
 		int lane;
 
 		/**
-		 * WHAT: Makes a pop for an item at a spot and a time.
+		 * WHAT: Makes a pop.
+		 * FUNCTION: It stores the item, text, spot, floor and start time.
 		 * WHY: The plugin makes one each time you get something, and for level-ups, Agility XP and rare moments.
 		 * PRE: itemId is the item to show, or -1 for text only. (x, y) are local units; start is in seconds.
 		 * POST: The pop exists; it shows once addPop() is called.
@@ -124,7 +131,9 @@ class EffectsOverlay extends Overlay
 	private final ImmersiveSkillingConfig config;
 
 	/**
-	 * WHAT: Sets up the overlay to draw over the game world.
+	 * WHAT: Sets the overlay up to draw over the world.
+	 * FUNCTION: OverlayPosition.DYNAMIC and OverlayLayer.ABOVE_SCENE draw it over the game world, and PRIORITY_LOW
+	 * keeps it under RuneLite's more important overlays. It also keeps the settings, for pop size and position.
 	 * WHY: It is placed dynamically in the scene, above the world, at low priority, so it sits on top of the game
 	 * but under RuneLite's more important overlays. It reads the settings for the pop size and where pops appear.
 	 * PRE: Made by RuneLite's injector when the plugin starts.
@@ -145,6 +154,7 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: The overlay's particle system.
+	 * FUNCTION: return particles; every effect adds its particles to this one list.
 	 * WHY: Every effect in the plugin adds its particles here, so there is exactly one list being drawn.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -157,7 +167,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Sets which worldview and floor particles and pops are drawn on.
+	 * WHAT: Sets which worldview and floor effects are drawn on.
+	 * FUNCTION: It stores both; project() uses them to place things on screen.
 	 * WHY: On a boat everything belongs to the boat's worldview, and on a different floor the projection must use
 	 * that floor, or effects would appear in the wrong place.
 	 * PRE: view is a worldview id; plane is the floor (0 to 3).
@@ -179,10 +190,9 @@ class EffectsOverlay extends Overlay
 	static final int LANE_PIXELS = 18;
 
 	/**
-	 * WHAT: Shows a new item pop, in the lowest row that isn't already busy.
-	 *   1. If too many pops are showing, drop the oldest so they never stack up endlessly.
-	 *   2. Find a free row among pops that started at about the same time.
-	 *   3. Add it to the list being drawn.
+	 * WHAT: Shows a new item pop.
+	 * FUNCTION: If MAX_POPS are already showing, pops.remove(0) drops the oldest. freeLane() finds a row that isn't
+	 * busy, and the pop is added.
 	 * WHY: Items often arrive together, and pops drawn on top of each other can't be read.
 	 * PRE: Client thread.
 	 * POST: The pop is showing.
@@ -200,7 +210,9 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: The lowest row that no other pop started at about the same time is using.
+	 * WHAT: The lowest free row for a new pop.
+	 * FUNCTION: It collects the rows used by pops that started within TOGETHER_SECONDS, then counts up from 0 to
+	 * the first free row.
 	 * WHY: Pops that arrive together stack upward in neat rows instead of overlapping. Kept static so it can be
 	 * tested.
 	 * PRE: pops are the pops showing now; start is the new pop's start time.
@@ -227,7 +239,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Removes every particle, pop and pile label at once.
+	 * WHAT: Removes everything drawn.
+	 * FUNCTION: It empties the particles, the pops and the pile labels.
 	 * WHY: Logging out, hopping worlds or a new map means none of it is in the right place any more.
 	 * PRE: Client thread.
 	 * POST: Nothing is drawn until new effects play.
@@ -242,7 +255,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: A pile's spot and its hover text, such as "23 Yew logs".
+	 * WHAT: A pile's hover text, like "23 Yew logs".
+	 * FUNCTION: It holds a pile's spot and its text.
 	 * WHY: The plugin hands the overlay one per visible pile each tick; the overlay shows the one under the mouse.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -256,7 +270,8 @@ class EffectsOverlay extends Overlay
 		final String text;
 
 		/**
-		 * WHAT: Makes a label for a pile at a spot.
+		 * WHAT: Makes a pile label.
+		 * FUNCTION: It stores the spot and the text.
 		 * WHY: Made fresh each tick by the plugin.
 		 * PRE: (x, y) are local units.
 		 * POST: The label exists.
@@ -272,7 +287,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Replaces the pile labels with a new list.
+	 * WHAT: Replaces the pile labels.
+	 * FUNCTION: pileLabels = labels; it swaps in the whole new list in one go.
 	 * WHY: Called every game tick by the plugin. The field is volatile and replaced whole, so drawing always sees a
 	 * complete list.
 	 * PRE: labels is not null (it may be empty).
@@ -286,11 +302,10 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Draws the count of the pile under the mouse, just above it.
-	 *   1. Find the mouse on the game canvas; stop if it isn't over the game.
-	 *   2. For each pile, work out where it is on screen.
-	 *   3. If the mouse is close enough, draw its text centred above the pile in yellow with a black shadow, and
-	 *      stop there so only one label shows.
+	 * WHAT: Draws the count for the pile under your mouse.
+	 * FUNCTION: It gets the mouse position and, for each pile, projects it to the screen. If the mouse is within
+	 * HOVER_PIXELS, it draws the text centred above the pile in yellow with a black shadow, then stops so only one
+	 * shows.
 	 * WHY: Pile polish: hover a pile to see how much you've gathered there.
 	 * PRE: Client thread, while rendering.
 	 * POST: At most one label is drawn.
@@ -323,12 +338,10 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Draws one frame of the overlay.
-	 *   1. Work out how much real time passed since the last frame and move the particles on by that much.
-	 *   2. If there is nothing to draw, stop early (this is most frames when you aren't skilling).
-	 *   3. Draw every particle.
-	 *   4. Draw every pop that is still young enough, removing finished ones.
-	 *   5. Draw the label of the pile under the mouse.
+	 * WHAT: Draws one frame of effects.
+	 * FUNCTION: dt is the time since the last frame, from System.nanoTime(), and particles.update(dt) moves
+	 * everything by that much. If there are no particles, pops or labels it returns straight away. Otherwise it
+	 * draws every particle, draws pops younger than POP_SECONDS (removing older ones), and then the pile label.
 	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth whatever the frame
 	 * rate is.
 	 * PRE: Client thread. g is the game's graphics.
@@ -374,7 +387,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Turns a point in the world (and a height above the ground) into a point on the screen.
+	 * WHAT: Turns a spot in the world into a spot on the screen.
+	 * FUNCTION: Perspective.localToCanvas() turns a world spot and height into a spot on your screen.
 	 * WHY: Everything the overlay draws lives in the world but is painted on the flat screen.
 	 * PRE: Client thread. (x, y) are local units; z is the height above the ground.
 	 * POST: Nothing changes.
@@ -388,7 +402,8 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Makes a colour from 0xRRGGBB and an alpha from 0 (invisible) to 1 (solid).
+	 * WHAT: Makes a see-through colour from a hex colour and an alpha.
+	 * FUNCTION: It splits 0xRRGGBB into red, green and blue with shifts, and turns alpha (0 to 1) into 0 to 255.
 	 * WHY: Ripples and glows carry their own colour and fade, so they need a colour with a changing alpha.
 	 * PRE: alpha is clamped to 0..1.
 	 * POST: Nothing changes.
@@ -401,11 +416,11 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Draws one particle on screen, in the style of its kind.
-	 *   1. Project its position to the screen and skip it if it's off screen.
-	 *   2. Fade it in quickly at the start and out over the last third of its life.
-	 *   3. Draw its shape: spinning chips and leaves, streaking sparks, soft dust and steam clouds, glowing embers,
-	 *      bubbles, twinkling glints, flat ripple rings that spread out, flashes of glow, and so on.
+	 * WHAT: Draws one particle in the style of its kind.
+	 * FUNCTION: It projects the particle to the screen and works out alpha, which fades in fast and fades out over
+	 * the last third of its life. Then a switch on p.kind draws its shape: CHIP is a small spinning rectangle,
+	 * SPARK a short streak, DUST a soft round cloud, RIPPLE a flat ellipse that spreads out, GLOW a soft swelling
+	 * light, and so on.
 	 * WHY: Each kind has its own look so a burst of sparks looks nothing like a puff of dust or a splash.
 	 * PRE: Client thread, while rendering.
 	 * POST: The particle is drawn.
@@ -587,13 +602,11 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Draws one item pop: the item's icon and its text, rising and fading.
-	 *   1. Work out how far it has risen (40 units over its life) and how big pops are set to be.
-	 *   2. Place it over your head if "Pops appear" is set to "Over you" (issue #16), or where the item landed
-	 *      otherwise.
-	 *   3. Fade it in quickly and out over the second half, and give it a little bounce as it appears.
-	 *   4. Move it up by its row, scale it by the bounce and the pop size, and draw the icon and the text with a
-	 *      black shadow.
+	 * WHAT: Draws one item pop, rising and fading.
+	 * FUNCTION: rise = Motion.smooth(age) * POP_RISE lifts it as it ages, and size comes from the Pop size setting.
+	 * If "Pops appear" is "Over you", it's drawn at your head (getLogicalHeight() + POP_OVER_HEAD); otherwise
+	 * POP_HEIGHT above where the item landed. It fades in, gives a little bounce, then draws the icon and the text,
+	 * scaled by size.
 	 * WHY: Pops tell you at a glance what you just got and how many. Size and place are settings because people
 	 * play at very different zoom levels.
 	 * PRE: Client thread, while rendering. age is 0..1 through the pop's life.
@@ -603,14 +616,14 @@ class EffectsOverlay extends Overlay
 	 */
 	private void drawPop(Graphics2D g, Pop pop, double age)
 	{
-		double rise = Motion.smooth(age) * 40;
+		double rise = Motion.smooth(age) * POP_RISE;
 		double size = config.popSize().getScale();
 		// Issue #16: pops can rise over your head instead of where the item landed.
 		Player you = client.getLocalPlayer();
 		boolean overYou = config.popPlace() == ImmersiveSkillingConfig.PopPlace.OVER_YOU && you != null
 			&& you.getLocalLocation() != null;
 		Point at = overYou ? project(you.getLocalLocation().getX(), you.getLocalLocation().getY(),
-			you.getLogicalHeight() + 50 + rise) : project(pop.x, pop.y, 150 + rise);
+			you.getLogicalHeight() + POP_OVER_HEAD + rise) : project(pop.x, pop.y, POP_HEIGHT + rise);
 		if (at == null)
 		{
 			return;

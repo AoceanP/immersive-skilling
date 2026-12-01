@@ -30,9 +30,11 @@ import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
 
 /**
- * WHAT: Every setting the plugin has, as RuneLite shows them in the plugin's settings: one section per skill, a
- * General section for shared options, a Just for fun section for extras, and a few hidden values the plugin
- * remembers for itself.
+ * WHAT: Every setting the plugin has.
+ * FUNCTION: Each method below is one setting. The @ConfigItem above it gives its keyName (how it's saved), its name
+ * and description (what you see), and its section (which heading it's under). The body, like return true;, is the
+ * default for anyone who never changed it. RuneLite builds the settings screen from all of this and saves your
+ * choices per player.
  * WHY: RuneLite builds the settings screen from this interface, saves the values per player, and hands them to the
  * plugin through the generated methods. The sidebar panel shows the same settings with nicer controls. Key names
  * must never change once released, or players would lose what they had chosen.
@@ -45,7 +47,8 @@ import net.runelite.client.config.ConfigSection;
 public interface ImmersiveSkillingConfig extends Config
 {
 	/**
-	 * WHAT: The name every setting is saved under in RuneLite's settings.
+	 * WHAT: The name all of the plugin's settings are saved under.
+	 * FUNCTION: Every setting is saved as "immersiveskilling.keyName".
 	 * WHY: The plugin and panel use it to read and write settings and to tell its own changes from other plugins'.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -55,7 +58,9 @@ public interface ImmersiveSkillingConfig extends Config
 	String GROUP = "immersiveskilling";
 
 	/**
-	 * WHAT: How many items a pile can hold, any number from 1 to 10.
+	 * WHAT: How many items a pile can hold, from 1 to 10.
+	 * FUNCTION: Each value has a label for the screen and a count. SMALL, MEDIUM and LARGE keep their old names for
+	 * 3, 6 and 10, so sizes saved before 1.5.3 still load.
 	 * WHY: Issue #10 asked for every size from 1 to 10. The old names SMALL (3), MEDIUM (6) and LARGE (10) were
 	 * kept for those sizes, because RuneLite saves the name, so a size someone picked before 1.5.3 still loads.
 	 * PRE: Not applicable.
@@ -73,7 +78,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final int count;
 
 		/**
-		 * WHAT: Sets up one size with the text the settings show and the number of items it holds.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own values.
 		 * PRE: count is 1 to 10.
 		 * POST: The size is ready to use.
@@ -87,7 +93,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: How many items a pile of this size holds.
+		 * WHAT: How many items this pile size holds.
+		 * FUNCTION: return count; hands back the number, like 6.
 		 * WHY: Piles stop growing at this count; anything past it lands on top and sinks in.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -100,7 +107,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this pile size ("1" to "10").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -116,7 +124,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How often a rare moment happens: 1 in 128, 1 in 512 (the default) or 1 in 1,024 items or actions.
+	 * WHAT: How often a rare moment happens.
+	 * FUNCTION: Each value has its label and its odds, like 512 for "1 in 512".
 	 * WHY: Some people want golden moments often, others want them to feel truly rare.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -131,7 +140,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final int odds;
 
 		/**
-		 * WHAT: Sets up one chance with its text and its odds.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own values.
 		 * PRE: odds is 1 or more.
 		 * POST: The chance is ready to use.
@@ -145,7 +155,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The "1 in" number, such as 512.
+		 * WHAT: The odds for this chance.
+		 * FUNCTION: return odds; hands back the "1 in" number, like 512.
 		 * WHY: Each item or action rolls a random number below this; 0 means a rare moment.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -158,7 +169,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this chance ("1 in 512").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -174,7 +186,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How many particles each effect makes: Subtle (half), Normal or Lots (almost double).
+	 * WHAT: How many particles each effect makes.
+	 * FUNCTION: Each value has its label and a multiplier: 0.5, 1.0 or 1.8.
 	 * WHY: Some people love a big spray of sparks; others want effects quiet, or have slower computers.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -189,7 +202,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final double scale;
 
 		/**
-		 * WHAT: Sets up one amount with its text and its multiplier.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own values.
 		 * PRE: scale is more than 0.
 		 * POST: The amount is ready to use.
@@ -203,7 +217,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The number every burst's particle count is multiplied by.
+		 * WHAT: How much this amount scales particles.
+		 * FUNCTION: return scale; hands back the multiplier.
 		 * WHY: One number scales every effect in the plugin at once.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -216,7 +231,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this amount ("Normal").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -232,7 +248,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: When piles beside you disappear: when you walk away, when you open a bank, or only when you log out.
+	 * WHAT: When piles disappear.
+	 * FUNCTION: Each value just has the label shown on screen.
 	 * WHY: Some like piles to tidy up as they move on; others like to build a big collection while they work.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -246,7 +263,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final String label;
 
 		/**
-		 * WHAT: Sets up one choice with the text the settings show.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own text.
 		 * PRE: None.
 		 * POST: The choice is ready to use.
@@ -259,7 +277,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this choice ("Walk away").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -275,7 +294,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How big item pops are: Normal (as before), Large (one and a half times) or Huge (twice the size).
+	 * WHAT: How big item pops are.
+	 * FUNCTION: Each value has its label and a scale: 1.0, 1.5 or 2.0.
 	 * WHY: Issue #16: people play at very different zoom levels and screen sizes. Three fixed steps keep the
 	 * RuneScape font crisp, which a free slider wouldn't.
 	 * PRE: Not applicable.
@@ -291,7 +311,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final double scale;
 
 		/**
-		 * WHAT: Sets up one size with its text and its scale.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own values.
 		 * PRE: scale is more than 0.
 		 * POST: The size is ready to use.
@@ -305,7 +326,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: How much to scale pops by.
+		 * WHAT: How much this size scales pops.
+		 * FUNCTION: return scale; hands back the scale.
 		 * WHY: The overlay multiplies the pop's icon, text and row spacing by this.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -318,7 +340,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this size ("Large").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -334,7 +357,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: Where item pops rise: where the item landed (as before), or over your head.
+	 * WHAT: Where item pops rise.
+	 * FUNCTION: Each value just has the label shown on screen.
 	 * WHY: Issue #16 asked to move the pops. Over your head keeps them in one place you're always looking at.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -348,7 +372,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final String label;
 
 		/**
-		 * WHAT: Sets up one choice with the text the settings show.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own text.
 		 * PRE: None.
 		 * POST: The choice is ready to use.
@@ -361,7 +386,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this choice ("Over you").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -377,8 +403,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How long a pile you haven't added to stays before it shrinks away: never (the default), 1, 5 or 10
-	 * minutes.
+	 * WHAT: How long an untouched pile lasts.
+	 * FUNCTION: Each value has its label and minutes, where 0 means never.
 	 * WHY: For people who leave a spot without walking far, such as standing at a bank chest, so old piles still
 	 * tidy themselves up.
 	 * PRE: Not applicable.
@@ -394,7 +420,8 @@ public interface ImmersiveSkillingConfig extends Config
 		private final int minutes;
 
 		/**
-		 * WHAT: Sets up one choice with its text and its minutes.
+		 * WHAT: Sets up one option.
+		 * FUNCTION: It stores the values each option above is listed with.
 		 * WHY: Each constant above passes its own values.
 		 * PRE: minutes is 0 or more (0 means never).
 		 * POST: The choice is ready to use.
@@ -409,6 +436,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 		/**
 		 * WHAT: How many minutes until an untouched pile fades.
+		 * FUNCTION: return minutes; hands back the minutes, where 0 means never.
 		 * WHY: The plugin compares this with how long ago each pile was last added to.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -421,7 +449,8 @@ public interface ImmersiveSkillingConfig extends Config
 		}
 
 		/**
-		 * WHAT: The text the settings and panel show for this choice ("5 min").
+		 * WHAT: The text shown for this option.
+		 * FUNCTION: return label; so dropdowns and the panel show "Normal" instead of NORMAL.
 		 * WHY: RuneLite's dropdowns and the panel's buttons show an option by its text, so it reads nicely instead
 		 * of showing the code name.
 		 * PRE: None.
@@ -438,6 +467,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Woodcutting: the log pile, wood chips, and the tree falling.
+	 * FUNCTION: Every setting with section = woodcuttingSection is listed under this heading in RuneLite's
+	 * settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -449,6 +480,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Fishing: the catch basket and splashes.
+	 * FUNCTION: Every setting with section = fishingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -460,6 +492,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Mining: ore chunks, dust and sparks, and the rock crumbling.
+	 * FUNCTION: Every setting with section = miningSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -471,6 +504,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Smelting and Smithing: hot metal, ingredients, sparks and embers.
+	 * FUNCTION: Every setting with section = metalSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -482,6 +516,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Fletching: the finished item, ingredients and shavings.
+	 * FUNCTION: Every setting with section = fletchingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -493,6 +528,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Firemaking: the log into the fire, and embers.
+	 * FUNCTION: Every setting with section = firemakingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -504,6 +540,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Runecraft: the rune burst and glints.
+	 * FUNCTION: Every setting with section = runecraftSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -515,6 +552,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Thieving: loot flying to you, and glints.
+	 * FUNCTION: Every setting with section = thievingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -526,6 +564,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Herblore: the finished item, ingredients, cleaned herbs, bubbles and leaves.
+	 * FUNCTION: Every setting with section = herbloreSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -537,6 +576,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Crafting: the finished item, ingredients, glints and dust.
+	 * FUNCTION: Every setting with section = craftingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -548,6 +588,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Prayer: the bone offering and rising light.
+	 * FUNCTION: Every setting with section = prayerSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -559,6 +600,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Magic: alching, enchanting, Superheat, Plank Make and String Jewellery.
+	 * FUNCTION: Every setting with section = magicSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -570,6 +612,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Farming: the harvest pile and soil.
+	 * FUNCTION: Every setting with section = farmingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -581,6 +624,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Hunter: the catch flying to you, and puffs.
+	 * FUNCTION: Every setting with section = hunterSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -592,6 +636,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Agility: landing dust and XP pops.
+	 * FUNCTION: Every setting with section = agilitySection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -603,6 +648,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Construction: the plank flight, dust and sparks.
+	 * FUNCTION: Every setting with section = constructionSection is listed under this heading in RuneLite's
+	 * settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -614,6 +661,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Sailing: salvage, spray and cargo deliveries.
+	 * FUNCTION: Every setting with section = sailingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -625,6 +673,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Cooking: steam, cooked food and burnt smoke, all off by default.
+	 * FUNCTION: Every setting with section = cookingSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -636,6 +685,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Minigames: hand-ins, the Motherlode sack and Giants' Foundry.
+	 * FUNCTION: Every setting with section = minigameSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -647,6 +697,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Rare moments: whether they happen and how often.
+	 * FUNCTION: Every setting with section = rareSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -659,6 +710,7 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: The settings section for General: piles, item pops, effect amount, ground rings, level-ups and the
 	 * panel.
+	 * FUNCTION: Every setting with section = generalSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -670,6 +722,7 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The settings section for Just for fun: extras that are off until you turn them on, such as the imp.
+	 * FUNCTION: Every setting with section = funSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -681,10 +734,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The master switch: turns every effect on or off at once.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A quick way to stop everything, for a boss fight or a screenshot, without losing your other choices.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "enabled", name = "Effects on", description = "Turn every effect on or off at once", position = 0)
@@ -695,10 +750,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Logs arc off the tree and stack up on a crisscross pile beside it as you chop.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The pile is the heart of Woodcutting here: you can see your haul grow.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "logPile", name = "Log pile", description = "Logs pile up beside you as you chop", section = woodcuttingSection, position = 1)
@@ -709,10 +766,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Wood chips fly off the trunk where your axe bites, and a few leaves fall from the canopy.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Each swing feels like it hits something.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "woodChips", name = "Wood chips", description = "Chips fly off the tree as you chop", section = woodcuttingSection, position = 2)
@@ -724,11 +783,13 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: The most items any pile holds, from 1 to 10. It covers every pile: logs, fish, ore, harvests and made
 	 * items.
+	 * FUNCTION: RuneLite calls this to read what you picked. return PileSize.MEDIUM; is the default for anyone who
+	 * never changed it.
 	 * WHY: Issue #10: it used to sit under Woodcutting even though it changed every pile, and only offered 3, 6 or
 	 * 10.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "pileSize", name = "Pile size", description = "The most items a pile holds, for every pile: logs, fish, ore, harvests and made items", section = generalSection, position = 12)
@@ -739,10 +800,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Your catches leap out of the fishing spot into a basket beside you that fills up.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Fishing has very little to look at otherwise; a filling basket makes each catch count.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "catchBasket", name = "Catch basket", description = "Your catches fly into a basket beside you", section = fishingSection, position = 4)
@@ -753,10 +816,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Droplets fly up and rings spread on the water when you catch something.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A catch should make a splash.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "splashes", name = "Splashes", description = "Droplets fly up from the water when you catch something", section = fishingSection, position = 5)
@@ -767,10 +832,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Ore breaks off the rock face and bounces onto a heap beside it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Mining gets a pile of its own, so you can see what you've mined.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "oreChunks", name = "Ore chunks", description = "Ore bounces out of the rock and lands beside you", section = miningSection, position = 6)
@@ -781,10 +848,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Dust, sparks and stone chips fly from the rock face on each swing.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Each pickaxe hit feels solid.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "dustSparks", name = "Dust and sparks", description = "Dust and sparks while you mine", section = miningSection, position = 7)
@@ -795,10 +864,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Bars slide out of the furnace and smithed items appear on the anvil red-hot, then cool down.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Glowing metal is the most satisfying part of smithing to watch.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "hotMetal", name = "Hot metal", description = "Bars and smithed items appear red-hot and cool down", section = metalSection, position = 8)
@@ -809,10 +880,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Sparks fly at the anvil and embers rise at the furnace.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The forge should feel hot and busy.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "forgeSparks", name = "Sparks and embers", description = "Sparks at the anvil, embers at the furnace", section = metalSection, position = 9)
@@ -823,10 +896,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Each finished bow, arrow or shaft appears in front of you for a moment.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see what you made instead of it just appearing in your pack.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "fletchedItem", name = "Finished item", description = "Each finished item appears in front of you for a moment", section = fletchingSection, position = 10)
@@ -837,10 +912,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Curls of wood drift down while you fletch.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A small touch that makes fletching feel like carving.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "shavings", name = "Shavings", description = "Wood shavings drift down as you fletch", section = fletchingSection, position = 11)
@@ -851,10 +928,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Each time you get something, its icon rises with how many you got, such as "+15 Arrow shaft".
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A quick, readable count of what just arrived, right where it happened.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "itemPops", name = "Item pops", description = "The item rises with how many you got, e.g. \"+15\", each time you get some", section = generalSection, position = 17)
@@ -865,10 +944,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: How many particles each effect makes: Subtle, Normal or Lots.
+	 * FUNCTION: RuneLite calls this to read what you picked. return Amount.NORMAL; is the default for anyone who
+	 * never changed it.
 	 * WHY: Lets people dial effects up or down for taste or for a slower computer.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "amount", name = "Effect amount", description = "How many particles each effect makes", section = generalSection, position = 18)
@@ -880,10 +961,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: When piles disappear: when you walk away, when you open a bank, or only at logout. They always clear
 	 * when you leave the area.
+	 * FUNCTION: RuneLite calls this to read what you picked. return ClearWhen.WALK_AWAY; is the default for anyone
+	 * who never changed it.
 	 * WHY: Some like piles to tidy up as they move on; others like to build a big collection.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "clearWhen", name = "Clear piles when", description = "When piles beside you disappear. They always clear when you leave the area.", section = generalSection, position = 14)
@@ -895,10 +978,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: Fletched, crafted, Herblore, smithed and smelted items land on a pile (by the anvil, the furnace or
 	 * you) instead of flying into your pack. Off by default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #8 asked for made items to pile up like gathered ones.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "productionPiles", name = "Piles for made items", description = "Fletched, crafted, Herblore, smithed and smelted items land on a pile beside you (or the anvil or furnace) instead of flying into your pack", section = generalSection, position = 13)
@@ -909,10 +994,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: How long an untouched pile stays before it shrinks away: never, 1, 5 or 10 minutes.
+	 * FUNCTION: RuneLite calls this to read what you picked. return PileFade.NEVER; is the default for anyone who
+	 * never changed it.
 	 * WHY: Tidies up piles you left behind without walking far.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "pileFade", name = "Piles fade after", description = "A pile you haven't added to for this long shrinks away", section = generalSection, position = 15)
@@ -923,10 +1010,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Hover a pile to see how many items are on it, such as "23 Yew logs".
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You can check your haul at a glance without counting.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "pileHover", name = "Pile count on hover", description = "Hover a pile to see how many items are on it", section = generalSection, position = 16)
@@ -938,10 +1027,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: Adds golden light, sparkles and your new level on top of the game's own fireworks when you level up. It
 	 * never replaces them. Off by default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: A level is worth celebrating, but some people like the classic fireworks just as they are.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "levelUpMoments", name = "Level-up moments", description = "Adds golden light, sparkles and your new level on top of the game's own fireworks when you level up. Never replaces them.", section = generalSection, position = 19)
@@ -952,10 +1043,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Shows the Immersive Skilling panel in RuneLite's sidebar.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The panel is the easiest way to change things, but some people like a tidy sidebar.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "showPanel", name = "Sidebar panel", description = "Show the Immersive Skilling panel in the sidebar", section = generalSection, position = 20)
@@ -966,10 +1059,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Each log arcs from you onto the fire, brazier or campfire.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see what you're burning go in.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "tossedLog", name = "Log into the fire", description = "Each log arcs from you onto the fire", section = firemakingSection, position = 16)
@@ -980,10 +1075,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Embers rise from the fire each time a log goes in.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The fire flares up as you feed it.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "fireEmbers", name = "Embers", description = "Embers and sparks rise as the log catches", section = firemakingSection, position = 17)
@@ -994,10 +1091,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Your new runes burst up out of the altar and scatter.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Crafting a big stack of runes should look like magic.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "runeBurst", name = "Rune burst", description = "Your new runes burst up out of the altar", section = runecraftSection, position = 18)
@@ -1008,10 +1107,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Glints sparkle around the runes as they appear.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Extra sparkle for the burst.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "runeGlints", name = "Glints", description = "Glints sparkle around the altar", section = runecraftSection, position = 19)
@@ -1022,10 +1123,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: What you steal flies from the pocket or stall to you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Thieving feels like taking something.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "lootFlight", name = "Loot flight", description = "What you steal flies from the stall or pocket to you", section = thievingSection, position = 20)
@@ -1036,10 +1139,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Glints sparkle on your loot as it flies.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A little shine for the payoff.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "lootGlints", name = "Glints", description = "Glints sparkle as the loot reaches you", section = thievingSection, position = 21)
@@ -1050,10 +1155,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The finished potion or clean herb appears in front of you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see what you made.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "herbItem", name = "Finished item", description = "The potion or clean herb appears in front of you for a moment", section = herbloreSection, position = 22)
@@ -1064,10 +1171,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Potions bubble and glow; herbs shed a few leaves.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Brewing looks like brewing.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "bubbles", name = "Bubbles and leaves", description = "Potions bubble; cleaned herbs shed a few leaves", section = herbloreSection, position = 23)
@@ -1078,10 +1187,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: What you make rises in front of you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see each gem, bowl or piece of leatherwork you make.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "craftedItem", name = "Finished item", description = "Each finished item appears in front of you for a moment", section = craftingSection, position = 24)
@@ -1092,10 +1203,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Gems and jewellery glint; leather and pottery give a puff of dust.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Each material gets its own feel.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "craftGlints", name = "Glints and dust", description = "Gems and jewellery glint; everything else gives a puff of dust", section = craftingSection, position = 25)
@@ -1106,10 +1219,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Each bone arcs onto the altar, or sinks into the ground when you bury it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see each offering go.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "offeredBone", name = "Bone offering", description = "The bone flies onto the altar, or sinks into the ground when you bury it", section = prayerSection, position = 26)
@@ -1120,10 +1235,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Soft light rises from the altar or the ground.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Prayer should feel a little holy.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "prayerLight", name = "Rising light", description = "Soft motes of light rise from the altar or the ground", section = prayerSection, position = 27)
@@ -1134,10 +1251,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The item vanishes above you in a green flash when you alch.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: High alching is fast and repetitive; a flash makes each cast feel real.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "alchFlash", name = "Green flash", description = "The item vanishes above you in a green flash", section = magicSection, position = 28)
@@ -1148,10 +1267,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Coins burst out around you after an alch.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The payoff of alching, made visible.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "alchCoins", name = "Coin shower", description = "Coins burst out and fall around you", section = magicSection, position = 29)
@@ -1162,10 +1283,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Your harvest pops out of the patch onto a pile beside it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Farm runs get a pile, like the other gathering skills.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "harvestPile", name = "Harvest pile", description = "Your harvest pops out of the patch onto a pile beside you", section = farmingSection, position = 30)
@@ -1176,10 +1299,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Clumps of soil fly up as you harvest.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Pulling crops out of the ground should be a bit messy.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "soilPuffs", name = "Soil", description = "Clumps of soil fly up as you harvest", section = farmingSection, position = 31)
@@ -1190,10 +1315,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Your catch flies from the trap or net to you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see what you caught.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "huntCatch", name = "Catch flight", description = "Your catch flies from the trap or net to you", section = hunterSection, position = 32)
@@ -1204,10 +1331,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: A puff where the catch came from.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Marks where the trap was sprung.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "huntPuffs", name = "Puffs", description = "A puff of dust where the catch came from", section = hunterSection, position = 33)
@@ -1218,10 +1347,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: A puff of dust where you land after each Agility obstacle.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Landings feel like landings.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "landingDust", name = "Landing dust", description = "A puff of dust where you land after each obstacle", section = agilitySection, position = 34)
@@ -1232,10 +1363,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The XP from each obstacle rises over you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Agility gives no items, so this is its pop.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "agilityPops", name = "XP pops", description = "The XP for each obstacle rises over you, e.g. \"+46 Agility XP\"", section = agilitySection, position = 35)
@@ -1246,10 +1379,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The plank flies from you to what you build.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see the material go into the build.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "plankFlight", name = "Plank flight", description = "The plank flies from you to what you build", section = constructionSection, position = 36)
@@ -1260,10 +1395,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: A cloud of sawdust and hammer sparks as you build.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Building should look like work.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "buildDust", name = "Dust and sparks", description = "Sawdust and hammer sparks where you build", section = constructionSection, position = 37)
@@ -1275,10 +1412,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: Salvage swings up from your hook onto a pile on deck, and sorted finds pop out of the salvaging
 	 * station.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Sailing's salvaging gets the same pile treatment as the gathering skills.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "salvageHaul", name = "Salvage haul", description = "Salvage swings up from your hook onto a pile on deck; sorted finds pop out of the salvaging station", section = sailingSection, position = 38)
@@ -1289,10 +1428,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Spray flies up when salvage comes aboard and trawled fish come out of the net.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Things coming out of the sea should be wet.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "seaSpray", name = "Spray", description = "Water sprays up at your hook as the salvage comes up", section = sailingSection, position = 39)
@@ -1303,10 +1444,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Courier crates swing from you onto the ledger table.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see each delivery handed over.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "cargoFlight", name = "Cargo delivery", description = "Courier crates swing from you onto the ledger table", section = sailingSection, position = 40)
@@ -1319,10 +1462,12 @@ public interface ImmersiveSkillingConfig extends Config
 	 * WHAT: Minigame hand-ins: pay-dirt into the hopper, ore onto the Blast Furnace belt, fish into Tempoross
 	 * crates, bars into the Giants' Foundry crucible, runes into the deposit pool and guardian stones to the Great
 	 * Guardian.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Minigames are where people spend hours, and hand-ins had nothing to see.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "depositFlight", name = "Hand-ins", description = "Pay-dirt into the hopper, ore onto the Blast Furnace belt, fish into Tempoross crates, bars into the Giants' Foundry crucible, runes into the deposit pool and guardian stones to the Great Guardian", section = minigameSection, position = 41)
@@ -1333,10 +1478,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Ore, coal, nuggets and gems fly up out of the Motherlode sack to you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Emptying the sack is the payoff of a Motherlode trip.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "sackHaul", name = "Sack haul", description = "Ore and nuggets fly out of the Motherlode Mine sack to you", section = minigameSection, position = 42)
@@ -1347,10 +1494,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Steam rises and the range or fire flares as your food cooks. Off by default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: Off so it never doubles up with the Immersive Cooking plugin; turn it on if you don't use that.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "cookSteam", name = "Steam and sizzle", description = "Steam rises and the range or fire flares as your food cooks", section = cookingSection, position = 43)
@@ -1361,10 +1510,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The cooked food lifts off the range, steams for a moment and flies to you. Off by default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: Off so it never doubles up with other cooking plugins.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "cookedItem", name = "Cooked food", description = "The cooked food lifts off the range, steams for a moment and flies to you", section = cookingSection, position = 44)
@@ -1375,10 +1526,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: A puff of dark smoke when food burns. Off by default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: Off so it never doubles up with other cooking plugins.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "burntSmoke", name = "Burnt smoke", description = "A puff of dark smoke when food burns", section = cookingSection, position = 45)
@@ -1389,10 +1542,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Enchanting bolts and jewellery flashes in the gem's colour.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A ruby bolt should flash red, a sapphire ring blue.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "enchantGlow", name = "Enchanting", description = "Bolts and jewellery change in a flash of their gem's colour", section = magicSection, position = 48)
@@ -1403,10 +1558,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Superheat melts the ore into a red-hot bar in front of you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: The spell should look like it's melting something.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "superheatMelt", name = "Superheat", description = "The ore melts in a burst of embers into a red-hot bar that cools", section = magicSection, position = 49)
@@ -1417,10 +1574,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Plank Make turns logs into a plank with a puff of shavings.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: You see the logs become a plank.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "plankMake", name = "Plank Make", description = "The logs turn into a plank with a puff of shavings", section = magicSection, position = 50)
@@ -1431,10 +1590,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: String Jewellery strings the amulet in a soft glow.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A gentle effect for a gentle spell.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "stringJewellery", name = "String Jewellery", description = "The amulet is strung in a soft glow of light", section = magicSection, position = 51)
@@ -1445,10 +1606,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: When the tree falls, its stump puffs dust while leaves rain down.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A tree running out is a moment; it shouldn't just blink into a stump.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "treeFall", name = "Tree falls", description = "When your tree is cut down, the stump puffs dust and leaves rain down", section = woodcuttingSection, position = 52)
@@ -1459,10 +1622,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: When the rock runs out, it crumbles into stones and dust.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Same idea as the falling tree, for rocks.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "rockCrumble", name = "Rock crumbles", description = "When your rock runs out, it crumbles into stones and dust", section = miningSection, position = 53)
@@ -1474,10 +1639,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: In Giants' Foundry the trip hammer, grindstone and polishing wheel throw sparks or glints as you work
 	 * the sword.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Working the sword gives XP every few ticks with no item, so nothing used to show.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "foundryWork", name = "Giants' Foundry", description = "Sparks fly at the trip hammer and grindstone, and the polishing wheel glints, as you work the sword", section = minigameSection, position = 54)
@@ -1488,10 +1655,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Now and then an item turns gold, with a flourish of light. Just for fun; nothing in the game changes.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: A tiny lottery that makes long grinds a bit more exciting.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "rareMoments", name = "Rare moments", description = "Now and then an item turns gold, with a flourish of light. Just for fun.", section = rareSection, position = 46)
@@ -1502,10 +1671,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: How often a rare moment happens: 1 in 128, 1 in 512 or 1 in 1,024.
+	 * FUNCTION: RuneLite calls this to read what you picked. return RareChance.ONE_IN_512; is the default for
+	 * anyone who never changed it.
 	 * WHY: Some want them often, some want them truly rare.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "rareChance", name = "How rare", description = "The chance of a rare moment for each item or action", section = rareSection, position = 47)
@@ -1516,10 +1687,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Rings that spread on the ground or water: splashes, landings, level-ups and rare moments.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #12: some people don't like the circles. With this off, every other effect still plays.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "groundRings", name = "Ground rings", description = "Rings that spread on the ground or water: splashes, landings, level-ups and rare moments", section = generalSection, position = 21)
@@ -1530,10 +1703,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: How big item pops are: Normal, Large or Huge.
+	 * FUNCTION: RuneLite calls this to read what you picked. return PopSize.NORMAL; is the default for anyone who
+	 * never changed it.
 	 * WHY: Issue #16: pops can be hard to read at some zoom levels.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "popSize", name = "Pop size", description = "How big item pops are", section = generalSection, position = 22)
@@ -1544,10 +1719,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Where item pops rise: where the item lands, or over your head.
+	 * FUNCTION: RuneLite calls this to read what you picked. return PopPlace.ITEM; is the default for anyone who
+	 * never changed it.
 	 * WHY: Issue #16: some prefer their pops in one place they're always looking at.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "popPlace", name = "Pops appear", description = "Where item pops rise: where the item lands, or over your head", section = generalSection, position = 23)
@@ -1558,10 +1735,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Ore flies into the furnace and bars onto the anvil before the item appears.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #13: some people only want the result and the sparks, without things flying out in front of them.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "smithIngredients", name = "Ingredients fly in", description = "Ore flies into the furnace and bars onto the anvil before the item appears", section = metalSection, position = 55)
@@ -1572,10 +1751,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The logs or arrow parts fly out in front of you before the item appears.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #13: keep the shavings without logs flying in front of you.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "fletchIngredients", name = "Ingredients fly in", description = "The logs or arrow parts fly out in front of you before the item appears", section = fletchingSection, position = 56)
@@ -1586,10 +1767,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The herb, vial or secondary flies out in front of you before the potion appears.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #13: keep the bubbles without ingredients flying out.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "herbIngredients", name = "Ingredients fly in", description = "The herb, vial or secondary flies out in front of you before the potion appears", section = herbloreSection, position = 57)
@@ -1600,10 +1783,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Shows the herb when you clean a grimy one. Turn it off to keep effects for potions only.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #15: during Slayer, a pile of cleaned herbs looked like loot on the ground and got clicked.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "cleanedHerbs", name = "Cleaned herbs", description = "Show the herb when you clean a grimy one. Turn off to keep effects for potions only.", section = herbloreSection, position = 58)
@@ -1614,10 +1799,12 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: The gem, leather or glass flies out in front of you before the item appears.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #13: keep the glints and dust without ingredients flying out.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "craftIngredients", name = "Ingredients fly in", description = "The gem, leather or glass flies out in front of you before the item appears", section = craftingSection, position = 59)
@@ -1629,10 +1816,12 @@ public interface ImmersiveSkillingConfig extends Config
 	/**
 	 * WHAT: When you walk away from a pile, an imp pops in, takes the pile and teleports off in a puff. Off by
 	 * default.
+	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who never
+	 * changed it.
 	 * WHY: Issue #11: a cute send-off for your pile, for people who want it.
-	 * PRE: None. RuneLite calls this to read the saved value.
+	 * PRE: None.
 	 * POST: Nothing changes.
-	 * RETURN: the setting as you chose it; the value returned here is the default for someone who never changed it
+	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(keyName = "impCollector", name = "Imp collects piles", description = "When you walk away, an imp pops in, takes the pile and teleports off in a puff", section = funSection, position = 60)
@@ -1643,6 +1832,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Hidden: the item id of the last thing Woodcutting gave you (a log). It never shows in the settings.
+	 * FUNCTION: Hidden from the settings screen (hidden = true). The plugin saves an item id here itself; return
+	 * -1; means nothing's been saved yet.
 	 * WHY: With a log basket, fish barrel or bag open, nothing reaches your inventory, so the plugin replays this
 	 * item. Saving it means effects work even right after you log in.
 	 * PRE: None.
@@ -1658,6 +1849,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Hidden: the item id of the last thing Fishing gave you (a fish). It never shows in the settings.
+	 * FUNCTION: Hidden from the settings screen (hidden = true). The plugin saves an item id here itself; return
+	 * -1; means nothing's been saved yet.
 	 * WHY: With a log basket, fish barrel or bag open, nothing reaches your inventory, so the plugin replays this
 	 * item. Saving it means effects work even right after you log in.
 	 * PRE: None.
@@ -1673,6 +1866,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Hidden: the item id of the last thing Mining gave you (an ore). It never shows in the settings.
+	 * FUNCTION: Hidden from the settings screen (hidden = true). The plugin saves an item id here itself; return
+	 * -1; means nothing's been saved yet.
 	 * WHY: With a log basket, fish barrel or bag open, nothing reaches your inventory, so the plugin replays this
 	 * item. Saving it means effects work even right after you log in.
 	 * PRE: None.

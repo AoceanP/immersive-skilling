@@ -29,8 +29,11 @@ import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 
 /**
- * WHAT: Every kind of skilling the plugin can show, and the rules for recognising each one from what the game tells
- * us: which skill just gave XP, what item arrived, and what left your inventory at the same time.
+ * WHAT: Every kind of skilling the plugin shows, and the rules for recognising each one.
+ * FUNCTION: The game only tells us "a skill gained XP" and "an item showed up". classify() and classifyUsed() turn
+ * those clues into an activity, like "this was Woodcutting". The other helpers handle trickier cases: spell() for
+ * item-changing spells, sailing() for Sailing jobs, depositTarget() for minigame hand-ins, and logsFor() for which
+ * logs a tree gives.
  * WHY: The game never says "you just chopped a log". It only says your Woodcutting XP went up and a log appeared.
  * This enum turns those clues into "this was Woodcutting", so the plugin knows which effect to play. Keeping the
  * rules here, as plain name checks, means they can all be tested without a game client.
@@ -90,7 +93,8 @@ enum Activity
 	private final String displayName;
 
 	/**
-	 * WHAT: Sets up an activity with the name the panel shows for it.
+	 * WHAT: Sets up an activity with its name.
+	 * FUNCTION: It stores the name the panel shows.
 	 * WHY: Each constant above passes its own name, such as "Woodcutting".
 	 * PRE: displayName is not null.
 	 * POST: The activity knows its name.
@@ -103,7 +107,8 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The activity's name as people read it, such as "Smelting" or "Alching".
+	 * WHAT: The activity's name as people read it.
+	 * FUNCTION: return displayName; hands back the name, like "Smelting".
 	 * WHY: Shown in the panel's "What's showing now" card.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -116,8 +121,9 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The real skill an activity belongs to. Smelting is Smithing, and Alching and Spellcasting are Magic;
-	 * everything else is its own name.
+	 * WHAT: The real skill an activity belongs to.
+	 * FUNCTION: SMELTING counts as "Smithing", ALCHING and SPELLCASTING count as "Magic", and everything else
+	 * returns its own displayName.
 	 * WHY: Rare moments and the rare log are counted per skill, so "Smelting" and "Smithing" must add to the same
 	 * count.
 	 * PRE: None.
@@ -131,19 +137,12 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Works out which activity gave you an item, from the skill that just gained XP, the item's name and what
-	 * you're standing next to.
-	 *   1. Woodcutting counts logs, plus Gauntlet bark and Wintertodt roots.
-	 *   2. Fishing counts "Raw" fish, anything with "fish" in the name, leaping fish and the special catches.
-	 *   3. Mining counts anything at all, because whatever arrives with Mining XP was mined (issue #17: this is how
-	 *      Sunstone and any future rocks work).
-	 *   4. Smithing is Smelting when a bar arrives at a furnace, and Smithing when something else arrives at an
-	 *      anvil.
-	 *   5. Runecraft counts runes; Magic only counts coins (that's alching).
-	 *   6. Farming counts anything except buckets and empty pots (issue #15: emptying compost hands the bucket
-	 *      back).
-	 *   7. Cooking counts anything that isn't burnt; Fletching, Thieving, Herblore, Crafting and Hunter count
-	 *      anything.
+	 * WHAT: Works out which activity gave you an item.
+	 * FUNCTION: It lowercases the item's name and switches on the skill. Woodcutting wants a name with "log", "
+	 * bark" or " root"; Fishing wants "raw ", "fish", "leaping" or one of OTHER_CATCHES. Mining just returns
+	 * MINING, because anything with Mining XP was mined. Smithing is SMELTING for a bar near a furnace, and
+	 * SMITHING near an anvil. Farming returns null for "bucket" and empty pots, and Cooking returns null if
+	 * isBurnt(itemName).
 	 * WHY: XP alone isn't enough, because Smithing covers both the furnace and the anvil. An item alone isn't
 	 * either, because logs can come from a bank or a trade. Together they tell us what really happened.
 	 * PRE: skill is the skill that gained XP this tick, or null. itemName may be null. nearFurnace and nearAnvil
@@ -205,11 +204,10 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The logs a tree gives, worked out from the tree's name.
-	 *   1. Look for a known tree word in the name: redwood, magic, yew, mahogany, maple, teak, willow, oak or
-	 *      arctic pine. The order matters, so the more specific names are checked first.
-	 *   2. A plain "Tree", "Dead tree" or "Evergreen" gives normal logs.
-	 *   3. Anything else is unknown.
+	 * WHAT: The logs a tree gives, from its name.
+	 * FUNCTION: trees and logs are two matching lists. The loop checks n.contains(trees[i]) for each one and
+	 * returns logs[i] at the first match, checking "redwood" before plainer names. A plain "tree" or "evergreen"
+	 * gives ItemID.LOGS, and anything else gives -1.
 	 * WHY: With a log basket filling, no log reaches your inventory, so the plugin has to replay a log. It must be
 	 * this tree's log, not the last one you happened to have (issue #18: redwoods showed teak).
 	 * PRE: treeName may be null.
@@ -238,8 +236,9 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether an item that arrived was a herb you just cleaned: a clean herb came in while a grimy one went
-	 * out.
+	 * WHAT: Whether a herb that arrived was one you just cleaned.
+	 * FUNCTION: It returns false straight away if the new item's name starts with "grimy ". Otherwise it loops
+	 * through lost and returns true if any of them starts with "grimy ".
 	 * WHY: Cleaning herbs has its own switch (issue #15), apart from making potions, so the plugin needs to tell
 	 * the two apart.
 	 * PRE: gained is the arrived item's name. lost holds the names of what left the inventory in the same change.
@@ -265,10 +264,9 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Works out which activity used up an item without giving anything back.
-	 *   1. Firemaking burns logs, roots and kindling.
-	 *   2. Prayer buries or offers bones and scatters ashes.
-	 *   3. Construction uses planks (nails and cloth go too, but the plank is what you see fly).
+	 * WHAT: Works out which activity used up an item without giving one back.
+	 * FUNCTION: Firemaking counts names with "log", "root" or "kindling"; Prayer counts "bones" or names ending in
+	 * "ashes"; Construction counts "plank". Anything else is null.
 	 * WHY: Every other activity is recognised by what arrives in your inventory. These three only show up as
 	 * something leaving it.
 	 * PRE: skill is the skill that gained XP this tick, or null. itemName may be null.
@@ -301,9 +299,8 @@ enum Activity
 
 	/**
 	 * WHAT: Which part of Sailing an item belongs to.
-	 *   1. If nothing arrived and a courier crate left, it's a delivery.
-	 *   2. If salvage arrived, it was hauled up by your salvaging hook.
-	 *   3. If salvage left while something else arrived, it was sorted at a salvaging station.
+	 * FUNCTION: If used is true and a "crate of " left, it's "deliver". If the new item ends in " salvage", it's
+	 * "salvage". If something ending in " salvage" left while something else arrived, it's "sort".
 	 * WHY: Sailing XP comes with very different items, and sorting salvage can give almost anything, so the item
 	 * alone can't say what happened. What left your inventory with it can.
 	 * PRE: gained is the item's name (for a delivery, the crate that left). lost holds the names of what left in
@@ -341,12 +338,10 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Where a minigame hand-in goes, from the item that left your inventory.
-	 *   1. Pay-dirt goes into the Motherlode hopper.
-	 *   2. Ore and coal go onto the Blast Furnace conveyor belt.
-	 *   3. Bars go into the Giants' Foundry crucible.
-	 *   4. Runes go into the Guardians of the Rift deposit pool, and guardian stones to the Great Guardian.
-	 *   5. Harpoonfish go into a Tempoross ammunition crate.
+	 * WHAT: Where a minigame hand-in goes.
+	 * FUNCTION: A chain of name checks: "pay-dirt" goes to "hopper", ore and coal to "conveyor belt", bars to
+	 * "crucible", runes to "deposit pool", guardian stones to "great guardian", and harpoonfish to "ammunition
+	 * crate".
 	 * WHY: These hand-ins give no item and often no XP, so the only clue is what left your inventory while you were
 	 * standing beside the right object. The plugin then looks for an object (or creature) with this name.
 	 * PRE: itemName may be null.
@@ -385,8 +380,9 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether an item comes out of the Motherlode Mine sack: cleaned ore, coal, golden nuggets and uncut
-	 * gems.
+	 * WHAT: Whether an item comes out of the Motherlode sack.
+	 * FUNCTION: It returns true for names ending in " ore", plus "coal", "golden nugget" and anything starting with
+	 * "uncut ".
 	 * WHY: Collecting from the sack gives no XP, so the haul is recognised by what arrives while you're beside the
 	 * sack.
 	 * PRE: itemName may be null.
@@ -405,13 +401,10 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Which item-changing spell turned what you lost into what you got.
-	 *   1. Coins are alching, which has its own effect, so they're skipped here.
-	 *   2. A bar from ore or coal is Superheat.
-	 *   3. A plank from logs is Plank Make.
-	 *   4. Enchanted bolts from plain bolts are a bolt enchant.
-	 *   5. A piece of jewellery turning into another is String Jewellery when the old one was unstrung "(u)", and
-	 *      an enchant otherwise.
+	 * WHAT: Which item-changing spell you just cast.
+	 * FUNCTION: Coins return null, since alching has its own effect. Then, for each lost item: a bar from ore is
+	 * "superheat", a plank from logs is "plank", and "bolts (e)" from bolts is "bolts". Jewellery that JEWELLERY
+	 * matches is "string" when it ends in " (u)", and "enchant" otherwise.
 	 * WHY: These spells swap one item for another, and some also give other skills' XP (Superheat gives Smithing,
 	 * String Jewellery gives Crafting). Spotting the spell first stops them being mistaken for smelting or
 	 * crafting.
@@ -455,7 +448,9 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: The colour of the gem named in the text: sapphire blue, emerald green, ruby red, and so on.
+	 * WHAT: The colour of the gem in an item's name.
+	 * FUNCTION: gems and colours are matching lists, and the first gem name found in the text picks its colour.
+	 * 0x9EC8FF, a soft blue, is used when no gem is named.
 	 * WHY: A ruby bolt should flash red and a sapphire ring blue. Every enchant glowing the same colour would look
 	 * flat.
 	 * PRE: names is any text holding the item names, or null.
@@ -479,7 +474,8 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether a cooked item came out burnt (its name starts with "Burnt").
+	 * WHAT: Whether cooked food came out burnt.
+	 * FUNCTION: startsWith("burnt ") on the lowercased name.
 	 * WHY: Burnt food gets a puff of dark smoke instead of the nice "cooked food lifts off" effect.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
@@ -492,8 +488,8 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether this activity gathers from a resource and builds a pile beside it: Woodcutting, Fishing, Mining
-	 * and Farming.
+	 * WHAT: Whether this activity builds a pile beside a resource.
+	 * FUNCTION: True for WOODCUTTING, FISHING, MINING and FARMING.
 	 * WHY: Gathering piles up next to the tree, rock, spot or patch; everything else plays its effect and fades.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -506,7 +502,8 @@ enum Activity
 	}
 
 	/**
-	 * WHAT: Whether this activity's items come out red-hot: Smelting and Smithing.
+	 * WHAT: Whether this activity's items come out red-hot.
+	 * FUNCTION: True for SMELTING and SMITHING.
 	 * WHY: Hot items swap through heated models as they cool down.
 	 * PRE: None.
 	 * POST: Nothing changes.

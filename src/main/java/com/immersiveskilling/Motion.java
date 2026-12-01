@@ -25,8 +25,11 @@
 package com.immersiveskilling;
 
 /**
- * WHAT: A small toolbox of easing and path maths. Every animation in the plugin asks this class "how far along
- * should I be?" and gets back a nicely curved answer instead of a straight line.
+ * WHAT: Small maths helpers that make movement look smooth instead of robotic.
+ * FUNCTION: Every animation has a progress number that goes from 0 (just started) to 1 (finished). The methods here
+ * take that number and bend it into a nicer curve: smooth() eases in and out, easeOut() starts fast and slows down,
+ * bounce() lands and bounces, and arcHeight() gives a thrown item its arc. lerp() then turns the curved progress
+ * into an actual position between two points.
  * WHY: Things in the real world never start or stop instantly. A log tossed onto a pile speeds up, slows down and
  * bounces; a spark shoots out fast and then drifts. Keeping that maths in one place means every prop and particle
  * moves the same believable way, at any frame rate, and it can all be tested without a game client.
@@ -38,7 +41,8 @@ package com.immersiveskilling;
 final class Motion
 {
 	/**
-	 * WHAT: A private constructor, so nobody can make a Motion object.
+	 * WHAT: A private constructor, so nobody makes a Motion object.
+	 * FUNCTION: It's empty on purpose. Motion only has static helpers, so it never needs to be created.
 	 * WHY: Motion is just a bag of static helper methods. There is nothing to hold, so creating one would be a
 	 * mistake.
 	 * PRE: None.
@@ -51,8 +55,9 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: Pins a number into the range 0 to 1. Anything below 0 becomes 0, anything above 1 becomes 1, and
-	 * everything in between is left alone.
+	 * WHAT: Keeps a number between 0 and 1.
+	 * FUNCTION: Math.max(0, Math.min(1, x)) first caps x at 1, then lifts it to at least 0, so 1.05 becomes 1 and
+	 * -0.2 becomes 0.
 	 * WHY: Animation progress is measured from 0 (just started) to 1 (finished). Timers can run a little past the
 	 * end between frames, and a prop at 1.05 would overshoot its target and jump. Clamping first keeps every curve
 	 * inside its start and end.
@@ -67,8 +72,9 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: The "smoothstep" curve: it starts slowly, picks up speed in the middle, then eases gently into the end.
-	 * Picture a car pulling away from a stop sign and rolling up to the next one.
+	 * WHAT: Turns straight-line progress into one that eases in and out.
+	 * FUNCTION: After clamping, x * x * (3 - 2 * x) is the classic "smoothstep" curve. It barely moves near 0,
+	 * speeds up through the middle, and slows down again near 1, like a car pulling away and parking.
 	 * WHY: This is the default motion for anything that slides, grows or fades, such as an item spinning to a stop
 	 * or a pop text rising. Moving at a constant speed looks robotic; easing at both ends looks natural.
 	 * PRE: x is the progress. It is clamped first, so any number is safe.
@@ -83,7 +89,9 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: The "ease-out" curve: very fast at the start, then slowing steadily to a stop (a cubic curve).
+	 * WHAT: Progress that starts fast and slows to a stop.
+	 * FUNCTION: 1 - (1 - x) * (1 - x) * (1 - x) flips a slow-starting curve around, so most of the movement happens
+	 * early and it gently coasts to a stop at the end.
 	 * WHY: Bursts of sparks, wood chips and droplets leave their source quickly and then lose speed in the air.
 	 * Using ease-out for them makes a burst look like a burst instead of a slow drift.
 	 * PRE: x is the progress. It is clamped first, so any number is safe.
@@ -98,11 +106,10 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: A landing curve. The object falls in, hits the ground, bounces up a little, bounces once more even
-	 * less, and settles.
-	 *   1. For the first 60% of the time it falls, speeding up like gravity (u squared).
-	 *   2. From 60% to 85% it bounces back up by up to 18% of the drop.
-	 *   3. From 85% to the end it gives a last small bounce of 5% and comes to rest at 1.
+	 * WHAT: A landing curve: falls in, bounces twice, then settles.
+	 * FUNCTION: For the first 60% of the time it returns u * u, so the item falls faster and faster. Between 0.6
+	 * and 0.85 it returns 1 - 0.18 * Math.sin(...), a bump back up worth 18% of the drop. After 0.85 a smaller 5%
+	 * bump plays, and then it rests at exactly 1.
 	 * WHY: Ore chunks, logs and harvests landing on a pile feel heavy and physical when they bounce a bit, rather
 	 * than just stopping dead.
 	 * PRE: x is the progress. It is clamped first, so any number is safe.
@@ -128,8 +135,9 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: How high a thrown object is at a point in its flight. It is a simple parabola: 0 at the start, the full
-	 * peak exactly halfway, and back to 0 at the end.
+	 * WHAT: How high a thrown item is at a point in its flight.
+	 * FUNCTION: 4 * peak * u * (1 - u) is a simple hump: it's 0 when u is 0 or 1, and exactly peak when u is 0.5.
+	 * Adding it on top of a straight path is what makes an item look thrown.
 	 * WHY: Every flying prop, from a log tossed onto a fire to ore leaping out of a rock, follows a natural
 	 * throwing arc. Adding this height on top of the straight-line path is what makes it look thrown.
 	 * PRE: u is the progress along the flight (clamped to 0..1). peak is the highest point, in local units (a tile
@@ -145,8 +153,9 @@ final class Motion
 	}
 
 	/**
-	 * WHAT: Linear interpolation: the point a fraction of the way from a to b. At u = 0 you get a, at u = 1 you get
-	 * b, and at u = 0.5 you get the middle.
+	 * WHAT: Finds the point a fraction of the way from a to b.
+	 * FUNCTION: a + (b - a) * u starts at a and moves the fraction u of the way to b, so u = 0.5 lands exactly
+	 * halfway.
 	 * WHY: This is how every position along a path is worked out: start point, end point, and how far along we are
 	 * (usually after one of the easing curves above has shaped the progress).
 	 * PRE: None. u is normally 0..1, but it is not clamped, so the caller decides.

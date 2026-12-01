@@ -47,6 +47,12 @@ final class Particles
 {
 	/** The most particles alive at once, so a busy moment can never pile up thousands of them. */
 	static final int MAX = 400;
+	/** The longest step update() takes at once, in seconds. */
+	static final double MAX_STEP = 0.1;
+	/** How much sideways speed a falling particle keeps when it hits the ground. */
+	static final double SKID = 0.6;
+	/** The widest random spin a burst gives, in radians per second (from -7 to +7). */
+	static final double SPIN_RANGE = 14;
 
 	/**
 	 * WHAT: Every kind of particle. The kind decides how it flies (in burst()) and how it looks (in the overlay).
@@ -174,7 +180,7 @@ final class Particles
 	 */
 	void update(double dt)
 	{
-		double step = Math.min(dt, 0.1);
+		double step = Math.min(dt, MAX_STEP);
 		Iterator<Particle> it = live.iterator();
 		while (it.hasNext())
 		{
@@ -194,8 +200,8 @@ final class Particles
 				// Things that fall stop on the ground and slide a little.
 				p.z = 0;
 				p.vz = 0;
-				p.vx *= 0.6;
-				p.vy *= 0.6;
+				p.vx *= SKID;
+				p.vy *= SKID;
 			}
 		}
 	}
@@ -401,7 +407,7 @@ final class Particles
 			}
 			// Point the sideways speed in the chosen direction and add a little random spin.
 			live.add(new Particle(kind, x, y, z, Math.cos(angle) * speed, Math.sin(angle) * speed, up, gravity, life,
-				(random.nextDouble() - 0.5) * 14, size));
+				(random.nextDouble() - 0.5) * SPIN_RANGE, size));
 		}
 	}
 }

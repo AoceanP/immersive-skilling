@@ -31,8 +31,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * WHAT: The rare moments log. It counts how many rare moments you've had and in which skills, keeps the latest few,
- * and works out which achievements they unlock. It saves itself per account as one short line of text.
+ * WHAT: Your rare moments log: totals per skill, the latest few, and the goals they unlock.
+ * FUNCTION: bySkill counts rare moments per skill and recent keeps the newest RECENT of them. record() adds one and
+ * reports any goals it just unlocked. save() writes everything into one line of text for your account's settings,
+ * and load() reads it back, skipping anything damaged.
  * WHY: A 1 in 512 golden moment is worth remembering. A small log and a handful of goals give people something to
  * chase and something to talk about.
  * PRE: record() is called on the client thread, but the panel reads from the Swing thread, so every method that
@@ -49,9 +51,9 @@ final class RareLog
 	static final int RECENT = 5;
 
 	/**
-	 * WHAT: The goals you can unlock, in the order the panel shows them. Some count rare moments in total (First
-	 * gleam, Lucky five, Golden touch, Midas); others count how many different skills have had one (All-rounder,
-	 * Gilded hands, Gilded everything).
+	 * WHAT: The goals you can unlock with rare moments.
+	 * FUNCTION: Each goal has a title, a description, whether it counts skills (bySkills) or total moments, and a
+	 * target; progress() compares your counts against it.
 	 * WHY: A ladder of small and big goals keeps rare moments fun long after the first one.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -74,8 +76,8 @@ final class RareLog
 		private final int target;
 
 		/**
-		 * WHAT: Sets up one goal: its name, what it asks for, whether it counts skills or total moments, and its
-		 * target.
+		 * WHAT: Sets up one goal.
+		 * FUNCTION: It stores the four values each goal is listed with.
 		 * WHY: Each constant above passes its own values here.
 		 * PRE: target is 1 or more.
 		 * POST: The goal is ready to use.
@@ -91,7 +93,8 @@ final class RareLog
 		}
 
 		/**
-		 * WHAT: The goal's short name, such as "Lucky five".
+		 * WHAT: The goal's name.
+		 * FUNCTION: return title; hands back the goal's name, like "Lucky five".
 		 * WHY: Shown in the panel and in the pop when you unlock it.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -104,7 +107,8 @@ final class RareLog
 		}
 
 		/**
-		 * WHAT: What the goal asks for, such as "5 rare moments".
+		 * WHAT: What the goal asks for.
+		 * FUNCTION: return description; hands back what the goal asks for.
 		 * WHY: Shown under the title in the panel so you know what to aim for.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -117,7 +121,8 @@ final class RareLog
 		}
 
 		/**
-		 * WHAT: The number the goal needs: rare moments in total, or different skills, depending on the goal.
+		 * WHAT: The number the goal needs.
+		 * FUNCTION: return target; hands back the number to reach.
 		 * WHY: Compared with progress() to decide whether the goal is reached.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -130,8 +135,9 @@ final class RareLog
 		}
 
 		/**
-		 * WHAT: How far along this goal is: the total or the skill count (whichever this goal measures), never more
-		 * than the target.
+		 * WHAT: How far along this goal is.
+		 * FUNCTION: bySkills ? skills : total picks the count this goal cares about, and Math.min(target, ...)
+		 * stops it going past the target.
 		 * WHY: The panel shows "3 / 5" for goals you haven't reached yet.
 		 * PRE: total and skills are the log's current counts.
 		 * POST: Nothing changes.
@@ -145,7 +151,8 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: One rare moment: when it happened, in which skill, and which item turned gold.
+	 * WHAT: One rare moment: when, which skill, and which item.
+	 * FUNCTION: It just holds the time, the skill and the item, all final.
 	 * WHY: The panel lists the latest few, such as "Woodcutting: Yew logs".
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
@@ -160,6 +167,7 @@ final class RareLog
 
 		/**
 		 * WHAT: Records one rare moment.
+		 * FUNCTION: It stores the three values.
 		 * WHY: Made by record() and by load().
 		 * PRE: time is milliseconds since 1970; skill and item are already cleaned of the save file's separators.
 		 * POST: The entry exists.
@@ -178,11 +186,10 @@ final class RareLog
 	private final List<Entry> recent = new ArrayList<>();
 
 	/**
-	 * WHAT: Records a new rare moment and tells you which achievements it just unlocked.
-	 *   1. Note the totals before this moment.
-	 *   2. Add one to that skill's count, and put the moment at the front of the latest list, keeping only the
-	 *      newest few.
-	 *   3. Go through every goal: if it wasn't reached before but is now, it was just unlocked.
+	 * WHAT: Records a rare moment and says which goals it unlocked.
+	 * FUNCTION: It notes totalBefore and skillsBefore, then bySkill.merge(..., 1, Integer::sum) adds one to that
+	 * skill and recent.add(0, ...) puts the moment at the front. The while loop trims recent back to RECENT.
+	 * Finally, any goal where had is false but the new progress reaches the target goes into unlocked.
 	 * WHY: The plugin celebrates each new achievement the moment it happens, so it needs to know exactly which ones
 	 * this rare moment tipped over the line.
 	 * PRE: skill is the skill's name, such as "Woodcutting"; item may be null; time is milliseconds since 1970.
@@ -213,7 +220,8 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: How many rare moments you've had in all, across every skill.
+	 * WHAT: How many rare moments you've had in total.
+	 * FUNCTION: It adds up every count in bySkill.
 	 * WHY: Shown in the panel ("12 found") and used by the total-count goals.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -231,7 +239,8 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: How many different skills have had at least one rare moment.
+	 * WHAT: How many different skills have had a rare moment.
+	 * FUNCTION: bySkill.size() is how many skills have at least one.
 	 * WHY: Used by the skill-count goals, such as "Rare moments in 5 skills".
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -245,6 +254,7 @@ final class RareLog
 
 	/**
 	 * WHAT: How many rare moments one skill has had.
+	 * FUNCTION: bySkill.getOrDefault(skill, 0) gives the count, or 0 if none yet.
 	 * WHY: The panel and tests can show a single skill's count.
 	 * PRE: skill is the skill's name, as recorded.
 	 * POST: Nothing changes.
@@ -258,6 +268,7 @@ final class RareLog
 
 	/**
 	 * WHAT: The latest rare moments, newest first.
+	 * FUNCTION: It copies recent into a new list and wraps it so nobody can change it.
 	 * WHY: The panel lists them under the goals.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -271,6 +282,7 @@ final class RareLog
 
 	/**
 	 * WHAT: Whether a goal has been reached.
+	 * FUNCTION: a.progress(total(), bySkill.size()) >= a.getTarget() checks if the goal is reached.
 	 * WHY: The panel ticks off reached goals and shows progress on the rest.
 	 * PRE: a is not null.
 	 * POST: Nothing changes.
@@ -283,8 +295,9 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: Turns the log into one line of text for the account's settings: the per-skill counts, a semicolon, then
-	 * the latest moments separated by ^, each written as time|skill|item.
+	 * WHAT: Turns the log into one line of text.
+	 * FUNCTION: First it writes each skill as "Woodcutting:3", split by commas. Then a semicolon. Then each recent
+	 * moment as time|skill|item, split by ^.
 	 * WHY: Small and readable, with no files and nothing sent anywhere. RuneLite keeps it with your other settings
 	 * for that account.
 	 * PRE: None.
@@ -317,10 +330,10 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: Reads a log written by save() back into a RareLog.
-	 *   1. Split the text at the semicolon into counts and latest moments.
-	 *   2. Read each "skill:count" pair, skipping any that are damaged or zero.
-	 *   3. Read each "time|skill|item" moment, skipping damaged ones and stopping at the newest few.
+	 * WHAT: Reads a log back from its saved line.
+	 * FUNCTION: text.split(";", -1) splits counts from moments. Each "skill:count" pair is read with
+	 * Integer.parseInt, and each "time|skill|item" moment with Long.parseLong. A bad number throws
+	 * NumberFormatException, which is caught so that one entry is just skipped.
 	 * WHY: Your log carries over between sessions. Settings files can be edited by hand or cut short, so anything
 	 * that can't be read is skipped quietly instead of losing the whole log.
 	 * PRE: text may be null, empty or damaged.
@@ -379,7 +392,9 @@ final class RareLog
 	}
 
 	/**
-	 * WHAT: Replaces the save format's separator characters (; , : | ^) with spaces and trims the result.
+	 * WHAT: Removes characters that would break the saved line.
+	 * FUNCTION: s.replaceAll("[;,:|^]", " ") swaps the save format's special characters for spaces, then trim()
+	 * tidies the ends.
 	 * WHY: An item name containing one of those characters would break the saved line, so they are taken out before
 	 * anything is recorded.
 	 * PRE: s is not null.
