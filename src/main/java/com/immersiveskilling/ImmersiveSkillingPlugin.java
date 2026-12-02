@@ -121,7 +121,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.6.1";
+	static final String PLUGIN_VERSION = "1.6.2";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -216,6 +216,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// so a basket or bag replays this resource's item, not the last one you had (issues #17, #18).
 	private final Map<String, Integer> resourceItem = new HashMap<>();
 	private final Map<Skill, String> itemSource = new EnumMap<>(Skill.class);
+	// Which fish each fishing spot gave this session, by the spot's NPC id, and the spot the last fish came
+	// from, so a fish barrel replays this spot's fish, not the last one you caught anywhere (issue #20).
+	private final Map<Integer, Integer> spotFish = new HashMap<>();
+	private int lastFishSpot = -1;
 	// The last herb picked into your pack and its patch, for a herb sack (issue #19).
 	private int lastHerb = -1;
 	private double lastHerbX;
@@ -529,6 +533,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		sourceSeen = null;
 		sourceName = null;
 		itemSource.clear();
+		spotFish.clear();
+		lastFishSpot = -1;
 		later.clear();
 		xpTick.clear();
 		matchedXp.clear();
@@ -915,7 +921,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: For Woodcutting, Fishing and Mining it checks each new XP drop once (checkedXp). It skips it if an
 	 * item was matchedXp, it was a hand-in, you're atTempoross(), or player.getAnimation() == -1 (you stopped).
 	 * With no remembered item it sets a hint. For trees and rocks, itemHere() picks the right item for where you
-	 * are. Then play() runs with that item, or with -1 for effects only.
+	 * are, and fishHere() picks the fish for the spot you're fishing (none for a trawling net). Then play() runs
+	 * with that item, or with -1 for effects only.
 	 * WHY: With a log basket, fish barrel or bag open, the item goes straight in, so there's no inventory change to
 	 * match. Without this, those players saw no effects at all.
 	 * PRE: Client thread; called every tick.
@@ -956,10 +963,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			Activity activity = skill == Skill.WOODCUTTING ? Activity.WOODCUTTING
 				: skill == Skill.FISHING ? Activity.FISHING : Activity.MINING;
-			if (skill != Skill.FISHING)
-			{
-				itemId = itemHere(skill, activity, player.getLocalLocation(), itemId);
-			}
+			itemId = skill == Skill.FISHING ? fishHere(player, trawling, itemId)
+				: itemHere(skill, activity, player.getLocalLocation(), itemId);
 			// A resource that never gave you an item still gets its chips or dust, just no item.
 			play(activity, itemId, itemId > 0 ? client.getItemDefinition(itemId).getName() : null, Collections.emptyList(), null, 1);
 		}
@@ -998,8 +1003,59 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return logs;
 		}
 		String from = itemSource.get(skill);
-		// Remembered from before you logged in, its resource isn't known; keep the old behaviour.
-		return from == null || from.equals(here) ? remembered : -1;
+		if (from == null)
+		{
+			// Remembered from before you logged in, so its resource isn't known. Any tree that gives logs was
+			// matched by logsFor() above, so this one gives something else (a Sulliuscep, issue #21): show no item.
+			return skill == Skill.WOODCUTTING ? -1 : remembered;
+		}
+		return from.equals(here) ? remembered : -1;
+	}
+
+	/**
+	 * WHAT: Which fish the spot you're fishing gives, for a fish barrel.
+	 * FUNCTION: A trawling net returns -1, since its catch is unknown. Otherwise spotFish.get() looks up the NPC id
+	 * of the spot you're interacting with. If that spot gave nothing yet, remembered is used only when the last
+	 * fish came from this same spot, or when where it came from isn't known (it was saved before you logged in).
+	 * WHY: Replaying the last fish showed a Karambwan while trawling and Karambwanji at a Karambwan spot (issue #20).
+	 * PRE: Client thread. remembered is the last fish Fishing gave you.
+	 * POST: Nothing changes.
+	 * RETURN: the fish's item id, or -1 when the spot's fish isn't known
+	 * THROWS: Nothing.
+	 */
+	private int fishHere(Player player, boolean trawling, int remembered)
+	{
+		if (trawling)
+		{
+			return -1;
+		}
+		int spot = fishingSpot(player);
+		if (spot < 0)
+		{
+			return -1;
+		}
+		Integer known = spotFish.get(spot);
+		if (known != null)
+		{
+			return known;
+		}
+		return lastFishSpot < 0 || lastFishSpot == spot ? remembered : -1;
+	}
+
+	/**
+	 * WHAT: The NPC id of the fishing spot you're working.
+	 * FUNCTION: player.getInteracting() is the spot when it's an NPC; its getId() is returned.
+	 * WHY: Every fishing spot is called "Fishing spot", but each kind has its own NPC id, so the id tells a
+	 * Karambwan spot from a Karambwanji one.
+	 * PRE: Client thread. player may be null.
+	 * POST: Nothing changes.
+	 * RETURN: the spot's NPC id, or -1 when you aren't fishing a spot
+	 * THROWS: Nothing.
+	 */
+	private static int fishingSpot(Player player)
+	{
+		Actor spot = player == null ? null : player.getInteracting();
+		return spot instanceof NPC ? ((NPC) spot).getId() : -1;
 	}
 
 	/**
@@ -1230,9 +1286,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Remembers which item the resource you gathered from gave.
-	 * FUNCTION: It only runs if sourceActivity matches. For a tree or rock, resourceItem.put(sourceName, itemId)
+	 * FUNCTION: For a fish, spotFish remembers it under the spot's NPC id. Otherwise it only runs if sourceActivity
+	 * matches. For a tree or rock, resourceItem.put(sourceName, itemId)
 	 * remembers its item. For a grimy herb, lastHerb and the patch's spot are remembered for a herb sack.
-	 * WHY: So a basket or bag later replays the right item for that tree, rock or herb patch.
+	 * WHY: So a basket, barrel or bag later replays the right item for that tree, spot, rock or herb patch.
 	 * PRE: Client thread; called right after the item played, when its resource is known.
 	 * POST: The resource's item may be remembered.
 	 * RETURN: Nothing.
@@ -1240,6 +1297,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void learnResource(Skill skill, Activity activity, int itemId, String name)
 	{
+		if (activity == Activity.FISHING)
+		{
+			// Fishing spots aren't objects, so they're learnt from the spot you're interacting with.
+			int spot = fishingSpot(client.getLocalPlayer());
+			if (spot >= 0)
+			{
+				spotFish.put(spot, itemId);
+				lastFishSpot = spot;
+			}
+			return;
+		}
 		if (sourceActivity != activity || sourceName == null || sourceSeen == null)
 		{
 			return;

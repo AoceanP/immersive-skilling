@@ -90,6 +90,10 @@ enum Activity
 	private static final java.util.Set<String> OTHER_CATCHES = new java.util.HashSet<>(java.util.Arrays.asList(
 		"infernal eel", "sacred eel", "minnow", "bluegill", "common tench", "mottled eel", "greater siren"));
 
+	/** What cutting a Sulliuscep gives besides logs, which still counts as Woodcutting (issue #21). */
+	private static final java.util.Set<String> WOOD_EXTRAS = new java.util.HashSet<>(java.util.Arrays.asList(
+		"sulliuscep cap", "mort myre fungus", "mushroom"));
+
 	private final String displayName;
 
 	/**
@@ -138,9 +142,9 @@ enum Activity
 
 	/**
 	 * WHAT: Works out which activity gave you an item.
-	 * FUNCTION: It lowercases the item's name and switches on the skill. Woodcutting wants a name with "log", "
-	 * bark" or " root"; Fishing wants "raw ", "fish", "leaping" or one of OTHER_CATCHES. Mining just returns
-	 * MINING, because anything with Mining XP was mined. Smithing is SMELTING for a bar near a furnace, and
+	 * FUNCTION: It lowercases the item's name and switches on the skill. Woodcutting wants a name with "log",
+	 * " bark", " root" or one of WOOD_EXTRAS; Fishing wants "raw ", "fish", "leaping" or one of OTHER_CATCHES.
+	 * Mining just returns MINING, because anything with Mining XP was mined. Smithing is SMELTING for a bar near a furnace, and
 	 * SMITHING near an anvil. Farming returns null for "bucket" and empty pots, and Cooking returns null if
 	 * isBurnt(itemName).
 	 * WHY: XP alone isn't enough, because Smithing covers both the furnace and the anvil. An item alone isn't
@@ -162,7 +166,9 @@ enum Activity
 		{
 			case WOODCUTTING:
 				// Gauntlet trees give bark and Wintertodt gives roots, not logs.
-				return name.contains("log") || name.endsWith(" bark") || name.endsWith(" root") ? WOODCUTTING : null;
+				// A Sulliuscep gives caps, and sometimes fungus or a mushroom (issue #21).
+				return name.contains("log") || name.endsWith(" bark") || name.endsWith(" root") || WOOD_EXTRAS.contains(name)
+					? WOODCUTTING : null;
 			case FISHING:
 				return name.startsWith("raw ") || name.contains("fish") || name.contains("leaping") || OTHER_CATCHES.contains(name)
 					? FISHING : null;

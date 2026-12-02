@@ -919,6 +919,15 @@ public class ImmersiveSkillingTest
 	}
 
 	@Test
+	public void sulliuscepGivesItsOwnItems()
+	{
+		// Issue #21: Sulliuscep caps weren't recognised, so a saved teak log was replayed instead.
+		assertEquals(Activity.WOODCUTTING, Activity.classify(Skill.WOODCUTTING, "Sulliuscep cap", false, false));
+		assertEquals(Activity.WOODCUTTING, Activity.classify(Skill.WOODCUTTING, "Mort myre fungus", false, false));
+		assertEquals(Activity.WOODCUTTING, Activity.classify(Skill.WOODCUTTING, "Mushroom", false, false));
+	}
+
+	@Test
 	public void bucketsAreNotAHarvestAndCleanedHerbsAreKnown()
 	{
 		// Issue #15: emptying compost gave a pile of buckets.
