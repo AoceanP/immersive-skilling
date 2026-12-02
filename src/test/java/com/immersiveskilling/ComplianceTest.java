@@ -157,9 +157,10 @@ public class ComplianceTest
 			int at = plugin.indexOf(method);
 			assertTrue(method, at >= 0);
 			int body = plugin.indexOf('{', at);
-			assertTrue(method + " must hop to the client thread", plugin.startsWith("clientThread.invokeLater", plugin.indexOf(
-				"clientThread", body)) && plugin.indexOf("clientThread", body) < plugin.indexOf('}', body));
+			String start = plugin.substring(body + 1, Math.min(plugin.length(), body + 40)).trim();
+			assertTrue(method + " must hop to the client thread", start.startsWith("onClientThread("));
 		}
+		assertTrue("onClientThread hops to the client thread", plugin.contains("clientThread.invokeLater(() -> safely(what, job))"));
 	}
 
 	@Test

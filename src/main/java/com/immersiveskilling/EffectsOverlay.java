@@ -30,8 +30,10 @@ import java.awt.Color;
 import java.awt.Composite;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Paint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
@@ -52,6 +54,8 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: The drawing layer on top of the game: particles, item pops and pile counts.
@@ -68,6 +72,9 @@ import net.runelite.client.ui.overlay.OverlayPosition;
  */
 class EffectsOverlay extends Overlay
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(EffectsOverlay.class);
+
 	/** How close the mouse must be to a pile, in pixels, to show its count. */
 	private static final int HOVER_PIXELS = 34;
 	private volatile List<PileLabel> pileLabels = java.util.Collections.emptyList();
@@ -364,7 +371,7 @@ class EffectsOverlay extends Overlay
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		for (Particles.Particle p : particles.getLive())
 		{
-			drawParticle(g, p);
+			guardedDraw(g, () -> drawParticle(g, p));
 		}
 		double now = nanos / 1e9;
 		Iterator<Pop> it = pops.iterator();
@@ -377,11 +384,11 @@ class EffectsOverlay extends Overlay
 				it.remove();
 				continue;
 			}
-			drawPop(g, pop, age);
+			guardedDraw(g, () -> drawPop(g, pop, age));
 		}
 		if (!labels.isEmpty())
 		{
-			drawPileLabel(g);
+			guardedDraw(g, () -> drawPileLabel(g));
 		}
 		return null;
 	}
@@ -395,6 +402,40 @@ class EffectsOverlay extends Overlay
 	 * RETURN: the screen point, or null when it's off screen or behind the camera
 	 * THROWS: Nothing.
 	 */
+	/**
+	 * WHAT: Draws one thing, and puts the drawing settings back afterwards even if it fails.
+	 * FUNCTION: It saves g's transform, composite (transparency), paint and stroke, runs draw inside a try, and restores
+	 * all four in finally. A RuntimeException is logged at debug level and that one thing is skipped.
+	 * WHY: Drawing changes those settings as it goes; if one particle failed halfway, every later one would be drawn
+	 * moved, tinted or see-through. This keeps one bad particle from spoiling the frame.
+	 * PRE: Client thread, while rendering.
+	 * POST: g's settings are as they were before.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private static void guardedDraw(Graphics2D g, Runnable draw)
+	{
+		AffineTransform transform = g.getTransform();
+		Composite composite = g.getComposite();
+		Paint paint = g.getPaint();
+		Stroke stroke = g.getStroke();
+		try
+		{
+			draw.run();
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Skipped drawing one effect after an error", e);
+		}
+		finally
+		{
+			g.setTransform(transform);
+			g.setComposite(composite);
+			g.setPaint(paint);
+			g.setStroke(stroke);
+		}
+	}
+
 	private Point project(double x, double y, double z)
 	{
 		LocalPoint lp = new LocalPoint((int) x, (int) y, view);

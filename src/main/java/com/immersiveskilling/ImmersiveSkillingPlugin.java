@@ -77,6 +77,8 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.ImageUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: Immersive Skilling: purely visual effects while you skill. Logs pile up beside you, your
@@ -113,8 +115,13 @@ import net.runelite.client.util.ImageUtil;
  */
 public class ImmersiveSkillingPlugin extends Plugin
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(ImmersiveSkillingPlugin.class);
+
+	/** The size of the blank sidebar icon used if the real one can't be loaded. */
+	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.6.0";
+	static final String PLUGIN_VERSION = "1.6.1";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -381,6 +388,73 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
+	/**
+	 * WHAT: Runs a piece of the plugin and catches anything unexpected, so one surprise can't break the game client.
+	 * FUNCTION: job.run() does the work inside a try. A RuntimeException (a bug, or game data that wasn't what we
+	 * expected) is caught and logged at debug level with what, the name of the step, so it can be traced without
+	 * filling anyone's log. Errors like running out of memory are not caught; those should never be hidden.
+	 * WHY: Every event and panel button goes through here. It's a visual-only plugin, so the right response to a
+	 * surprise is to skip that one effect and carry on skilling.
+	 * PRE: what names the step, for the log.
+	 * POST: The job has run, or was skipped after an error.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private static void safely(String what, Runnable job)
+	{
+		try
+		{
+			job.run();
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Skipped {} after an error", what, e);
+		}
+	}
+
+	/**
+	 * WHAT: Runs a piece of the plugin on the client thread, inside safely().
+	 * FUNCTION: clientThread.invokeLater() moves the job to the client thread, where game data may be read, and
+	 * safely() catches anything unexpected there.
+	 * WHY: The panel's buttons run on Swing's thread, and settings changes and shutting down tidy props that only the
+	 * client thread may touch.
+	 * PRE: Any thread.
+	 * POST: The job is queued.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void onClientThread(String what, Runnable job)
+	{
+		clientThread.invokeLater(() -> safely(what, job));
+	}
+
+	/**
+	 * WHAT: The sidebar button's picture, or a blank one if it can't be loaded.
+	 * FUNCTION: ImageUtil.loadImageResource(getClass(), "panel_icon.png") reads the picture from the plugin's jar. If that
+	 * throws, or gives null, it logs at debug level and returns a blank FALLBACK_ICON_PIXELS square instead.
+	 * WHY: A missing or broken picture should cost you the icon, not the whole plugin failing to start.
+	 * PRE: Called from startUp().
+	 * POST: Nothing changes.
+	 * RETURN: the icon, never null
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private BufferedImage panelIcon()
+	{
+		try
+		{
+			BufferedImage icon = ImageUtil.loadImageResource(getClass(), "panel_icon.png");
+			if (icon != null)
+			{
+				return icon;
+			}
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Could not load the sidebar icon", e);
+		}
+		return new BufferedImage(FALLBACK_ICON_PIXELS, FALLBACK_ICON_PIXELS, BufferedImage.TYPE_INT_ARGB);
+	}
+
 	@Override
 	protected void startUp()
 	{
@@ -388,7 +462,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		overlay.clear();
 		overlayManager.add(overlay);
 		panel = new ImmersiveSkillingPanel(this, config, configManager);
-		BufferedImage icon = ImageUtil.loadImageResource(getClass(), "panel_icon.png");
+		BufferedImage icon = panelIcon();
 		navButton = NavigationButton.builder()
 			.tooltip("Immersive Skilling")
 			.icon(icon)
@@ -425,7 +499,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			clientToolbar.removeNavigation(navButton);
 		}
 		Props toClear = props;
-		clientThread.invokeLater(() ->
+		onClientThread("shutDown", () ->
 		{
 			if (toClear != null)
 			{
@@ -486,20 +560,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		GameState state = event.getGameState();
-		if (state == GameState.LOGGED_IN)
+		safely("onGameStateChanged", () ->
 		{
-			return;
-		}
-		// Logging out, hopping or loading a new area: local positions are no longer valid.
-		clearAll();
-		if (state == GameState.LOADING)
-		{
-			// Only the area changed, not your XP or inventory. Forgetting them here made the first
-			// item after every map load (crossing a region, sailing on) play nothing.
-			return;
-		}
-		resetState();
+			GameState state = event.getGameState();
+			if (state == GameState.LOGGED_IN)
+			{
+				return;
+			}
+			// Logging out, hopping or loading a new area: local positions are no longer valid.
+			clearAll();
+			if (state == GameState.LOADING)
+			{
+				// Only the area changed, not your XP or inventory. Forgetting them here made the first
+				// item after every map load (crossing a region, sailing on) play nothing.
+				return;
+			}
+			resetState();
+		});
 	}
 
 	/**
@@ -516,29 +593,32 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onStatChanged(StatChanged event)
 	{
-		Skill skill = event.getSkill();
-		int xp = event.getXp();
-		Integer before = lastXp.put(skill, xp);
-		Integer levelBefore = lastLevel.put(skill, event.getLevel());
-		if (levelBefore != null && event.getLevel() > levelBefore && config.levelUpMoments())
+		safely("onStatChanged", () ->
 		{
-			levelUp(skill, event.getLevel());
-		}
-		if (before != null && xp > before)
-		{
-			xpTick.put(skill, client.getTickCount());
-			if (skill == Skill.AGILITY)
+			Skill skill = event.getSkill();
+			int xp = event.getXp();
+			Integer before = lastXp.put(skill, xp);
+			Integer levelBefore = lastLevel.put(skill, event.getLevel());
+			if (levelBefore != null && event.getLevel() > levelBefore && config.levelUpMoments())
 			{
-				// Agility gives no item: the XP itself says you cleared an obstacle.
-				agility(xp - before);
+				levelUp(skill, event.getLevel());
 			}
-			if (skill == Skill.SMITHING)
+			if (before != null && xp > before)
 			{
-				// Giants' Foundry gives Smithing XP for each strike, with no item at all.
-				foundry();
+				xpTick.put(skill, client.getTickCount());
+				if (skill == Skill.AGILITY)
+				{
+					// Agility gives no item: the XP itself says you cleared an obstacle.
+					agility(xp - before);
+				}
+				if (skill == Skill.SMITHING)
+				{
+					// Giants' Foundry gives Smithing XP for each strike, with no item at all.
+					foundry();
+				}
+				match();
 			}
-			match();
-		}
+		});
 	}
 
 	/**
@@ -556,38 +636,41 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onGameObjectSpawned(GameObjectSpawned event)
 	{
-		GameObject object = event.getGameObject();
-		double[] seen = sourceSeen;
-		Activity activity = sourceActivity;
-		int tick = client.getTickCount();
-		if (seen == null || object == null || object.getLocalLocation() == null || !config.enabled() || paused
-			|| props == null || tick - sourceTick > SOURCE_TICKS)
+		safely("onGameObjectSpawned", () ->
 		{
-			return;
-		}
-		boolean on = activity == Activity.WOODCUTTING ? config.treeFall() : activity == Activity.MINING && config.rockCrumble();
-		LocalPoint p = object.getLocalLocation();
-		if (!on || !sameSpot(p.getX(), p.getY(), seen[2], seen[3]))
-		{
-			return;
-		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
-		if (def != null && def.getImpostorIds() != null)
-		{
-			def = def.getImpostor();
-		}
-		if (def != null && hasAction(def.getActions(), actionsFor(activity)))
-		{
-			// The tree or rock itself (it grew back, or the area loaded again), not a stump.
-			return;
-		}
-		if (depletedAt != null && tick - depletedTick <= 10 && sameSpot(depletedAt[0], depletedAt[1], seen[2], seen[3]))
-		{
-			return;
-		}
-		depletedAt = new double[]{seen[2], seen[3]};
-		depletedTick = tick;
-		deplete(activity, seen[2], seen[3], (int) seen[4]);
+			GameObject object = event.getGameObject();
+			double[] seen = sourceSeen;
+			Activity activity = sourceActivity;
+			int tick = client.getTickCount();
+			if (seen == null || object == null || object.getLocalLocation() == null || !config.enabled() || paused
+				|| props == null || tick - sourceTick > SOURCE_TICKS)
+			{
+				return;
+			}
+			boolean on = activity == Activity.WOODCUTTING ? config.treeFall() : activity == Activity.MINING && config.rockCrumble();
+			LocalPoint p = object.getLocalLocation();
+			if (!on || !sameSpot(p.getX(), p.getY(), seen[2], seen[3]))
+			{
+				return;
+			}
+			ObjectComposition def = client.getObjectDefinition(object.getId());
+			if (def != null && def.getImpostorIds() != null)
+			{
+				def = def.getImpostor();
+			}
+			if (def != null && hasAction(def.getActions(), actionsFor(activity)))
+			{
+				// The tree or rock itself (it grew back, or the area loaded again), not a stump.
+				return;
+			}
+			if (depletedAt != null && tick - depletedTick <= 10 && sameSpot(depletedAt[0], depletedAt[1], seen[2], seen[3]))
+			{
+				return;
+			}
+			depletedAt = new double[]{seen[2], seen[3]};
+			depletedTick = tick;
+			deplete(activity, seen[2], seen[3], (int) seen[4]);
+		});
 	}
 
 	/**
@@ -648,7 +731,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void previewDepletion(Activity activity)
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewDepletion", () ->
 		{
 			Player player = client.getLocalPlayer();
 			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null)
@@ -679,78 +762,81 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
-		if (event.getContainerId() == InventoryID.WORN)
+		safely("onItemContainerChanged", () ->
 		{
-			// Everything that was or is worn now was just swapped, so it's not a product.
+			if (event.getContainerId() == InventoryID.WORN)
+			{
+				// Everything that was or is worn now was just swapped, so it's not a product.
+				int tick = client.getTickCount();
+				Set<Integer> worn = counts(event.getItemContainer()).keySet();
+				for (int id : lastWorn)
+				{
+					wornChanged.put(id, tick);
+				}
+				for (int id : worn)
+				{
+					wornChanged.put(id, tick);
+				}
+				lastWorn = new HashSet<>(worn);
+				return;
+			}
+			if (event.getContainerId() != InventoryID.INV)
+			{
+				return;
+			}
+			Map<Integer, Integer> now = counts(event.getItemContainer());
+			Map<Integer, Integer> before = lastInventory;
+			lastInventory = now;
+			if (before == null)
+			{
+				return;
+			}
+			List<Integer> lost = new ArrayList<>();
+			for (Map.Entry<Integer, Integer> e : before.entrySet())
+			{
+				if (now.getOrDefault(e.getKey(), 0) < e.getValue())
+				{
+					lost.add(e.getKey());
+				}
+			}
 			int tick = client.getTickCount();
-			Set<Integer> worn = counts(event.getItemContainer()).keySet();
-			for (int id : lastWorn)
-			{
-				wornChanged.put(id, tick);
-			}
-			for (int id : worn)
-			{
-				wornChanged.put(id, tick);
-			}
-			lastWorn = new HashSet<>(worn);
-			return;
-		}
-		if (event.getContainerId() != InventoryID.INV)
-		{
-			return;
-		}
-		Map<Integer, Integer> now = counts(event.getItemContainer());
-		Map<Integer, Integer> before = lastInventory;
-		lastInventory = now;
-		if (before == null)
-		{
-			return;
-		}
-		List<Integer> lost = new ArrayList<>();
-		for (Map.Entry<Integer, Integer> e : before.entrySet())
-		{
-			if (now.getOrDefault(e.getKey(), 0) < e.getValue())
-			{
-				lost.add(e.getKey());
-			}
-		}
-		int tick = client.getTickCount();
-		List<String> lostNames = new ArrayList<>();
-		for (int id : lost)
-		{
-			lostNames.add(client.getItemDefinition(id).getName());
-		}
-		boolean anyGained = false;
-		for (Map.Entry<Integer, Integer> e : now.entrySet())
-		{
-			int gained = e.getValue() - before.getOrDefault(e.getKey(), 0);
-			if (gained > 0 && isSip(client.getItemDefinition(e.getKey()).getName(), lostNames))
-			{
-				// Drinking a dose isn't making a potion (issue #6).
-				anyGained = true;
-				continue;
-			}
-			if (gained > 0)
-			{
-				sackHaul(e.getKey(), gained, tick);
-				burnt(e.getKey(), gained);
-				pending.add(new Gain(e.getKey(), gained, tick, lost, false));
-				anyGained = true;
-			}
-		}
-		if (!anyGained)
-		{
-			// Nothing arrived: maybe pay-dirt went into the hopper, or a log onto a fire.
+			List<String> lostNames = new ArrayList<>();
 			for (int id : lost)
 			{
-				deposit(id, before.get(id) - now.getOrDefault(id, 0), tick);
+				lostNames.add(client.getItemDefinition(id).getName());
 			}
-			for (int id : lost)
+			boolean anyGained = false;
+			for (Map.Entry<Integer, Integer> e : now.entrySet())
 			{
-				pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick, Collections.emptyList(), true));
+				int gained = e.getValue() - before.getOrDefault(e.getKey(), 0);
+				if (gained > 0 && isSip(client.getItemDefinition(e.getKey()).getName(), lostNames))
+				{
+					// Drinking a dose isn't making a potion (issue #6).
+					anyGained = true;
+					continue;
+				}
+				if (gained > 0)
+				{
+					sackHaul(e.getKey(), gained, tick);
+					burnt(e.getKey(), gained);
+					pending.add(new Gain(e.getKey(), gained, tick, lost, false));
+					anyGained = true;
+				}
 			}
-		}
-		match();
+			if (!anyGained)
+			{
+				// Nothing arrived: maybe pay-dirt went into the hopper, or a log onto a fire.
+				for (int id : lost)
+				{
+					deposit(id, before.get(id) - now.getOrDefault(id, 0), tick);
+				}
+				for (int id : lost)
+				{
+					pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick, Collections.emptyList(), true));
+				}
+			}
+			match();
+		});
 	}
 
 	/**
@@ -769,56 +855,59 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
-		int tick = client.getTickCount();
-		pending.removeIf(g -> tick - g.tick > PENDING_TICKS);
-		wornChanged.values().removeIf(t -> tick - t > WORN_TICKS);
-		// Items for skills that take any item wait for the end of the tick, when a gear swap is known.
-		match(true);
-		Player player = client.getLocalPlayer();
-		if (player == null || player.getLocalLocation() == null)
+		safely("onGameTick", () ->
 		{
-			return;
-		}
-		WorldView wv = viewOf(player);
-		overlay.setView(wv.getId(), wv.getPlane());
-		LocalPoint at = player.getLocalLocation();
-		boolean walkAway = config.clearWhen() == ImmersiveSkillingConfig.ClearWhen.WALK_AWAY;
-		double fadeAfter = config.pileFade().getMinutes() * 60.0;
-		double clock = seconds();
-		Iterator<Pile> each = piles.iterator();
-		while (each.hasNext())
-		{
-			Pile pile = each.next();
-			double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE_SIZE;
-			// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
-			boolean faded = fadeAfter > 0 && clock - pile.lastUsed > fadeAfter;
-			if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane || wv.getId() != pile.view
-				|| faded)
+			int tick = client.getTickCount();
+			pending.removeIf(g -> tick - g.tick > PENDING_TICKS);
+			wornChanged.values().removeIf(t -> tick - t > WORN_TICKS);
+			// Items for skills that take any item wait for the end of the tick, when a gear swap is known.
+			match(true);
+			Player player = client.getLocalPlayer();
+			if (player == null || player.getLocalLocation() == null)
 			{
-				boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane && wv.getId() == pile.view
-					&& dist <= FAR_TILES;
-				if (imp)
+				return;
+			}
+			WorldView wv = viewOf(player);
+			overlay.setView(wv.getId(), wv.getPlane());
+			LocalPoint at = player.getLocalLocation();
+			boolean walkAway = config.clearWhen() == ImmersiveSkillingConfig.ClearWhen.WALK_AWAY;
+			double fadeAfter = config.pileFade().getMinutes() * 60.0;
+			double clock = seconds();
+			Iterator<Pile> each = piles.iterator();
+			while (each.hasNext())
+			{
+				Pile pile = each.next();
+				double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE_SIZE;
+				// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
+				boolean faded = fadeAfter > 0 && clock - pile.lastUsed > fadeAfter;
+				if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane || wv.getId() != pile.view
+					|| faded)
 				{
-					impCollect(pile.x, pile.y, pile.plane, at);
-				}
-				// With the imp, the pile waits a moment so it's taken as the imp lands.
-				props.dissolvePile(pile.id, seconds() + (imp ? 0.45 : 0));
-				each.remove();
-				if (pile == lastPile)
-				{
-					lastPile = null;
-					statusCount = 0;
-					refreshPanel();
+					boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane && wv.getId() == pile.view
+						&& dist <= FAR_TILES;
+					if (imp)
+					{
+						impCollect(pile.x, pile.y, pile.plane, at);
+					}
+					// With the imp, the pile waits a moment so it's taken as the imp lands.
+					props.dissolvePile(pile.id, seconds() + (imp ? 0.45 : 0));
+					each.remove();
+					if (pile == lastPile)
+					{
+						lastPile = null;
+						statusCount = 0;
+						refreshPanel();
+					}
 				}
 			}
-		}
-		labelPiles(wv);
-		watchSource(player, at, tick);
-		syncRareLog();
-		overlay.getParticles().rings = config.groundRings();
-		bagFallback(player, tick);
-		herbSackFallback(player, tick);
-		ambient(player, tick);
+			labelPiles(wv);
+			watchSource(player, at, tick);
+			syncRareLog();
+			overlay.getParticles().rings = config.groundRings();
+			bagFallback(player, tick);
+			herbSackFallback(player, tick);
+			ambient(player, tick);
+		});
 	}
 
 	/**
@@ -961,23 +1050,26 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
-		if (props != null)
+		safely("onBeforeRender", () ->
 		{
-			double now = seconds();
-			Iterator<Later> due = later.iterator();
-			List<Runnable> run = new ArrayList<>();
-			while (due.hasNext())
+			if (props != null)
 			{
-				Later l = due.next();
-				if (l.at <= now)
+				double now = seconds();
+				Iterator<Later> due = later.iterator();
+				List<Runnable> run = new ArrayList<>();
+				while (due.hasNext())
 				{
-					run.add(l.run);
-					due.remove();
+					Later l = due.next();
+					if (l.at <= now)
+					{
+						run.add(l.run);
+						due.remove();
+					}
 				}
+				run.forEach(Runnable::run);
+				props.update(now);
 			}
-			run.forEach(Runnable::run);
-			props.update(now);
-		}
+		});
 	}
 
 	/**
@@ -992,10 +1084,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onWidgetLoaded(WidgetLoaded event)
 	{
-		if (event.getGroupId() == InterfaceID.BANKMAIN && config.clearWhen() != ImmersiveSkillingConfig.ClearWhen.LOGOUT)
+		safely("onWidgetLoaded", () ->
 		{
-			clearPile();
-		}
+			if (event.getGroupId() == InterfaceID.BANKMAIN && config.clearWhen() != ImmersiveSkillingConfig.ClearWhen.LOGOUT)
+			{
+				clearPile();
+			}
+		});
 	}
 
 	/**
@@ -1013,31 +1108,34 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!ImmersiveSkillingConfig.CONFIG_GROUP.equals(event.getGroup()))
+		safely("onConfigChanged", () ->
 		{
-			return;
-		}
-		if ("showPanel".equals(event.getKey()) && navButton != null)
-		{
-			if (config.showPanel())
+			if (!ImmersiveSkillingConfig.CONFIG_GROUP.equals(event.getGroup()))
 			{
-				clientToolbar.addNavigation(navButton);
+				return;
 			}
-			else
+			if ("showPanel".equals(event.getKey()) && navButton != null)
 			{
-				clientToolbar.removeNavigation(navButton);
+				if (config.showPanel())
+				{
+					clientToolbar.addNavigation(navButton);
+				}
+				else
+				{
+					clientToolbar.removeNavigation(navButton);
+				}
 			}
-		}
-		if (!config.enabled() || "logPile".equals(event.getKey()) || "catchBasket".equals(event.getKey())
-			|| "oreChunks".equals(event.getKey()) || "harvestPile".equals(event.getKey()) || "pileSize".equals(event.getKey()))
-		{
-			clientThread.invokeLater(this::clearPile);
-		}
-		if (!config.enabled())
-		{
-			clientThread.invokeLater(this::clearAll);
-		}
-		refreshPanel();
+			if (!config.enabled() || "logPile".equals(event.getKey()) || "catchBasket".equals(event.getKey())
+				|| "oreChunks".equals(event.getKey()) || "harvestPile".equals(event.getKey()) || "pileSize".equals(event.getKey()))
+			{
+				onClientThread("clearPile", this::clearPile);
+			}
+			if (!config.enabled())
+			{
+				onClientThread("clearAll", this::clearAll);
+			}
+			refreshPanel();
+		});
 	}
 
 	// ---- Matching XP to items ---------------------------------------------------------------
@@ -2203,7 +2301,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void previewLevelUp()
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewLevelUp", () ->
 		{
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
@@ -2499,6 +2597,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void smith(int itemId, LocalPoint anvil, double tx, double ty, int plane, double now, double amount)
 	{
+		if (client.getLocalPlayer() == null)
+		{
+			// Logged out or loading: there is no one to fly things to.
+			return;
+		}
 		double ax = anvil != null ? anvil.getX() : tx;
 		double ay = anvil != null ? anvil.getY() : ty;
 		double top = anvil != null ? 70 : 40;
@@ -2589,6 +2692,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void deposit(int itemId, int count, int tick)
 	{
+		if (client.getLocalPlayer() == null)
+		{
+			// Logged out or loading: there is no one to fly things to.
+			return;
+		}
 		String name = client.getItemDefinition(itemId).getName();
 		String target = Activity.depositTarget(name);
 		// The Great Guardian is a creature, not an object, and a big one. A Tempoross crate sits a
@@ -2787,7 +2895,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void previewImp()
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewImp", () ->
 		{
 			Player player = client.getLocalPlayer();
 			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null)
@@ -2814,7 +2922,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void previewFoundry()
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewFoundry", () ->
 		{
 			Player player = client.getLocalPlayer();
 			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null)
@@ -2841,6 +2949,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void sackHaul(int itemId, int count, int tick)
 	{
+		if (client.getLocalPlayer() == null)
+		{
+			// Logged out or loading: there is no one to fly things to.
+			return;
+		}
 		if (!config.enabled() || paused || props == null || !config.sackHaul())
 		{
 			return;
@@ -2916,7 +3029,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void previewDeposit()
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewDeposit", () ->
 		{
 			Player player = client.getLocalPlayer();
 			if (client.getGameState() != GameState.LOGGED_IN || player == null || props == null || !config.enabled())
@@ -3111,6 +3224,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void runecraft(int runeId, int quantity, LocalPoint altar, double tx, double ty, int plane, double now, double amount)
 	{
+		if (client.getLocalPlayer() == null)
+		{
+			// Logged out or loading: there is no one to fly things to.
+			return;
+		}
 		double ax = altar != null ? altar.getX() : tx;
 		double ay = altar != null ? altar.getY() : ty;
 		if (config.runeBurst())
@@ -4025,7 +4143,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void preview(Activity activity)
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("preview", () ->
 		{
 			if (client.getGameState() != GameState.LOGGED_IN)
 			{
@@ -4124,7 +4242,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void clearFromPanel()
 	{
-		clientThread.invokeLater(this::clearAll);
+		onClientThread("clearFromPanel", this::clearAll);
 	}
 
 	/**
@@ -4396,7 +4514,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		ImmersiveSkillingPanel p = panel;
 		if (p != null)
 		{
-			SwingUtilities.invokeLater(p::refresh);
+			SwingUtilities.invokeLater(() -> safely("panel refresh", p::refresh));
 		}
 	}
 

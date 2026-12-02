@@ -60,6 +60,8 @@ import net.runelite.client.ui.DynamicGridLayout;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.LinkBrowser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: The sidebar panel with the status card, a card per skill, and the options.
@@ -76,6 +78,9 @@ import net.runelite.client.util.LinkBrowser;
  */
 class ImmersiveSkillingPanel extends PluginPanel
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(ImmersiveSkillingPanel.class);
+
 	/**
 	 * WHAT: The GitHub page for new issues; Report bug and Suggest open it.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -377,7 +382,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		for (Runnable r : refreshers)
 		{
-			r.run();
+			guarded("refresh", r);
 		}
 		String activity = plugin.getStatus();
 		boolean paused = plugin.isPaused();
@@ -766,8 +771,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
-				configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, !value.getAsBoolean());
-				refresh();
+				guarded(key, () ->
+				{
+					configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, !value.getAsBoolean());
+					refresh();
+				});
 			}
 		});
 		refreshers.add(() -> t.setOn(value.getAsBoolean()));
@@ -811,8 +819,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 				@Override
 				public void mouseReleased(MouseEvent e)
 				{
-					configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, option.name());
-					refresh();
+					guarded(key, () ->
+					{
+						configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, option.name());
+						refresh();
+					});
 				}
 			});
 			refreshers.add(() ->
@@ -825,6 +836,29 @@ class ImmersiveSkillingPanel extends PluginPanel
 		}
 		wrap.add(bar, BorderLayout.CENTER);
 		return wrap;
+	}
+
+	/**
+	 * WHAT: Runs one click or refresh, and catches anything unexpected so the panel keeps working.
+	 * FUNCTION: job.run() does the work inside a try. A RuntimeException is logged at debug level with what (the
+	 * button or setting) and that one click is skipped.
+	 * WHY: Swing runs every click on one thread; an error escaping from one would land in the client's error handler
+	 * and could leave a button stuck half-pressed. Skipping just that click is the safe choice.
+	 * PRE: Swing thread.
+	 * POST: The job has run, or was skipped after an error.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private static void guarded(String what, Runnable job)
+	{
+		try
+		{
+			job.run();
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Panel action {} failed", what, e);
+		}
 	}
 
 	/**
@@ -893,7 +927,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			{
 				if (b.contains(e.getPoint()) && e.getButton() == MouseEvent.BUTTON1)
 				{
-					onClick.run();
+					guarded(text, onClick);
 				}
 			}
 		});

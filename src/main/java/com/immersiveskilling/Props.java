@@ -38,6 +38,8 @@ import net.runelite.api.NPCComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.RuneLiteObject;
 import net.runelite.api.coords.LocalPoint;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: Looks after every 3D item the plugin puts in the world: logs on piles, flying coins, cooling bars, the imp.
@@ -54,6 +56,9 @@ import net.runelite.api.coords.LocalPoint;
  */
 final class Props
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(Props.class);
+
 	/**
 	 * WHAT: How many steps a red-hot item cools through, from fully glowing back to its normal colour.
 	 * WHY: Each step is a separately coloured model. Eight steps look smooth while keeping the model cache small.
@@ -270,58 +275,67 @@ final class Props
 	 */
 	Model itemModel(int itemId, int scale, int heatStep)
 	{
-		String key = itemId + ":" + scale + ":" + heatStep;
-		Model cached = modelCache.get(key);
-		if (cached != null)
+		try
 		{
-			return cached;
+			String key = itemId + ":" + scale + ":" + heatStep;
+			Model cached = modelCache.get(key);
+			if (cached != null)
+			{
+				return cached;
+			}
+			ItemComposition item = client.getItemDefinition(itemId);
+			if (item == null || item.getInventoryModel() <= 0)
+			{
+				return null;
+			}
+			ModelData data = client.loadModelData(item.getInventoryModel());
+			if (data == null)
+			{
+				return null;
+			}
+			data = data.shallowCopy().cloneVertices().cloneColors();
+			short[] from = item.getColorToReplace();
+			short[] to = item.getColorToReplaceWith();
+			if (from != null && to != null)
+			{
+				for (int i = 0; i < Math.min(from.length, to.length); i++)
+				{
+					data.recolor(from[i], to[i]);
+				}
+			}
+			if (heatStep < 0)
+			{
+				// Gold, for a rare moment.
+				short[] faces = data.getFaceColors();
+				for (int i = 0; i < faces.length; i++)
+				{
+					faces[i] = HeatColor.gold(faces[i]);
+				}
+			}
+			else if (heatStep > 0)
+			{
+				// Change each face directly, so one colour's new value is never re-heated as another.
+				short[] faces = data.getFaceColors();
+				double heat = heatStep / (double) HEAT_STEPS;
+				for (int i = 0; i < faces.length; i++)
+				{
+					faces[i] = HeatColor.heat(faces[i], heat);
+				}
+			}
+			if (scale != Units.NORMAL_SCALE)
+			{
+				data.scale(scale, scale, scale);
+			}
+			Model model = data.light();
+			modelCache.put(key, model);
+			return model;
 		}
-		ItemComposition item = client.getItemDefinition(itemId);
-		if (item == null || item.getInventoryModel() <= 0)
+		catch (RuntimeException e)
 		{
+			// Model data that can't be read means no prop, never a crash.
+			LOG.debug("Could not build a model in itemModel", e);
 			return null;
 		}
-		ModelData data = client.loadModelData(item.getInventoryModel());
-		if (data == null)
-		{
-			return null;
-		}
-		data = data.shallowCopy().cloneVertices().cloneColors();
-		short[] from = item.getColorToReplace();
-		short[] to = item.getColorToReplaceWith();
-		if (from != null && to != null)
-		{
-			for (int i = 0; i < Math.min(from.length, to.length); i++)
-			{
-				data.recolor(from[i], to[i]);
-			}
-		}
-		if (heatStep < 0)
-		{
-			// Gold, for a rare moment.
-			short[] faces = data.getFaceColors();
-			for (int i = 0; i < faces.length; i++)
-			{
-				faces[i] = HeatColor.gold(faces[i]);
-			}
-		}
-		else if (heatStep > 0)
-		{
-			// Change each face directly, so one colour's new value is never re-heated as another.
-			short[] faces = data.getFaceColors();
-			double heat = heatStep / (double) HEAT_STEPS;
-			for (int i = 0; i < faces.length; i++)
-			{
-				faces[i] = HeatColor.heat(faces[i], heat);
-			}
-		}
-		if (scale != Units.NORMAL_SCALE)
-		{
-			data.scale(scale, scale, scale);
-		}
-		Model model = data.light();
-		modelCache.put(key, model);
-		return model;
 	}
 
 	/**
@@ -337,49 +351,58 @@ final class Props
 	 */
 	Model npcModel(int npcId)
 	{
-		String key = "npc:" + npcId;
-		Model cached = modelCache.get(key);
-		if (cached != null)
+		try
 		{
-			return cached;
+			String key = "npc:" + npcId;
+			Model cached = modelCache.get(key);
+			if (cached != null)
+			{
+				return cached;
+			}
+			NPCComposition def = client.getNpcDefinition(npcId);
+			int[] ids = def == null ? null : def.getModels();
+			if (ids == null || ids.length == 0)
+			{
+				return null;
+			}
+			ModelData[] parts = new ModelData[ids.length];
+			int n = 0;
+			for (int id : ids)
+			{
+				ModelData part = client.loadModelData(id);
+				if (part != null)
+				{
+					parts[n++] = part;
+				}
+			}
+			if (n == 0)
+			{
+				return null;
+			}
+			ModelData data = client.mergeModels(parts, n).cloneColors().cloneVertices();
+			short[] from = def.getColorToReplace();
+			short[] to = def.getColorToReplaceWith();
+			if (from != null && to != null)
+			{
+				for (int i = 0; i < Math.min(from.length, to.length); i++)
+				{
+					data.recolor(from[i], to[i]);
+				}
+			}
+			if (def.getWidthScale() != Units.NORMAL_SCALE || def.getHeightScale() != Units.NORMAL_SCALE)
+			{
+				data.scale(def.getWidthScale(), def.getHeightScale(), def.getWidthScale());
+			}
+			Model model = data.light();
+			modelCache.put(key, model);
+			return model;
 		}
-		NPCComposition def = client.getNpcDefinition(npcId);
-		int[] ids = def == null ? null : def.getModels();
-		if (ids == null || ids.length == 0)
+		catch (RuntimeException e)
 		{
+			// Model data that can't be read means no prop, never a crash.
+			LOG.debug("Could not build a model in npcModel", e);
 			return null;
 		}
-		ModelData[] parts = new ModelData[ids.length];
-		int n = 0;
-		for (int id : ids)
-		{
-			ModelData part = client.loadModelData(id);
-			if (part != null)
-			{
-				parts[n++] = part;
-			}
-		}
-		if (n == 0)
-		{
-			return null;
-		}
-		ModelData data = client.mergeModels(parts, n).cloneColors().cloneVertices();
-		short[] from = def.getColorToReplace();
-		short[] to = def.getColorToReplaceWith();
-		if (from != null && to != null)
-		{
-			for (int i = 0; i < Math.min(from.length, to.length); i++)
-			{
-				data.recolor(from[i], to[i]);
-			}
-		}
-		if (def.getWidthScale() != Units.NORMAL_SCALE || def.getHeightScale() != Units.NORMAL_SCALE)
-		{
-			data.scale(def.getWidthScale(), def.getHeightScale(), def.getWidthScale());
-		}
-		Model model = data.light();
-		modelCache.put(key, model);
-		return model;
 	}
 
 	/**
@@ -603,6 +626,7 @@ final class Props
 	 * the arc using Motion.smooth(u) and Motion.arcHeight(u, p.peak), with a little hop at the end if it bounces.
 	 * Hot props swap through heatModels as they cool, sized props swap to a model at the right scale, and spinning
 	 * props turn by spinPerSecond.
+	 * Each prop is moved inside its own try, so one that fails is removed and the rest keep moving.
 	 * WHY: Called every frame, so everything moves by real time and stays smooth at any frame rate.
 	 * PRE: Client thread. now is the current time in seconds.
 	 * POST: Props are moved or removed.
@@ -615,113 +639,123 @@ final class Props
 		while (it.hasNext())
 		{
 			Prop p = it.next();
-			// A boat's worldview goes away when it leaves the scene; its props go with it.
-			if (now >= p.expires || (p.view != -1 && client.getWorldView(p.view) == null))
+			try
 			{
-				p.object.setActive(false);
-				it.remove();
-				continue;
-			}
-			// A prop that starts a moment later (the bar after the ore, the second coin) waits unseen.
-			boolean waiting = now < p.start;
-			// A prop shrunk to nothing stays hidden too.
-			boolean show = !waiting && p.shownSize != 0;
-			if (p.object.isActive() != show)
-			{
-				p.object.setActive(show);
-			}
-			if (waiting)
-			{
-				continue;
-			}
-			if (!p.legs.isEmpty() && now >= p.legs.peekFirst()[0])
-			{
-				// The next flight starts from where the last one ended.
-				double[] leg = p.legs.pollFirst();
-				p.fromX = p.toX;
-				p.fromY = p.toY;
-				p.fromZ = p.toZ;
-				p.start = leg[0];
-				p.toX = leg[1];
-				p.toY = leg[2];
-				p.toZ = leg[3];
-				p.peak = leg[4];
-				p.duration = leg[5];
-				p.bounce = false;
-				p.nudgeStart = -1;
-			}
-			double u = Motion.clamp((now - p.start) / p.duration);
-			if (u < 1 || p.bounce)
-			{
-				double move = Motion.smooth(u);
-				double x = Motion.lerp(p.fromX, p.toX, move);
-				double y = Motion.lerp(p.fromY, p.toY, move);
-				double z = Motion.lerp(p.fromZ, p.toZ, move) + Motion.arcHeight(u, p.peak);
-				if (p.bounce && u >= 0.7)
+				// A boat's worldview goes away when it leaves the scene; its props go with it.
+				if (now >= p.expires || (p.view != -1 && client.getWorldView(p.view) == null))
 				{
-					// A small hop as it lands, fading out.
-					double b = (u - 0.7) / 0.3;
-					z = p.toZ + Math.abs(Math.sin(b * Math.PI * 2)) * 10 * (1 - b);
-				}
-				place(p, x, y, z);
-				if (u >= 1)
-				{
-					// Landed: stop moving it every frame.
-					p.bounce = false;
-				}
-			}
-			else if (p.nudgeStart >= 0 && now >= p.nudgeStart)
-			{
-				double v = (now - p.nudgeStart) / 0.35;
-				if (v >= 1)
-				{
-					p.nudgeStart = -1;
-					place(p, p.toX, p.toY, p.toZ);
-				}
-				else
-				{
-					place(p, p.toX, p.toY, p.toZ + Math.abs(Math.sin(v * Math.PI * 2)) * 4 * (1 - v));
-				}
-			}
-			if (p.heatModels != null)
-			{
-				double cooled = Motion.clamp((now - p.coolStart) / p.coolDuration);
-				int step = (int) Math.round((1 - Motion.smooth(cooled)) * HEAT_STEPS);
-				if (cooled >= 1 && p.itemId > 0)
-				{
-					// Cooled: from now on it's sized like any other prop, so it can shrink away.
-					p.heatModels = null;
-					p.shownSize = -1;
+					p.object.setActive(false);
+					it.remove();
 					continue;
 				}
-				if (step != p.shownStep && p.heatModels[step] != null)
+				// A prop that starts a moment later (the bar after the ore, the second coin) waits unseen.
+				boolean waiting = now < p.start;
+				// A prop shrunk to nothing stays hidden too.
+				boolean show = !waiting && p.shownSize != 0;
+				if (p.object.isActive() != show)
 				{
-					p.object.setModel(p.heatModels[step]);
-					p.shownStep = step;
+					p.object.setActive(show);
 				}
-			}
-			if (p.itemId > 0 && p.heatModels == null)
-			{
-				// Ten sizes at most per item, so the model cache stays small.
-				int step = (int) Math.round(size(now - p.start, p.expires - now, p.growIn, p.shrinkOut) * 8);
-				if (step != p.shownSize)
+				if (waiting)
 				{
-					p.shownSize = step;
-					Model m = step <= 0 ? null : itemModel(p.itemId, Math.max(16, p.scale * step / 8), p.golden ? -1 : 0);
-					if (m != null)
+					continue;
+				}
+				if (!p.legs.isEmpty() && now >= p.legs.peekFirst()[0])
+				{
+					// The next flight starts from where the last one ended.
+					double[] leg = p.legs.pollFirst();
+					p.fromX = p.toX;
+					p.fromY = p.toY;
+					p.fromZ = p.toZ;
+					p.start = leg[0];
+					p.toX = leg[1];
+					p.toY = leg[2];
+					p.toZ = leg[3];
+					p.peak = leg[4];
+					p.duration = leg[5];
+					p.bounce = false;
+					p.nudgeStart = -1;
+				}
+				double u = Motion.clamp((now - p.start) / p.duration);
+				if (u < 1 || p.bounce)
+				{
+					double move = Motion.smooth(u);
+					double x = Motion.lerp(p.fromX, p.toX, move);
+					double y = Motion.lerp(p.fromY, p.toY, move);
+					double z = Motion.lerp(p.fromZ, p.toZ, move) + Motion.arcHeight(u, p.peak);
+					if (p.bounce && u >= 0.7)
 					{
-						p.object.setModel(m);
+						// A small hop as it lands, fading out.
+						double b = (u - 0.7) / 0.3;
+						z = p.toZ + Math.abs(Math.sin(b * Math.PI * 2)) * 10 * (1 - b);
 					}
-					p.object.setActive(m != null);
+					place(p, x, y, z);
+					if (u >= 1)
+					{
+						// Landed: stop moving it every frame.
+						p.bounce = false;
+					}
+				}
+				else if (p.nudgeStart >= 0 && now >= p.nudgeStart)
+				{
+					double v = (now - p.nudgeStart) / 0.35;
+					if (v >= 1)
+					{
+						p.nudgeStart = -1;
+						place(p, p.toX, p.toY, p.toZ);
+					}
+					else
+					{
+						place(p, p.toX, p.toY, p.toZ + Math.abs(Math.sin(v * Math.PI * 2)) * 4 * (1 - v));
+					}
+				}
+				if (p.heatModels != null)
+				{
+					double cooled = Motion.clamp((now - p.coolStart) / p.coolDuration);
+					int step = (int) Math.round((1 - Motion.smooth(cooled)) * HEAT_STEPS);
+					if (cooled >= 1 && p.itemId > 0)
+					{
+						// Cooled: from now on it's sized like any other prop, so it can shrink away.
+						p.heatModels = null;
+						p.shownSize = -1;
+						continue;
+					}
+					if (step != p.shownStep && p.heatModels[step] != null)
+					{
+						p.object.setModel(p.heatModels[step]);
+						p.shownStep = step;
+					}
+				}
+				if (p.itemId > 0 && p.heatModels == null)
+				{
+					// Ten sizes at most per item, so the model cache stays small.
+					int step = (int) Math.round(size(now - p.start, p.expires - now, p.growIn, p.shrinkOut) * 8);
+					if (step != p.shownSize)
+					{
+						p.shownSize = step;
+						Model m = step <= 0 ? null : itemModel(p.itemId, Math.max(16, p.scale * step / 8), p.golden ? -1 : 0);
+						if (m != null)
+						{
+							p.object.setModel(m);
+						}
+						p.object.setActive(m != null);
+					}
+				}
+				if (p.spinPerSecond != 0)
+				{
+					double age = now - p.start;
+					// A settling spin turns fast at first and slows to a stop.
+					double turned = p.spinSettle > 0 ? p.spinSettle * (1 - Math.exp(-age / p.spinSettle)) : age;
+					int o = (int) (p.baseOrientation + turned * p.spinPerSecond) & Units.TURN_MASK;
+					p.object.setOrientation(o);
 				}
 			}
-			if (p.spinPerSecond != 0)
+			catch (RuntimeException e)
 			{
-				double age = now - p.start;
-				// A settling spin turns fast at first and slows to a stop.
-				double turned = p.spinSettle > 0 ? p.spinSettle * (1 - Math.exp(-age / p.spinSettle)) : age;
-				int o = (int) (p.baseOrientation + turned * p.spinPerSecond) & Units.TURN_MASK;
-				p.object.setOrientation(o);
+				// A prop that can't be moved is taken out, so it never gets stuck or breaks the others.
+				LOG.debug("Removed a prop after an error", e);
+				p.object.setActive(false);
+				it.remove();
 			}
 		}
 	}
