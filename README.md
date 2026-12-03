@@ -79,6 +79,10 @@ Every option is also in RuneLite's normal settings for the plugin.
 
 Immersive Skilling only adds visuals for things the game already told you: the XP you gained and the item that arrived in your inventory. It doesn't change your character, other players or NPCs, doesn't show anything you couldn't already see, and doesn't automate anything.
 
+## Support
+
+These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on [Ko-fi](https://ko-fi.com/aoceanp). Prefer crypto? Message me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
+
 ## Feedback
 
 Use the **Report bug** or **Suggest** buttons in the panel, or open an issue on GitHub.
