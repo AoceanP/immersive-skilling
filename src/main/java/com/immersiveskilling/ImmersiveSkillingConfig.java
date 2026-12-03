@@ -684,6 +684,30 @@ public interface ImmersiveSkillingConfig extends Config
 	String cookingSection = "cooking";
 
 	/**
+	 * WHAT: The settings section for Shooting Stars: a star sparkling as you mine it, shrinking and crumbling.
+	 * FUNCTION: Every setting with section = starsSection is listed under this heading in RuneLite's settings.
+	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	@ConfigSection(name = "Shooting Stars", description = "A star sparkles as you mine it, bursts when it shrinks and crumbles when it's mined out", position = 18)
+	String starsSection = "stars";
+
+	/**
+	 * WHAT: The settings section for Forestry: effects for every Forestry event, and rewards flying to you.
+	 * FUNCTION: Every setting with section = forestrySection is listed under this heading in RuneLite's settings.
+	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	@ConfigSection(name = "Forestry", description = "Roots, saplings, entlings, flowering bushes, beehives, fox traps, ritual circles, the leprechaun and pheasants", position = 19)
+	String forestrySection = "forestry";
+
+	/**
 	 * WHAT: The settings section for Minigames: hand-ins, the Motherlode sack and Giants' Foundry.
 	 * FUNCTION: Every setting with section = minigameSection is listed under this heading in RuneLite's settings.
 	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
@@ -692,8 +716,20 @@ public interface ImmersiveSkillingConfig extends Config
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	@ConfigSection(name = "Minigames", description = "Motherlode, Blast Furnace, Tempoross, Giants' Foundry and Guardians of the Rift", position = 18)
+	@ConfigSection(name = "Minigames", description = "Motherlode, Blast Furnace, Tempoross, Giants' Foundry, Guardians of the Rift, Volcanic Mine, Zalcano, Mastering Mixology and the Hallowed Sepulchre", position = 20)
 	String minigameSection = "minigames";
+
+	/**
+	 * WHAT: The settings section for Lucky finds: bird nests, clue finds and pets.
+	 * FUNCTION: Every setting with section = luckySection is listed under this heading in RuneLite's settings.
+	 * WHY: Sections fold the long list of settings into groups, so you can find a skill's switches quickly.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	@ConfigSection(name = "Lucky finds", description = "Bird nests falling, clue finds and pets", position = 21)
+	String luckySection = "lucky";
 
 	/**
 	 * WHAT: The settings section for Rare moments: whether they happen and how often.
@@ -704,7 +740,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	@ConfigSection(name = "Rare moments", description = "Now and then an item turns gold; a log of them, with achievements", position = 19)
+	@ConfigSection(name = "Rare moments", description = "Now and then an item turns gold; a log of them, with achievements", position = 22)
 	String rareSection = "rare";
 
 	/**
@@ -717,7 +753,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	@ConfigSection(name = "General", description = "Shared options", position = 20)
+	@ConfigSection(name = "General", description = "Shared options", position = 23)
 	String generalSection = "general";
 
 	/**
@@ -729,7 +765,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 * RETURN: Not applicable.
 	 * THROWS: Nothing.
 	 */
-	@ConfigSection(name = "Just for fun", description = "Extras that are off by default", position = 21)
+	@ConfigSection(name = "Just for fun", description = "Extras that are off by default", position = 24)
 	String funSection = "fun";
 
 	/**
@@ -1828,6 +1864,214 @@ public interface ImmersiveSkillingConfig extends Config
 	default boolean impCollector()
 	{
 		return false;
+	}
+
+	/**
+	 * WHAT: Gold glints and motes rise from a crashed star each time you mine it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Mining a star is long and still; stardust glittering off it makes every swing count.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "starSparkle", name = "Star sparkle", description = "Golden glints and motes rise from the star as you mine it", section = starsSection, position = 61)
+	default boolean starSparkle()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: A burst of stone, gold glints and a ring when the star you're mining drops a size.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Each size down is a milestone of a star, but the game only swaps the model.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "starShrink", name = "Star shrinks", description = "A burst of stone and stardust when the star drops a size", section = starsSection, position = 62)
+	default boolean starShrink()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: A shower of light, stone and dust when the star you were mining is mined out.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: The end of a star is the end of a group effort and should feel like it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "starCrumble", name = "Star crumbles", description = "The star breaks apart in a shower of light when it's mined out", section = starsSection, position = 63)
+	default boolean starCrumble()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Effects at every Forestry event: anima at roots, leaves off entlings, pollen at bushes, bees at hives, snapping fox traps and glowing ritual circles.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Most Forestry XP comes with no item at all, so nothing used to show.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "forestryEvents", name = "Event effects", description = "Anima at roots, leaves off entlings, pollen at bushes, bees at hives, fox traps snapping and ritual circles glowing", section = forestrySection, position = 64)
+	default boolean forestryEvents()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Bark, mulch, pollen and pheasant eggs fly between you and where they came from or went.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Anima-infused bark's name ends in the word bark, so it used to land on a log pile at the roots.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "forestryRewards", name = "Rewards and hand-ins", description = "Bark, mulch, pollen and eggs fly to you; mulch, pollen, eggs and logs fly to the sapling, bush, Freaky Forester, leprechaun or hive", section = forestrySection, position = 65)
+	default boolean forestryRewards()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Moments when an event goes well: the sapling blooms when saved, an entling sparkles once pruned, and the rainbow shimmers when you step onto it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: The goal of each event deserves a small payoff.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "forestryMoments", name = "Event moments", description = "The sapling blooms when saved, a pruned entling sparkles, and the rainbow shimmers when you step on it", section = forestrySection, position = 66)
+	default boolean forestryMoments()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Volcanic Mine: lava embers and sparks off the boulder, and fragments fly to you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Fragments used to pile on the lava, and a bag replayed your last fragment on swings that gave none.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "volcanicMine", name = "Volcanic Mine", description = "Lava embers and sparks off the boulder; fragments fly from it to you", section = minigameSection, position = 67)
+	default boolean volcanicMine()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Zalcano: sparks off the rocks, tephra flying to you, refined tephra out of the furnace red-hot, imbuing in a purple flash, and a burst on Zalcano when your tephra hits.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Refining, imbuing and throwing give nothing to match, so the whole cycle showed nothing.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "zalcanoEffects", name = "Zalcano", description = "Tephra flies to you, comes out of the furnace red-hot, flashes purple at the altar and bursts on Zalcano", section = minigameSection, position = 68)
+	default boolean zalcanoEffects()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Mastering Mixology: paste out of the mill and into the hopper, the potion base out of the vessel, each machine's steam, bubbles or crystal glints, and potions onto the conveyor.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: The potions used to play the plain Herblore effect, and the hand-ins showed nothing.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "mixologyEffects", name = "Mastering Mixology", description = "Paste, potions and machines: steam at the retort, bubbles at the agitator, glints at the alembic, and hand-ins to the hopper and conveyor", section = minigameSection, position = 69)
+	default boolean mixologyEffects()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Hallowed Sepulchre: loot flies out of a coffin with a puff of dust.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Coffin loot gives no XP, so nothing showed.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "sepulchreLoot", name = "Sepulchre coffins", description = "Loot flies out of the coffin to you with a puff of dust", section = minigameSection, position = 70)
+	default boolean sepulchreLoot()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Bird nests: leaves shower from the tree and the nest lands in a burst of leaves and glints.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Nests drop on the ground with only a sound.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "birdNests", name = "Bird nests", description = "Leaves shower from the tree and the nest lands with a burst of leaves and glints", section = luckySection, position = 71)
+	default boolean birdNests()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Clue finds: a gold flourish when a clue geode, bottle, nest or scroll box turns up while you skill.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: A clue is worth noticing in a long grind; a clue geode used to land on the ore pile.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "clueFinds", name = "Clue finds", description = "A gold flourish when a clue geode, bottle, nest or scroll box turns up while you skill", section = luckySection, position = 72)
+	default boolean clueFinds()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Pet moments: a burst of rainbow light around you, twice, when you get a pet (skilling or any other).
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: The game only says it in chat; the rarest skilling drop deserves more.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "petMoments", name = "Pet moments", description = "A burst of rainbow light around you when you get a pet, from skilling or anywhere else", section = luckySection, position = 73)
+	default boolean petMoments()
+	{
+		return true;
 	}
 
 	/**

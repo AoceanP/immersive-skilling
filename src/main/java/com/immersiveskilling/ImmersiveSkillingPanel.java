@@ -313,10 +313,30 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Salvage haul", "salvageHaul", config::salvageHaul),
 			row("Spray", "seaSpray", config::seaSpray),
 			row("Cargo delivery", "cargoFlight", config::cargoFlight)));
-		stack.add(fold("Minigames", "Hand-ins, sack, Foundry",
+		stack.add(fold("Shooting Stars", "Sparkle, shrink, crumble",
+			row("Star sparkle", "starSparkle", config::starSparkle),
+			row("Star shrinks", "starShrink", config::starShrink),
+			row("Star crumbles", "starCrumble", config::starCrumble),
+			button("Preview star", "Each press plays the next: sparkle, shrink, crumble", plugin::previewStar)));
+		stack.add(fold("Forestry", "Events, rewards, moments",
+			row("Event effects", "forestryEvents", config::forestryEvents),
+			row("Rewards and hand-ins", "forestryRewards", config::forestryRewards),
+			row("Event moments", "forestryMoments", config::forestryMoments),
+			button("Preview event", "Each press plays the next Forestry event in front of you", plugin::previewForestry)));
+		stack.add(fold("Lucky finds", "Nests, clues, pets",
+			row("Bird nests", "birdNests", config::birdNests),
+			row("Clue finds", "clueFinds", config::clueFinds),
+			row("Pet moments", "petMoments", config::petMoments),
+			button("Preview lucky find", "Each press plays the next: a nest, a clue, a pet", plugin::previewLucky)));
+		stack.add(fold("Minigames", "Hand-ins, sack, Foundry, VM, Zalcano",
 			row("Hand-ins", "depositFlight", config::depositFlight),
 			row("Sack haul", "sackHaul", config::sackHaul),
 			row("Giants' Foundry", "foundryWork", config::foundryWork),
+			row("Volcanic Mine", "volcanicMine", config::volcanicMine),
+			row("Zalcano", "zalcanoEffects", config::zalcanoEffects),
+			row("Mastering Mixology", "mixologyEffects", config::mixologyEffects),
+			row("Sepulchre coffins", "sepulchreLoot", config::sepulchreLoot),
+			button("Preview minigame", "Each press plays the next: boulder, Zalcano, Mixology machines, coffin", plugin::previewMinigame),
 			button("Preview Foundry", "Plays a trip hammer strike in front of you", plugin::previewFoundry),
 			button("Preview at your feet", "Plays a pay-dirt hand-in where you stand", plugin::previewDeposit)));
 

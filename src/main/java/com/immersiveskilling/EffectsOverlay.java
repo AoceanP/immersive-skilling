@@ -456,6 +456,57 @@ class EffectsOverlay extends Overlay
 		return new Color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int) Math.round(255 * Math.max(0, Math.min(1, alpha))));
 	}
 
+	/** How strong a tinted particle's soft halo is, from 0 to 1. */
+	static final double TINT_HALO_ALPHA = 0.6;
+	/** How strong a tinted particle's bright core is, from 0 to 1. */
+	static final double TINT_CORE_ALPHA = 0.92;
+	/** How far lighter() moves each colour channel toward white, from 0 (none) to 1 (white). */
+	static final double LIGHTEN = 0.6;
+	/** The largest value of one colour channel. */
+	static final int CHANNEL_MAX = 255;
+	/** The shift that pulls the red channel out of 0xRRGGBB. */
+	static final int RED_SHIFT = 16;
+	/** The shift that pulls the green channel out of 0xRRGGBB. */
+	static final int GREEN_SHIFT = 8;
+	/** Doubling a radius gives a width. */
+	static final int HALVES = 2;
+	/** An untinted mote's soft halo: warm cream, and how strong it is. */
+	static final int MOTE_HALO_RGB = 0xFFF0BE;
+	static final double MOTE_HALO_ALPHA = 150 / (double) CHANNEL_MAX;
+	/** An untinted mote's bright core, and how strong it is. */
+	static final int MOTE_CORE_RGB = 0xFFFFEB;
+	static final double MOTE_CORE_ALPHA = 230 / (double) CHANNEL_MAX;
+	/** A mote's halo radius, in pixels. */
+	static final float MOTE_RADIUS = 6f;
+	/** An untinted glint's pale gold, and how strong it is. */
+	static final int GLINT_RGB = 0xFFECAA;
+	static final double GLINT_ALPHA = 230 / (double) CHANNEL_MAX;
+	/** An untinted magic spark's green halo and pale core, and how strong each is. */
+	static final int MAGIC_HALO_RGB = 0x78FF82;
+	static final double MAGIC_HALO_ALPHA = 170 / (double) CHANNEL_MAX;
+	static final int MAGIC_CORE_RGB = 0xDCFFDC;
+	static final double MAGIC_CORE_ALPHA = 240 / (double) CHANNEL_MAX;
+
+	/**
+	 * WHAT: A colour moved part of the way toward white.
+	 * FUNCTION: Each channel c becomes c + (CHANNEL_MAX - c) * LIGHTEN, then they are packed back into 0xRRGGBB.
+	 * WHY: A tinted particle's core is a lighter shade of its halo, so it still reads as a point of light.
+	 * PRE: rgb is 0xRRGGBB.
+	 * POST: Nothing changes.
+	 * RETURN: the lighter colour as 0xRRGGBB
+	 * THROWS: Nothing.
+	 */
+	static int lighter(int rgb)
+	{
+		int r = (rgb >> RED_SHIFT) & CHANNEL_MAX;
+		int g = (rgb >> GREEN_SHIFT) & CHANNEL_MAX;
+		int b = rgb & CHANNEL_MAX;
+		r += (int) Math.round((CHANNEL_MAX - r) * LIGHTEN);
+		g += (int) Math.round((CHANNEL_MAX - g) * LIGHTEN);
+		b += (int) Math.round((CHANNEL_MAX - b) * LIGHTEN);
+		return (r << RED_SHIFT) | (g << GREEN_SHIFT) | b;
+	}
+
 	/**
 	 * WHAT: Draws one particle in the style of its kind.
 	 * FUNCTION: It projects the particle to the screen and works out alpha, which fades in fast and fades out over
@@ -551,7 +602,7 @@ class EffectsOverlay extends Overlay
 				// A four-point twinkle that grows and shrinks.
 				double r = 1 + p.size * Math.sin(life * Math.PI);
 				g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-				g.setColor(new Color(255, 236, 170, (int) (230 * alpha)));
+				g.setColor(colour(p.tinted ? p.rgb : GLINT_RGB, (p.tinted ? TINT_CORE_ALPHA : GLINT_ALPHA) * alpha));
 				g.draw(new Line2D.Double(x - r, y, x + r, y));
 				g.draw(new Line2D.Double(x, y - r, x, y + r));
 				break;
@@ -570,18 +621,22 @@ class EffectsOverlay extends Overlay
 			{
 				// A soft halo with a bright core, breathing as it rises.
 				float glow = (float) Math.sin(life * Math.PI);
-				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), 6f, new float[]{0f, 1f},
-					new Color[]{new Color(255, 240, 190, (int) (150 * glow)), new Color(255, 240, 190, 0)}));
-				g.fill(new Ellipse2D.Double(x - 6, y - 6, 12, 12));
-				g.setColor(new Color(255, 255, 235, (int) (230 * glow)));
+				// A tinted mote (gold for a star, green for anima) keeps the same shape in its own colour.
+				int haloRgb = p.tinted ? p.rgb : MOTE_HALO_RGB;
+				Color halo = colour(haloRgb, (p.tinted ? TINT_HALO_ALPHA : MOTE_HALO_ALPHA) * glow);
+				Color clear = colour(haloRgb, 0);
+				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), MOTE_RADIUS, new float[]{0f, 1f}, new Color[]{halo, clear}));
+				g.fill(new Ellipse2D.Double(x - MOTE_RADIUS, y - MOTE_RADIUS, MOTE_RADIUS * HALVES, MOTE_RADIUS * HALVES));
+				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * glow) : colour(MOTE_CORE_RGB, MOTE_CORE_ALPHA * glow));
 				g.fill(new Ellipse2D.Double(x - 1.2, y - 1.2, 2.4, 2.4));
 				break;
 			}
 			case MAGIC:
 				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), 4f, new float[]{0f, 1f},
-					new Color[]{new Color(120, 255, 130, (int) (170 * alpha)), new Color(120, 255, 130, 0)}));
+					new Color[]{colour(p.tinted ? p.rgb : MAGIC_HALO_RGB, (p.tinted ? TINT_HALO_ALPHA : MAGIC_HALO_ALPHA) * alpha),
+						colour(p.tinted ? p.rgb : MAGIC_HALO_RGB, 0)}));
 				g.fill(new Ellipse2D.Double(x - 4, y - 4, 8, 8));
-				g.setColor(new Color(220, 255, 220, (int) (240 * alpha)));
+				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * alpha) : colour(MAGIC_CORE_RGB, MAGIC_CORE_ALPHA * alpha));
 				g.fill(new Ellipse2D.Double(x - 1, y - 1, 2, 2));
 				break;
 			case SOIL:

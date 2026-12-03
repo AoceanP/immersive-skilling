@@ -37,9 +37,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.Random;
+import java.util.function.IntPredicate;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Actor;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
 import net.runelite.api.CollisionDataFlag;
@@ -54,19 +56,25 @@ import net.runelite.api.Player;
 import net.runelite.api.Scene;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
+import net.runelite.api.TileItem;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.ItemSpawned;
+import net.runelite.api.events.NpcChanged;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -121,7 +129,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.6.2";
+	static final String PLUGIN_VERSION = "1.7.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -153,6 +161,67 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int BOAT_PILE_BACK = 16;
 	/** Skills whose items can go straight into a log basket, fish barrel or bag. */
 	private static final List<Skill> BAG_SKILLS = Arrays.asList(Skill.WOODCUTTING, Skill.FISHING, Skill.MINING);
+	/** How far (tiles) a star can be from you while you mine it. Stars are 2x2, so their middle is a step away. */
+	static final int STAR_REACH = 2;
+	/** How long (ticks) the star you mined is remembered, so its shrink or crumble still plays a moment later. */
+	static final int STAR_MEMORY_TICKS = 10;
+	/** Ticks to wait after a star disappears before calling it crumbled; a shrink swaps it within the same tick. */
+	static final int STAR_SETTLE_TICKS = 1;
+	/** A crashed star is this many tiles wide. */
+	static final int STAR_TILES = 2;
+	/** starId when no star is remembered. */
+	static final int NO_STAR = -1;
+	/** How far (tiles) a Forestry thing can be from you to count as the one you're working on. */
+	static final int FORESTRY_REACH = 2;
+	/** How far (tiles) roots can be when you aren't facing any other tree. */
+	static final int ROOTS_REACH = 1;
+	/** How far (tiles) a saved sapling can be and still bloom for you. */
+	static final int BLOOM_REACH = 8;
+	/** Something on your own tile: a ritual circle you stand on, or the rainbow's end. */
+	static final int ON_YOUR_TILE = 0;
+	/** How far (tiles) the Volcanic Mine boulder can be while you mine it. */
+	static final int VOLCANIC_REACH = 3;
+	/** How far (tiles) a Zalcano rock can be while you mine it. */
+	static final int ZALCANO_ROCK_REACH = 2;
+	/** How far (tiles) Zalcano can be when you throw tephra at her. */
+	static final int ZALCANO_REACH = 12;
+	/** How far (tiles) a furnace, altar, mill, vessel, machine, hopper or conveyor can be when you use it. */
+	static final int STATION_REACH = 3;
+	/** How far (tiles) a Sepulchre coffin can be when you loot it. */
+	static final int COFFIN_REACH = 1;
+	/** How long (seconds) toss() takes to land, so an impact can play as the item arrives. */
+	static final double TOSS_LANDS = 0.45;
+	/** Where a remembered resource's middle is kept in sourceSeen: {face x, face y, middle x, middle y, size}. */
+	static final int SEEN_MID_X = 2;
+	static final int SEEN_MID_Y = 3;
+	/** What getAnimation() gives when you're standing still, not mid-action. */
+	static final int NOT_ANIMATING = -1;
+	/** A pop with no item icon. */
+	static final int NO_ITEM = -1;
+	/** A nest counts as yours if it lands this many ticks after your Woodcutting XP or sooner. */
+	static final int NEST_TICKS = 2;
+	/** How far (tiles) a falling nest can land from you. */
+	static final int NEST_REACH = 3;
+	/** The pet moment plays again this many seconds later, like a second firework. */
+	static final double PET_ENCORE_SECONDS = 0.6;
+	/** The pop over you when a pet arrives. */
+	static final String PET_TEXT = "New pet!";
+	/** The lucky finds preview cycles through this many: a nest, a clue, a pet. */
+	static final int LUCKY_DEMOS = 3;
+	/** In-between effects at a star, roots or a rock play every this many ticks. */
+	static final int AMBIENT_EVERY_TICKS = 2;
+	/** How far (tiles) you can be from the spot for its in-between effect to keep playing. */
+	static final int AMBIENT_REACH = 3;
+	/** The minigame preview plays these, one per press. */
+	static final String[] MINIGAME_DEMOS = {"boulder", "tephra", "imbue", "zalcano", "retort", "agitator", "alembic", "coffin"};
+	/** The Shooting Stars preview cycles through this many moments: sparkle, shrink, crumble. */
+	static final int STAR_DEMOS = 3;
+	/** The Forestry preview plays these, one per press. */
+	static final Workplaces.Forestry[] FORESTRY_DEMOS = {
+		Workplaces.Forestry.GLOWING_ROOTS, Workplaces.Forestry.ENTLING, Workplaces.Forestry.PRUNED_ENTLING,
+		Workplaces.Forestry.FLOWERING, Workplaces.Forestry.BEEHIVE, Workplaces.Forestry.FOX_TRAP,
+		Workplaces.Forestry.RITUAL, Workplaces.Forestry.SAPLING, Workplaces.Forestry.SAVED_SAPLING,
+		Workplaces.Forestry.RAINBOW};
 
 	@Inject
 	private Client client;
@@ -231,6 +300,31 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// The last resource that ran out, {middle x, middle y}, and when, so it only plays once.
 	private double[] depletedAt;
 	private int depletedTick;
+
+	// Shooting Stars and Forestry effects.
+	private WorkplaceEffects workplace;
+	// The star you last mined: its object id (or NO_STAR), its middle and the tick, so its shrink or crumble plays.
+	private int starId = NO_STAR;
+	private double starX;
+	private double starY;
+	private int starTick;
+	// A star that just disappeared, {x, y}, and when. It crumbled unless a smaller one appeared in its place.
+	private double[] starGone;
+	private int starGoneTick;
+	// Whether you stood on the leprechaun's rainbow last tick, so it shimmers once as you step on.
+	private boolean onRainbow;
+	// Which Shooting Stars and Forestry moment the panel's previews play next.
+	private int starDemo;
+	private int forestryDemo;
+	private int minigameDemo;
+	private int luckyDemo;
+	// The spot you're working for the in-between effect: its kind (or null), where it is, a star's size, and when
+	// it last gave XP.
+	private WorkplaceEffects.Ambient ambientKind;
+	private double ambientX;
+	private double ambientY;
+	private int ambientTier;
+	private double ambientTime;
 
 	private volatile boolean paused;
 	// Rare moments: the dice, the next preview forced rare, and how many you've seen this session.
@@ -464,6 +558,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		props = new Props(client);
 		overlay.clear();
+		workplace = new WorkplaceEffects(overlay.getParticles());
 		overlayManager.add(overlay);
 		panel = new ImmersiveSkillingPanel(this, config, configManager);
 		BufferedImage icon = panelIcon();
@@ -535,6 +630,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		itemSource.clear();
 		spotFish.clear();
 		lastFishSpot = -1;
+		starId = NO_STAR;
+		starGone = null;
+		onRainbow = false;
+		ambientKind = null;
 		later.clear();
 		xpTick.clear();
 		matchedXp.clear();
@@ -612,6 +711,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if (before != null && xp > before)
 			{
 				xpTick.put(skill, client.getTickCount());
+				// Shooting Stars and Forestry: XP from a star or an event creature, often with no item.
+				workplaceXp(skill);
 				if (skill == Skill.AGILITY)
 				{
 					// Agility gives no item: the XP itself says you cleared an obstacle.
@@ -648,6 +749,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 			double[] seen = sourceSeen;
 			Activity activity = sourceActivity;
 			int tick = client.getTickCount();
+			if (object != null)
+			{
+				// A star shrinking, or a Forestry sapling saved.
+				workplaceSpawned(object, tick);
+			}
 			if (seen == null || object == null || object.getLocalLocation() == null || !config.enabled() || paused
 				|| props == null || tick - sourceTick > SOURCE_TICKS)
 			{
@@ -811,10 +917,41 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				lostNames.add(client.getItemDefinition(id).getName());
 			}
+			// Forestry hand-ins first: mulch into the sapling, pollen into a bush, an egg to the Freaky Forester.
+			// They count even if a reward arrived on the same tick.
+			Set<Integer> handled = new HashSet<>();
+			for (int id : lost)
+			{
+				int count = before.get(id) - now.getOrDefault(id, 0);
+				if ((!upgraded(id, before, now) && forestryHandIn(id, count, tick)) || minigameHandIn(id, count, tick))
+				{
+					handled.add(id);
+				}
+			}
 			boolean anyGained = false;
 			for (Map.Entry<Integer, Integer> e : now.entrySet())
 			{
 				int gained = e.getValue() - before.getOrDefault(e.getKey(), 0);
+				if (gained > 0 && Workplaces.isClueFind(client.getItemDefinition(e.getKey()).getName())
+					&& clueFind(e.getKey(), client.getItemDefinition(e.getKey()).getName(), gained, tick))
+				{
+					// A clue found while skilling: a gold flourish instead of landing on a pile.
+					anyGained = true;
+					continue;
+				}
+				if (gained > 0 && minigameGain(e.getKey(), gained, lost, tick))
+				{
+					// A fragment, tephra, Mixology paste or potion, or coffin loot: shown by its station.
+					anyGained = true;
+					continue;
+				}
+				if (gained > 0 && Workplaces.isForestryReward(e.getKey()))
+				{
+					// Bark, mulch, pollen and eggs fly to you; they never land on a pile.
+					forestryReward(e.getKey(), gained, tick);
+					anyGained = true;
+					continue;
+				}
 				if (gained > 0 && isSip(client.getItemDefinition(e.getKey()).getName(), lostNames))
 				{
 					// Drinking a dose isn't making a potion (issue #6).
@@ -834,11 +971,21 @@ public class ImmersiveSkillingPlugin extends Plugin
 				// Nothing arrived: maybe pay-dirt went into the hopper, or a log onto a fire.
 				for (int id : lost)
 				{
-					deposit(id, before.get(id) - now.getOrDefault(id, 0), tick);
+					int count = before.get(id) - now.getOrDefault(id, 0);
+					if (handled.contains(id) || forestryLogs(id, count, tick))
+					{
+						// Already shown as a Forestry hand-in; it isn't used up by a skill.
+						handled.add(id);
+						continue;
+					}
+					deposit(id, count, tick);
 				}
 				for (int id : lost)
 				{
-					pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick, Collections.emptyList(), true));
+					if (!handled.contains(id))
+					{
+						pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick, Collections.emptyList(), true));
+					}
 				}
 			}
 			match();
@@ -913,6 +1060,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 			bagFallback(player, tick);
 			herbSackFallback(player, tick);
 			ambient(player, tick);
+			starCheck(tick);
+			rainbowCheck(player);
+			workplaceAmbient(player, tick);
 		});
 	}
 
@@ -4196,6 +4346,1465 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
+	// ---- Shooting Stars and Forestry --------------------------------------------------------
+
+	/**
+	 * WHAT: Hears about a star changing or a sapling being saved.
+	 * FUNCTION: A star that appears where the star you mined was, within STAR_MEMORY_TICKS, replaced it: the
+	 * pending crumble is cancelled, and if Workplaces.isShrink() says it's smaller, starShrink plays. A saved
+	 * sapling within BLOOM_REACH blooms if forestryMoments is on.
+	 * WHY: Both moments are an object swap with no item or XP of their own.
+	 * PRE: Client thread. object is not null.
+	 * POST: The remembered star may change; particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void workplaceSpawned(GameObject object, int tick)
+	{
+		LocalPoint p = object.getLocalLocation();
+		if (p == null)
+		{
+			return;
+		}
+		int id = object.getId();
+		if (Workplaces.isStar(id))
+		{
+			boolean ours = starId != NO_STAR && tick - starTick <= STAR_MEMORY_TICKS && sameSpot(p.getX(), p.getY(), starX, starY);
+			if (!ours)
+			{
+				return;
+			}
+			// Swapped for another star, so it didn't crumble.
+			starGone = null;
+			if (Workplaces.isShrink(starId, id) && effectsOn() && config.starShrink())
+			{
+				useView();
+				workplace.starShrink(starX, starY, STAR_TILES, Workplaces.starTier(id), config.amount().getScale());
+			}
+			starId = id;
+			starTick = tick;
+			if (ambientKind == WorkplaceEffects.Ambient.STAR)
+			{
+				ambientTier = Workplaces.starTier(id);
+			}
+			return;
+		}
+		if (Workplaces.forestryObject(id) == Workplaces.Forestry.SAVED_SAPLING && effectsOn() && config.forestryMoments()
+			&& near(p, BLOOM_REACH))
+		{
+			useView();
+			workplace.saplingSaved(p.getX(), p.getY(), sizeOf(id), config.amount().getScale());
+		}
+	}
+
+	/**
+	 * WHAT: Notices the star you were mining disappearing.
+	 * FUNCTION: Only the star you mined (its id is starId) within STAR_MEMORY_TICKS counts. Its spot and the tick
+	 * go into starGone; starCheck() decides on the next tick whether it crumbled.
+	 * WHY: A shrink removes the old star and adds a smaller one, in either order. Waiting STAR_SETTLE_TICKS
+	 * tells the two apart.
+	 * PRE: Client thread.
+	 * POST: starGone may be set.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onGameObjectDespawned(GameObjectDespawned event)
+	{
+		safely("onGameObjectDespawned", () ->
+		{
+			GameObject object = event.getGameObject();
+			int tick = client.getTickCount();
+			if (object == null || object.getLocalLocation() == null || starId == NO_STAR || object.getId() != starId
+				|| tick - starTick > STAR_MEMORY_TICKS)
+			{
+				return;
+			}
+			LocalPoint p = object.getLocalLocation();
+			if (sameSpot(p.getX(), p.getY(), starX, starY))
+			{
+				starGone = new double[]{p.getX(), p.getY()};
+				starGoneTick = tick;
+			}
+		});
+	}
+
+	/**
+	 * WHAT: Plays the crumble once a star has been gone long enough.
+	 * FUNCTION: If starGone is set and STAR_SETTLE_TICKS have passed with no smaller star in its place, the star
+	 * is forgotten and starCrumble plays where it was.
+	 * WHY: The crumble must not play when the star only shrank.
+	 * PRE: Client thread; called every tick.
+	 * POST: starGone and starId may be cleared; particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void starCheck(int tick)
+	{
+		double[] gone = starGone;
+		if (gone == null || tick - starGoneTick < STAR_SETTLE_TICKS)
+		{
+			return;
+		}
+		starGone = null;
+		starId = NO_STAR;
+		if (ambientKind == WorkplaceEffects.Ambient.STAR)
+		{
+			ambientKind = null;
+		}
+		// A star crumbling across the map after you walked off isn't yours to see.
+		if (effectsOn() && config.starCrumble() && withinTiles(gone[0], gone[1], BLOOM_REACH))
+		{
+			useView();
+			workplace.starCrumble(gone[0], gone[1], STAR_TILES, config.amount().getScale());
+		}
+	}
+
+	/**
+	 * WHAT: Notices a Tangled Entling being fully pruned.
+	 * FUNCTION: When a creature within FORESTRY_REACH of you changes from Workplaces.Forestry.ENTLING to
+	 * PRUNED_ENTLING, entlingPruned plays on it if forestryMoments is on.
+	 * WHY: The entling turns into its pruned form when it's happy; that change is the moment to celebrate.
+	 * PRE: Client thread.
+	 * POST: Particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onNpcChanged(NpcChanged event)
+	{
+		safely("onNpcChanged", () ->
+		{
+			NPC npc = event.getNpc();
+			if (npc == null || event.getOld() == null || npc.getLocalLocation() == null || !effectsOn() || !config.forestryMoments())
+			{
+				return;
+			}
+			boolean pruned = Workplaces.forestryNpc(event.getOld().getId()) == Workplaces.Forestry.ENTLING
+				&& Workplaces.forestryNpc(npc.getId()) == Workplaces.Forestry.PRUNED_ENTLING;
+			if (pruned && near(npc.getLocalLocation(), FORESTRY_REACH))
+			{
+				useView();
+				workplace.entlingPruned(npc.getLocalLocation().getX(), npc.getLocalLocation().getY(), config.amount().getScale());
+			}
+		});
+	}
+
+	/**
+	 * WHAT: Plays star and Forestry effects for an XP drop.
+	 * FUNCTION: Mining XP runs starXp(). Then forestryXp() works out whether a Forestry event gave the XP; if so,
+	 * matchedXp is set for that skill so the log basket fallback doesn't also replay a log.
+	 * WHY: Stars and most Forestry events give XP with no item to match, so the XP itself is the clue.
+	 * PRE: Client thread; xpTick already holds this drop.
+	 * POST: Particles may be added and matchedXp may be set.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void workplaceXp(Skill skill)
+	{
+		if (client.getLocalPlayer() == null || client.getLocalPlayer().getLocalLocation() == null)
+		{
+			return;
+		}
+		if (skill == Skill.MINING)
+		{
+			starXp();
+			if (heavyRockXp())
+			{
+				// The boulder or a Zalcano rock gave it; a bag mustn't replay your last ore or fragment.
+				markMatched(Skill.MINING, client.getTickCount());
+			}
+		}
+		if (forestryXp(skill))
+		{
+			// The event's effect played, so a basket or bag mustn't also replay a log here.
+			Integer xp = xpTick.get(skill);
+			if (xp != null)
+			{
+				matchedXp.put(skill, xp);
+			}
+		}
+	}
+
+	/**
+	 * WHAT: Mining XP beside a crashed star.
+	 * FUNCTION: findObjectById(STAR_REACH, Workplaces::isStar) finds the star. Its id, middle and the tick are
+	 * remembered for the shrink and crumble, and with starSparkle on, gold glints play on the face toward you
+	 * (edge()).
+	 * WHY: The stardust itself is matched like ore; this adds the star's own sparkle and remembers which star you
+	 * were mining.
+	 * PRE: Client thread; you are logged in.
+	 * POST: The remembered star may change; particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void starXp()
+	{
+		GameObject star = findObjectById(STAR_REACH, Workplaces::isStar);
+		if (star == null || star.getLocalLocation() == null)
+		{
+			return;
+		}
+		starId = star.getId();
+		starX = star.getLocalLocation().getX();
+		starY = star.getLocalLocation().getY();
+		starTick = client.getTickCount();
+		int tier = Workplaces.starTier(starId);
+		LocalPoint at = client.getLocalPlayer().getLocalLocation();
+		double[] face = edge(starX, starY, STAR_TILES, at.getX(), at.getY());
+		rememberAmbient(WorkplaceEffects.Ambient.STAR, face[0], face[1], tier);
+		if (effectsOn() && config.starSparkle())
+		{
+			useView();
+			workplace.starSparkle(face[0], face[1], tier, config.amount().getScale());
+		}
+	}
+
+	/**
+	 * WHAT: Works out whether a Forestry event gave this XP, and plays its effect.
+	 * FUNCTION: If you're interacting with an event creature whose forestrySkill() is this skill (an entling or bush
+	 * for Woodcutting, a hive for Construction, a fox trap for Hunter), its effect plays on it. For Woodcutting it
+	 * also checks the roots you face (workObject with "chop", or roots within ROOTS_REACH when you face no tree) and
+	 * a ritual circle on your own tile. The effect only plays with forestryEvents on, but the event is recognised
+	 * either way.
+	 * WHY: These give XP with no item, so without this nothing showed, or the log basket replayed the wrong log.
+	 * PRE: Client thread; you are logged in.
+	 * POST: Particles may be added.
+	 * RETURN: true when a Forestry event gave the XP
+	 * THROWS: Nothing.
+	 */
+	private boolean forestryXp(Skill skill)
+	{
+		Player player = client.getLocalPlayer();
+		Actor target = player.getInteracting();
+		if (target instanceof NPC && target.getLocalLocation() != null)
+		{
+			Workplaces.Forestry event = Workplaces.forestryNpc(((NPC) target).getId());
+			if (event != null && forestrySkill(event) == skill)
+			{
+				showForestry(event, target.getLocalLocation(), 1);
+				return true;
+			}
+		}
+		if (skill != Skill.WOODCUTTING)
+		{
+			return false;
+		}
+		LocalPoint at = player.getLocalLocation();
+		GameObject faced = workObject(at, "chop");
+		Workplaces.Forestry roots = faced == null ? null : forestryOf(faced);
+		if (faced == null)
+		{
+			// Facing no tree: roots right beside you are what you're chopping.
+			GameObject near = findObjectById(ROOTS_REACH, id -> isRoots(Workplaces.forestryObject(id)));
+			faced = near;
+			roots = near == null ? null : forestryOf(near);
+		}
+		if (isRoots(roots) && faced.getLocalLocation() != null)
+		{
+			LocalPoint r = faced.getLocalLocation();
+			rememberAmbient(roots == Workplaces.Forestry.GLOWING_ROOTS ? WorkplaceEffects.Ambient.GLOWING_ROOTS
+				: WorkplaceEffects.Ambient.ROOTS, r.getX(), r.getY(), Workplaces.SMALLEST_STAR);
+			showForestry(roots, r, 1);
+			return true;
+		}
+		NPC circle = findNpcById(ON_YOUR_TILE, id -> Workplaces.forestryNpc(id) == Workplaces.Forestry.RITUAL);
+		if (circle != null)
+		{
+			showForestry(Workplaces.Forestry.RITUAL, at, 1);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * WHAT: Plays one Forestry event's effect if forestryEvents is on.
+	 * FUNCTION: useView(), then playForestry() at the spot.
+	 * WHY: Every XP-driven Forestry effect goes through the same switch.
+	 * PRE: Client thread. at is not null.
+	 * POST: Particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void showForestry(Workplaces.Forestry event, LocalPoint at, int size)
+	{
+		if (effectsOn() && config.forestryEvents())
+		{
+			useView();
+			playForestry(event, at.getX(), at.getY(), size, WorkplaceEffects.ANIMA_GREEN);
+		}
+	}
+
+	/**
+	 * WHAT: Which skill's XP an event creature gives when you work on it.
+	 * FUNCTION: Entlings and Flowering bushes give Woodcutting, unfinished beehives Construction, and fox traps
+	 * Hunter. Anything else gives null.
+	 * WHY: Only XP of the right skill means you worked on that creature; standing beside a bush while chopping a
+	 * tree mustn't play pollen.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the skill, or null for events that aren't spotted by XP from a creature
+	 * THROWS: Nothing.
+	 */
+	static Skill forestrySkill(Workplaces.Forestry event)
+	{
+		if (event == null)
+		{
+			return null;
+		}
+		switch (event)
+		{
+			case ENTLING:
+			case FLOWERING:
+				return Skill.WOODCUTTING;
+			case BEEHIVE:
+				return Skill.CONSTRUCTION;
+			case FOX_TRAP:
+				return Skill.HUNTER;
+			default:
+				return null;
+		}
+	}
+
+	/**
+	 * WHAT: Whether an event is one of the two kinds of Rising roots.
+	 * FUNCTION: event == ROOTS || event == GLOWING_ROOTS.
+	 * WHY: Both are chopped the same way; only the glow differs.
+	 * PRE: None; event may be null.
+	 * POST: Nothing changes.
+	 * RETURN: true for roots
+	 * THROWS: Nothing.
+	 */
+	static boolean isRoots(Workplaces.Forestry event)
+	{
+		return event == Workplaces.Forestry.ROOTS || event == Workplaces.Forestry.GLOWING_ROOTS;
+	}
+
+	/**
+	 * WHAT: Plays the effect for any Forestry event at a spot.
+	 * FUNCTION: A switch picks the WorkplaceEffects method: roots (glowing or not), entlingSnip, entlingPruned,
+	 * pollen, beehive, foxTrap, ritual, saplingFed, saplingSaved, rainbow, and handIn in rgb for the rest (the
+	 * leprechaun, the Freaky Forester, a mulch pile or a nest).
+	 * WHY: Shared by the XP effects, hand-ins and the panel's preview, so they all look the same.
+	 * PRE: Client thread; the view is set. size is 1 or more.
+	 * POST: Particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: NullPointerException if event is null; IllegalArgumentException if size is below 1.
+	 */
+	private void playForestry(Workplaces.Forestry event, double x, double y, int size, int rgb)
+	{
+		double amount = config.amount().getScale();
+		switch (java.util.Objects.requireNonNull(event, "event"))
+		{
+			case ROOTS:
+			case GLOWING_ROOTS:
+				workplace.roots(x, y, event == Workplaces.Forestry.GLOWING_ROOTS, amount);
+				break;
+			case ENTLING:
+				workplace.entlingSnip(x, y, amount);
+				break;
+			case PRUNED_ENTLING:
+				workplace.entlingPruned(x, y, amount);
+				break;
+			case FLOWERING:
+				workplace.pollen(x, y, amount);
+				break;
+			case BEEHIVE:
+				workplace.beehive(x, y, amount);
+				break;
+			case FOX_TRAP:
+				workplace.foxTrap(x, y, amount);
+				break;
+			case RITUAL:
+				workplace.ritual(x, y, amount);
+				break;
+			case SAPLING:
+				workplace.saplingFed(x, y, amount);
+				break;
+			case SAVED_SAPLING:
+				workplace.saplingSaved(x, y, size, amount);
+				break;
+			case RAINBOW:
+				workplace.rainbow(x, y, amount);
+				break;
+			default:
+				workplace.handIn(x, y, rgb, amount);
+				break;
+		}
+	}
+
+	/**
+	 * WHAT: A Forestry reward arriving: it flies from where it came from to you.
+	 * FUNCTION: Bark arriving with Woodcutting XP sets matchedXp, so a log basket doesn't replay a log. With
+	 * forestryRewards on, forestryNear() looks for its source (Workplaces.sourcesOf), falling back to the tile in
+	 * front of you; toss() flies it to you and rewardMotes() leave a trail of its colour.
+	 * WHY: Bark used to land on a log pile at the roots; mulch, pollen and eggs showed nothing.
+	 * PRE: Client thread. count is how many arrived.
+	 * POST: matchedXp may be set; props, particles and a pop may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void forestryReward(int itemId, int count, int tick)
+	{
+		Integer wc = xpTick.get(Skill.WOODCUTTING);
+		if (wc != null && Math.abs(wc - tick) <= MATCH_TICKS)
+		{
+			matchedXp.put(Skill.WOODCUTTING, wc);
+		}
+		Player player = client.getLocalPlayer();
+		if (!effectsOn() || !config.forestryRewards() || player == null || player.getLocalLocation() == null)
+		{
+			return;
+		}
+		LocalPoint at = player.getLocalLocation();
+		LocalPoint from = forestryNear(FORESTRY_REACH, Workplaces.sourcesOf(itemId));
+		double[] face = facing();
+		double fromX = from != null ? from.getX() : at.getX() + face[0] * TILE_SIZE;
+		double fromY = from != null ? from.getY() : at.getY() + face[1] * TILE_SIZE;
+		String name = client.getItemDefinition(itemId).getName();
+		toss(itemId, name, count, fromX, fromY, WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT,
+			Particles.Kind.GLINT, true, tick);
+		workplace.rewardMotes(fromX, fromY, WorkplaceEffects.colourOf(itemId), config.amount().getScale());
+	}
+
+	/**
+	 * WHAT: A Forestry item handed in: mulch into the sapling, pollen into a bush, an egg to the Freaky Forester.
+	 * FUNCTION: Workplaces.targetOf() says where it goes, and forestryNear() must find that within FORESTRY_REACH.
+	 * If so, depositTick is set (so no basket replays a log), and with forestryRewards on, toss() flies it there and
+	 * playForestry() plays the target's effect.
+	 * WHY: These give no item back, so they're spotted by what left your pack beside the right thing.
+	 * PRE: Client thread. count is how many left.
+	 * POST: depositTick may be set; props, particles and a pop may be added.
+	 * RETURN: true when it was a Forestry hand-in
+	 * THROWS: Nothing.
+	 */
+	private boolean forestryHandIn(int itemId, int count, int tick)
+	{
+		Workplaces.Forestry target = Workplaces.targetOf(itemId);
+		Player player = client.getLocalPlayer();
+		if (target == null || player == null || player.getLocalLocation() == null)
+		{
+			return false;
+		}
+		LocalPoint into = forestryNear(FORESTRY_REACH, target);
+		if (into == null)
+		{
+			return false;
+		}
+		depositTick = tick;
+		if (effectsOn() && config.forestryRewards())
+		{
+			LocalPoint at = player.getLocalLocation();
+			toss(itemId, client.getItemDefinition(itemId).getName(), count, at.getX(), at.getY(), HAND_HEIGHT, into.getX(), into.getY(),
+				WorkplaceEffects.BUSH_HEIGHT, Particles.Kind.GLINT, false, tick);
+			playForestry(target, into.getX(), into.getY(), 1, WorkplaceEffects.colourOf(itemId));
+		}
+		return true;
+	}
+
+	/**
+	 * WHAT: Logs handed to the Woodcutting Leprechaun or put into an unfinished beehive.
+	 * FUNCTION: You must be interacting with the leprechaun or a hive, and the item must be logs. Then depositTick
+	 * is set, and with forestryRewards on, toss() flies the logs to it and handIn() sparkles there, gold for the
+	 * leprechaun and amber for a hive.
+	 * WHY: The leprechaun banks your logs and the hive takes them for Construction XP; neither gives an item back.
+	 * PRE: Client thread. count is how many left.
+	 * POST: depositTick may be set; props, particles and a pop may be added.
+	 * RETURN: true when it was one of these hand-ins
+	 * THROWS: Nothing.
+	 */
+	private boolean forestryLogs(int itemId, int count, int tick)
+	{
+		Player player = client.getLocalPlayer();
+		Actor target = player == null ? null : player.getInteracting();
+		if (!(target instanceof NPC) || target.getLocalLocation() == null || player.getLocalLocation() == null)
+		{
+			return false;
+		}
+		Workplaces.Forestry event = Workplaces.forestryNpc(((NPC) target).getId());
+		String name = client.getItemDefinition(itemId).getName();
+		boolean logs = name != null && name.toLowerCase(java.util.Locale.ROOT).contains("logs");
+		if ((event != Workplaces.Forestry.LEPRECHAUN && event != Workplaces.Forestry.BEEHIVE) || !logs)
+		{
+			return false;
+		}
+		depositTick = tick;
+		if (effectsOn() && config.forestryRewards())
+		{
+			LocalPoint at = player.getLocalLocation();
+			LocalPoint to = target.getLocalLocation();
+			toss(itemId, name, count, at.getX(), at.getY(), HAND_HEIGHT, to.getX(), to.getY(), WorkplaceEffects.HIVE_HEIGHT,
+				Particles.Kind.GLINT, false, tick);
+			workplace.handIn(to.getX(), to.getY(), event == Workplaces.Forestry.LEPRECHAUN ? WorkplaceEffects.STAR_GOLD
+				: WorkplaceEffects.BEE_AMBER, config.amount().getScale());
+		}
+		return true;
+	}
+
+	/**
+	 * WHAT: Whether an item that left was only swapped for its next stage.
+	 * FUNCTION: True if any item that arrived is Workplaces.sameReward() as it.
+	 * WHY: Adding an ingredient swaps mulch for the next stage of mulch; that isn't feeding the sapling.
+	 * PRE: before and now are the inventory counts before and after.
+	 * POST: Nothing changes.
+	 * RETURN: true when it was upgraded, not handed in
+	 * THROWS: Nothing.
+	 */
+	private static boolean upgraded(int itemId, Map<Integer, Integer> before, Map<Integer, Integer> now)
+	{
+		for (Map.Entry<Integer, Integer> e : now.entrySet())
+		{
+			if (e.getValue() > before.getOrDefault(e.getKey(), 0) && Workplaces.sameReward(itemId, e.getKey()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * WHAT: Shimmers once when you step onto the end of the leprechaun's rainbow.
+	 * FUNCTION: findObjectById(ON_YOUR_TILE, ...) looks for the rainbow on your tile. Stepping on (it's there now but
+	 * wasn't last tick) plays rainbow() with forestryMoments on.
+	 * WHY: Standing on the rainbow boosts your rewards; you should see that you're on it.
+	 * PRE: Client thread; called every tick.
+	 * POST: onRainbow is updated; particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void rainbowCheck(Player player)
+	{
+		if (!effectsOn() || !config.forestryMoments())
+		{
+			// Switched off: skip the tile scan entirely, and forget the step so turning it back on starts fresh.
+			onRainbow = false;
+			return;
+		}
+		boolean on = findObjectById(ON_YOUR_TILE, id -> Workplaces.forestryObject(id) == Workplaces.Forestry.RAINBOW) != null;
+		if (on && !onRainbow)
+		{
+			useView();
+			workplace.rainbow(player.getLocalLocation().getX(), player.getLocalLocation().getY(), config.amount().getScale());
+		}
+		onRainbow = on;
+	}
+
+	/**
+	 * WHAT: The first of some Forestry events found near you.
+	 * FUNCTION: For each event in order, findNpcById() for creatures or findObjectById() for objects, within reach.
+	 * WHY: Rewards and hand-ins fly from or to the event they belong to.
+	 * PRE: Client thread. events are not null.
+	 * POST: Nothing changes.
+	 * RETURN: its location, or null when none is in reach
+	 * THROWS: NullPointerException if an event is null.
+	 */
+	private LocalPoint forestryNear(int reach, Workplaces.Forestry... events)
+	{
+		for (Workplaces.Forestry event : events)
+		{
+			if (Workplaces.isCreature(event))
+			{
+				NPC npc = findNpcById(reach, id -> Workplaces.forestryNpc(id) == event);
+				if (npc != null && npc.getLocalLocation() != null)
+				{
+					return npc.getLocalLocation();
+				}
+			}
+			else
+			{
+				GameObject object = findObjectById(reach, id -> Workplaces.forestryObject(id) == event);
+				if (object != null && object.getLocalLocation() != null)
+				{
+					return object.getLocalLocation();
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * WHAT: Which Forestry event an object belongs to, by its id or its current form.
+	 * FUNCTION: Workplaces.forestryObject() on its id, then on its impostor's id if it has one.
+	 * WHY: Some objects change form while staying the same object.
+	 * PRE: Client thread. object is not null.
+	 * POST: Nothing changes.
+	 * RETURN: the event, or null
+	 * THROWS: Nothing.
+	 */
+	private Workplaces.Forestry forestryOf(GameObject object)
+	{
+		Workplaces.Forestry event = Workplaces.forestryObject(object.getId());
+		if (event != null)
+		{
+			return event;
+		}
+		ObjectComposition def = client.getObjectDefinition(object.getId());
+		ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+		return now == null ? null : Workplaces.forestryObject(now.getId());
+	}
+
+	/**
+	 * WHAT: The nearest object within reach whose id (or current form's id) passes a test.
+	 * FUNCTION: It checks every tile within reach on your floor, like findObjectWithin(), but by id instead of name.
+	 * WHY: Stars and Forestry objects are recognised exactly by id.
+	 * PRE: Client thread. reach is 0 (your tile) or more.
+	 * POST: Nothing changes.
+	 * RETURN: the object, or null when there isn't one in reach
+	 * THROWS: IllegalArgumentException if reach is below 0; NullPointerException if test is null.
+	 */
+	private GameObject findObjectById(int reach, IntPredicate test)
+	{
+		if (reach < 0)
+		{
+			throw new IllegalArgumentException("Reach can't be below 0: " + reach);
+		}
+		java.util.Objects.requireNonNull(test, "test");
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null)
+		{
+			return null;
+		}
+		WorldView wv = viewOf(player);
+		Tile[][][] tiles = wv.getScene().getTiles();
+		int plane = wv.getPlane();
+		int px = player.getLocalLocation().getSceneX();
+		int py = player.getLocalLocation().getSceneY();
+		GameObject best = null;
+		int bestDist = Integer.MAX_VALUE;
+		for (int x = px - reach; x <= px + reach; x++)
+		{
+			for (int y = py - reach; y <= py + reach; y++)
+			{
+				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length || tiles[plane][x][y] == null)
+				{
+					continue;
+				}
+				for (GameObject object : tiles[plane][x][y].getGameObjects())
+				{
+					if (object == null)
+					{
+						continue;
+					}
+					boolean match = test.test(object.getId());
+					if (!match)
+					{
+						ObjectComposition def = client.getObjectDefinition(object.getId());
+						ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+						match = now != null && test.test(now.getId());
+					}
+					int dist = Math.abs(x - px) + Math.abs(y - py);
+					if (match && dist < bestDist)
+					{
+						bestDist = dist;
+						best = object;
+					}
+				}
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * WHAT: The nearest creature within reach whose id passes a test.
+	 * FUNCTION: It checks every creature in your worldview, keeping the closest within reach tiles both ways.
+	 * WHY: Forestry's bushes, hives, traps and ritual circles are creatures, recognised exactly by id.
+	 * PRE: Client thread. reach is 0 (your tile) or more.
+	 * POST: Nothing changes.
+	 * RETURN: the creature, or null when there isn't one in reach
+	 * THROWS: IllegalArgumentException if reach is below 0; NullPointerException if test is null.
+	 */
+	private NPC findNpcById(int reach, IntPredicate test)
+	{
+		if (reach < 0)
+		{
+			throw new IllegalArgumentException("Reach can't be below 0: " + reach);
+		}
+		java.util.Objects.requireNonNull(test, "test");
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null)
+		{
+			return null;
+		}
+		LocalPoint at = player.getLocalLocation();
+		NPC best = null;
+		int bestDist = Integer.MAX_VALUE;
+		for (NPC npc : viewOf(player).npcs())
+		{
+			LocalPoint l = npc == null ? null : npc.getLocalLocation();
+			if (l == null || !test.test(npc.getId()))
+			{
+				continue;
+			}
+			int dx = Math.abs(l.getSceneX() - at.getSceneX());
+			int dy = Math.abs(l.getSceneY() - at.getSceneY());
+			if (dx <= reach && dy <= reach && dx + dy < bestDist)
+			{
+				bestDist = dx + dy;
+				best = npc;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * WHAT: Whether a spot is within reach tiles of you, both ways.
+	 * FUNCTION: It compares scene tiles with yours.
+	 * WHY: A saved sapling or a pruned entling far away is someone else's.
+	 * PRE: Client thread. p is not null.
+	 * POST: Nothing changes.
+	 * RETURN: true when it's in reach (false when you're not in the world)
+	 * THROWS: Nothing.
+	 */
+	private boolean near(LocalPoint p, int reach)
+	{
+		Player player = client.getLocalPlayer();
+		LocalPoint at = player == null ? null : player.getLocalLocation();
+		return at != null && Math.abs(p.getSceneX() - at.getSceneX()) <= reach && Math.abs(p.getSceneY() - at.getSceneY()) <= reach;
+	}
+
+	/**
+	 * WHAT: An object's width in tiles, from its definition.
+	 * FUNCTION: client.getObjectDefinition(id).getSizeX(), at least 1.
+	 * WHY: A 4x4 sapling's bloom ring is bigger than a 1x1's.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: 1 or more
+	 * THROWS: Nothing.
+	 */
+	private int sizeOf(int objectId)
+	{
+		ObjectComposition def = client.getObjectDefinition(objectId);
+		return def == null ? 1 : Math.max(1, def.getSizeX());
+	}
+
+	/**
+	 * WHAT: Whether new effects may play right now.
+	 * FUNCTION: Effects on, not paused, and props made.
+	 * WHY: Every star and Forestry effect checks this before playing.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: true when effects may play
+	 * THROWS: Nothing.
+	 */
+	private boolean effectsOn()
+	{
+		return config.enabled() && !paused && props != null && workplace != null;
+	}
+
+	/**
+	 * WHAT: Points the overlay and props at your worldview.
+	 * FUNCTION: overlay.setView() and props.setView() with viewOf(you).
+	 * WHY: Particles are drawn in the worldview they were made for (the main world, or your boat).
+	 * PRE: Client thread; props is made.
+	 * POST: The overlay and props use your worldview.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void useView()
+	{
+		WorldView wv = viewOf(client.getLocalPlayer());
+		overlay.setView(wv.getId(), wv.getPlane());
+		props.setView(wv.getId());
+	}
+
+	/**
+	 * WHAT: Plays a Shooting Stars moment for the panel's button.
+	 * FUNCTION: Each press plays the next of STAR_DEMOS one TILE_SIZE in front of you: the sparkle, the shrink, then
+	 * the crumble.
+	 * WHY: So you can see the star effects without finding a star.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * POST: The effect plays.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void previewStar()
+	{
+		onClientThread("previewStar", () ->
+		{
+			Player player = client.getLocalPlayer();
+			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			{
+				return;
+			}
+			useView();
+			double[] face = facing();
+			LocalPoint at = player.getLocalLocation();
+			double x = at.getX() + face[0] * TILE_SIZE;
+			double y = at.getY() + face[1] * TILE_SIZE;
+			double amount = config.amount().getScale();
+			int demo = Math.floorMod(starDemo++, STAR_DEMOS);
+			if (demo == 0)
+			{
+				workplace.starSparkle(x, y, Workplaces.BIGGEST_STAR, amount);
+			}
+			else if (demo == 1)
+			{
+				workplace.starShrink(x, y, STAR_TILES, Workplaces.BIGGEST_STAR - 1, amount);
+			}
+			else
+			{
+				workplace.starCrumble(x, y, STAR_TILES, amount);
+			}
+		});
+	}
+
+	/**
+	 * WHAT: Plays a Forestry event for the panel's button.
+	 * FUNCTION: Each press plays the next of FORESTRY_DEMOS one TILE_SIZE in front of you. The roots demo also flies
+	 * a piece of anima-infused bark to you, as chopping them does.
+	 * WHY: So you can see every Forestry effect without waiting for each event to spawn.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * POST: The effect plays.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void previewForestry()
+	{
+		onClientThread("previewForestry", () ->
+		{
+			Player player = client.getLocalPlayer();
+			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			{
+				return;
+			}
+			useView();
+			double[] face = facing();
+			LocalPoint at = player.getLocalLocation();
+			double x = at.getX() + face[0] * TILE_SIZE;
+			double y = at.getY() + face[1] * TILE_SIZE;
+			Workplaces.Forestry event = FORESTRY_DEMOS[Math.floorMod(forestryDemo++, FORESTRY_DEMOS.length)];
+			playForestry(event, event == Workplaces.Forestry.RAINBOW || event == Workplaces.Forestry.RITUAL ? at.getX() : x,
+				event == Workplaces.Forestry.RAINBOW || event == Workplaces.Forestry.RITUAL ? at.getY() : y, 1, WorkplaceEffects.ANIMA_GREEN);
+			if (isRoots(event))
+			{
+				toss(ItemID.FORESTRY_CURRENCY, client.getItemDefinition(ItemID.FORESTRY_CURRENCY).getName(), 1, x, y,
+					WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.GLINT, true, client.getTickCount());
+			}
+		});
+	}
+
+	// ---- Volcanic Mine, Zalcano, Mastering Mixology and the Hallowed Sepulchre -----------------
+
+	/**
+	 * WHAT: Mining XP at the Volcanic Mine boulder or a Zalcano rock.
+	 * FUNCTION: boulderNear() or a Zalcano rock within ZALCANO_ROCK_REACH; if found, lavaRock or tephraRock plays on
+	 * the face toward you (edge()) when that minigame's switch is on.
+	 * WHY: The boulder often gives XP with no fragment, and the basket or bag fallback then replayed your last
+	 * fragment or ore on every swing. Recognising the rock stops that and gives each its own look.
+	 * PRE: Client thread; you are logged in.
+	 * POST: Particles may be added.
+	 * RETURN: true when the XP came from one of these rocks
+	 * THROWS: Nothing.
+	 */
+	private boolean heavyRockXp()
+	{
+		LocalPoint at = client.getLocalPlayer().getLocalLocation();
+		LocalPoint boulder = boulderNear();
+		if (boulder != null)
+		{
+			double[] face = edge(boulder.getX(), boulder.getY(), 1, at.getX(), at.getY());
+			rememberAmbient(WorkplaceEffects.Ambient.BOULDER, face[0], face[1], Workplaces.SMALLEST_STAR);
+			if (effectsOn() && config.volcanicMine())
+			{
+				useView();
+				workplace.lavaRock(face[0], face[1], config.amount().getScale());
+			}
+			return true;
+		}
+		GameObject rock = findObjectById(ZALCANO_ROCK_REACH, Workplaces::isZalcanoRock);
+		if (rock != null && rock.getLocalLocation() != null)
+		{
+			double[] face = edge(rock.getLocalLocation().getX(), rock.getLocalLocation().getY(), 1, at.getX(), at.getY());
+			rememberAmbient(WorkplaceEffects.Ambient.TEPHRA, face[0], face[1], Workplaces.SMALLEST_STAR);
+			if (effectsOn() && config.zalcanoEffects())
+			{
+				useView();
+				workplace.tephraRock(face[0], face[1], config.amount().getScale());
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * WHAT: The Volcanic Mine boulder near you, as an object or a floating creature.
+	 * FUNCTION: findObjectById(VOLCANIC_REACH, isBoulderObject), then findNpcById(VOLCANIC_REACH, isBoulderNpc).
+	 * WHY: The boulder is an object while attached and a creature while it floats north.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: its location, or null
+	 * THROWS: Nothing.
+	 */
+	private LocalPoint boulderNear()
+	{
+		GameObject object = findObjectById(VOLCANIC_REACH, Workplaces::isBoulderObject);
+		if (object != null && object.getLocalLocation() != null)
+		{
+			return object.getLocalLocation();
+		}
+		NPC npc = findNpcById(VOLCANIC_REACH, Workplaces::isBoulderNpc);
+		return npc == null ? null : npc.getLocalLocation();
+	}
+
+	/**
+	 * WHAT: An item arriving from a minigame station: a fragment, tephra, refined or imbued tephra, a Mixology paste
+	 * or potion, or loot from a Sepulchre coffin.
+	 * FUNCTION: Each kind is checked in turn. If it's one, its effect plays (when that minigame's switch is on) and
+	 * true is returned so it never waits to be matched to a skill:
+	 * - a fragment or tephra flies from the boulder or rock to you, and Mining XP is marked matched;
+	 * - refined tephra comes out of Zalcano's furnace like a smelted bar (smelt());
+	 * - imbued tephra flashes purple at the altar and flies to you;
+	 * - paste flies out of the mill, an unfinished potion out of the vessel, a finished one out of its machine;
+	 * - anything beside a Sepulchre coffin flies out of it with dust.
+	 * WHY: Left to the normal matching, fragments and tephra piled on the lava, potions played the plain Herblore
+	 * effect, and refined tephra, imbuing and coffins showed nothing.
+	 * PRE: Client thread. lost holds what left with it; count is how many arrived.
+	 * POST: Props, particles and pops may be added; matchedXp may be set.
+	 * RETURN: true when it was one of these
+	 * THROWS: Nothing.
+	 */
+	private boolean minigameGain(int itemId, int count, List<Integer> lost, int tick)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null)
+		{
+			return false;
+		}
+		LocalPoint at = player.getLocalLocation();
+		boolean on = effectsOn();
+		if (Workplaces.isFragment(itemId) || itemId == ItemID.ZALCANO_ORE)
+		{
+			boolean fragment = Workplaces.isFragment(itemId);
+			GameObject rock = fragment ? null : findObjectById(ZALCANO_ROCK_REACH, Workplaces::isZalcanoRock);
+			LocalPoint from = fragment ? boulderNear() : rock == null ? null : rock.getLocalLocation();
+			if (from == null)
+			{
+				return false;
+			}
+			markMatched(Skill.MINING, tick);
+			if (on && (fragment ? config.volcanicMine() : config.zalcanoEffects()))
+			{
+				flyToYou(itemId, count, from, WorkplaceEffects.ROCK_FACE, tick);
+			}
+			return true;
+		}
+		if (itemId == ItemID.ZALCANO_REFINED_ORE)
+		{
+			GameObject furnace = findObjectById(STATION_REACH, id -> id == ObjectID.ZALCANO_FURNACE);
+			if (furnace == null || furnace.getLocalLocation() == null)
+			{
+				return false;
+			}
+			if (on && config.zalcanoEffects())
+			{
+				useView();
+				smelt(itemId, lost, furnace.getLocalLocation(), at, viewOf(player).getPlane(), seconds(), config.amount().getScale());
+			}
+			return true;
+		}
+		if (itemId == ItemID.ZALCANO_IMBUED_ORE)
+		{
+			GameObject altar = findObjectById(STATION_REACH, id -> id == ObjectID.ZALCANO_ALTAR);
+			if (altar == null || altar.getLocalLocation() == null)
+			{
+				return false;
+			}
+			if (on && config.zalcanoEffects())
+			{
+				LocalPoint a = altar.getLocalLocation();
+				useView();
+				workplace.imbue(a.getX(), a.getY(), config.amount().getScale());
+				flyToYou(itemId, count, a, WorkplaceEffects.BUSH_HEIGHT, tick);
+			}
+			return true;
+		}
+		GameObject station = null;
+		Workplaces.Machine machine = null;
+		if (Workplaces.isPaste(itemId))
+		{
+			station = findObjectById(STATION_REACH, id -> id == ObjectID.MM_LAB_MILL);
+		}
+		else if (Workplaces.isUnfinishedMix(itemId))
+		{
+			station = findObjectById(STATION_REACH, Workplaces::isVessel);
+		}
+		else if (Workplaces.isFinishedMix(itemId))
+		{
+			station = findObjectById(STATION_REACH, id -> Workplaces.machine(id) != null);
+			machine = station == null ? null : machineOf(station);
+		}
+		if (station != null && station.getLocalLocation() != null)
+		{
+			if (on && config.mixologyEffects())
+			{
+				LocalPoint s = station.getLocalLocation();
+				if (machine != null)
+				{
+					useView();
+					workplace.machine(machine, s.getX(), s.getY(), config.amount().getScale());
+				}
+				flyToYou(itemId, count, s, WorkplaceEffects.MACHINE_TOP, tick);
+			}
+			return true;
+		}
+		GameObject coffin = findObjectById(COFFIN_REACH, Workplaces::isCoffin);
+		if (coffin != null && coffin.getLocalLocation() != null)
+		{
+			if (on && config.sepulchreLoot())
+			{
+				LocalPoint c = coffin.getLocalLocation();
+				useView();
+				workplace.coffin(c.getX(), c.getY(), config.amount().getScale());
+				flyToYou(itemId, count, c, WorkplaceEffects.COFFIN_LIP, tick);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * WHAT: An item handed in at a minigame station with nothing back: paste into the Mixology hopper, a finished
+	 * potion onto the conveyor, or imbued tephra thrown at Zalcano.
+	 * FUNCTION: It finds the right target, sets depositTick, and with that minigame's switch on, toss() flies the
+	 * item there. Tephra thrown at Zalcano bursts on her as it lands, TOSS_LANDS seconds later.
+	 * WHY: These give no item, so they're spotted by what left your pack beside the right thing.
+	 * PRE: Client thread. count is how many left.
+	 * POST: depositTick may be set; props, particles and a pop may be added or queued.
+	 * RETURN: true when it was one of these hand-ins
+	 * THROWS: Nothing.
+	 */
+	private boolean minigameHandIn(int itemId, int count, int tick)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null)
+		{
+			return false;
+		}
+		LocalPoint into;
+		boolean show;
+		boolean zalcano = itemId == ItemID.ZALCANO_IMBUED_ORE;
+		if (zalcano)
+		{
+			NPC boss = findNpcById(ZALCANO_REACH, Workplaces::isZalcano);
+			into = boss == null ? null : boss.getLocalLocation();
+			show = config.zalcanoEffects();
+		}
+		else if (Workplaces.isPaste(itemId) || Workplaces.isFinishedMix(itemId))
+		{
+			int target = Workplaces.isPaste(itemId) ? ObjectID.MM_LAB_HOPPER : ObjectID.MM_LAB_CONVEYOR;
+			GameObject object = findObjectById(STATION_REACH, id -> id == target);
+			into = object == null ? null : object.getLocalLocation();
+			show = config.mixologyEffects();
+		}
+		else
+		{
+			return false;
+		}
+		if (into == null)
+		{
+			return false;
+		}
+		depositTick = tick;
+		if (!effectsOn() || !show)
+		{
+			return true;
+		}
+		LocalPoint at = player.getLocalLocation();
+		double toZ = zalcano ? WorkplaceEffects.ZALCANO_CHEST : WorkplaceEffects.MACHINE_TOP;
+		toss(itemId, client.getItemDefinition(itemId).getName(), count, at.getX(), at.getY(), HAND_HEIGHT, into.getX(), into.getY(), toZ,
+			Particles.Kind.GLINT, false, tick);
+		if (zalcano)
+		{
+			double x = into.getX();
+			double y = into.getY();
+			later.add(new Later(seconds() + TOSS_LANDS, () -> workplace.zalcanoHit(x, y, config.amount().getScale())));
+		}
+		return true;
+	}
+
+	/**
+	 * WHAT: Flies an item from a station to you.
+	 * FUNCTION: toss() from (from, fromZ) to your hands, with a GLINT burst and a "+" pop.
+	 * WHY: Every minigame reward flight looks the same, so it's in one place.
+	 * PRE: Client thread; you are logged in. from is not null.
+	 * POST: Props, particles and a pop may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void flyToYou(int itemId, int count, LocalPoint from, double fromZ, int tick)
+	{
+		LocalPoint at = client.getLocalPlayer().getLocalLocation();
+		toss(itemId, client.getItemDefinition(itemId).getName(), count, from.getX(), from.getY(), fromZ, at.getX(), at.getY(),
+			HAND_HEIGHT, Particles.Kind.GLINT, true, tick);
+	}
+
+	/**
+	 * WHAT: Marks a skill's XP drop near this tick as matched.
+	 * FUNCTION: If the skill's last XP came within MATCH_TICKS of tick, matchedXp records it.
+	 * WHY: An item handled here never goes through match(), so the bag fallback must be told it was shown.
+	 * PRE: Client thread.
+	 * POST: matchedXp may be set.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void markMatched(Skill skill, int tick)
+	{
+		Integer xp = xpTick.get(skill);
+		if (xp != null && Math.abs(xp - tick) <= MATCH_TICKS)
+		{
+			matchedXp.put(skill, xp);
+		}
+	}
+
+	/**
+	 * WHAT: Which Mixology machine an object is, by its id or its current form.
+	 * FUNCTION: Workplaces.machine() on its id, then on its impostor's id.
+	 * WHY: The machines change form as they're loaded.
+	 * PRE: Client thread. object is not null.
+	 * POST: Nothing changes.
+	 * RETURN: the machine, or null
+	 * THROWS: Nothing.
+	 */
+	private Workplaces.Machine machineOf(GameObject object)
+	{
+		Workplaces.Machine machine = Workplaces.machine(object.getId());
+		if (machine != null)
+		{
+			return machine;
+		}
+		ObjectComposition def = client.getObjectDefinition(object.getId());
+		ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+		return now == null ? null : Workplaces.machine(now.getId());
+	}
+
+	/**
+	 * WHAT: Plays a minigame moment for the panel's button.
+	 * FUNCTION: Each press plays the next of MINIGAME_DEMOS one TILE_SIZE in front of you: the Volcanic Mine boulder,
+	 * a Zalcano rock, imbuing, a hit on Zalcano, each Mixology machine and a Sepulchre coffin.
+	 * WHY: So you can see these effects without going to each minigame.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * POST: The effect plays.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void previewMinigame()
+	{
+		onClientThread("previewMinigame", () ->
+		{
+			Player player = client.getLocalPlayer();
+			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			{
+				return;
+			}
+			useView();
+			double[] face = facing();
+			LocalPoint at = player.getLocalLocation();
+			double x = at.getX() + face[0] * TILE_SIZE;
+			double y = at.getY() + face[1] * TILE_SIZE;
+			double amount = config.amount().getScale();
+			switch (MINIGAME_DEMOS[Math.floorMod(minigameDemo++, MINIGAME_DEMOS.length)])
+			{
+				case "boulder":
+					workplace.lavaRock(x, y, amount);
+					break;
+				case "tephra":
+					workplace.tephraRock(x, y, amount);
+					break;
+				case "imbue":
+					workplace.imbue(x, y, amount);
+					break;
+				case "zalcano":
+					workplace.zalcanoHit(x, y, amount);
+					break;
+				case "retort":
+					workplace.machine(Workplaces.Machine.RETORT, x, y, amount);
+					break;
+				case "agitator":
+					workplace.machine(Workplaces.Machine.AGITATOR, x, y, amount);
+					break;
+				case "alembic":
+					workplace.machine(Workplaces.Machine.ALEMBIC, x, y, amount);
+					break;
+				default:
+					workplace.coffin(x, y, amount);
+					break;
+			}
+		});
+	}
+
+	// ---- Lucky finds and in-between effects ------------------------------------------------
+
+	/**
+	 * WHAT: Notices a nest falling from the tree you're chopping.
+	 * FUNCTION: The item must appear within NEST_REACH of you, within NEST_TICKS of your last Woodcutting XP, and be
+	 * a nest (Workplaces.isNest). Leaves fall from the tree you were chopping (or from above the nest if it isn't
+	 * known), and a clue nest also gets the clue flourish.
+	 * WHY: Nests drop on the ground with only a sound; this makes the surprise visible.
+	 * PRE: Client thread.
+	 * POST: Particles may be added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onItemSpawned(ItemSpawned event)
+	{
+		safely("onItemSpawned", () ->
+		{
+			TileItem item = event.getItem();
+			Tile tile = event.getTile();
+			Integer chopped = xpTick.get(Skill.WOODCUTTING);
+			int tick = client.getTickCount();
+			if (item == null || tile == null || tile.getLocalLocation() == null || chopped == null || tick - chopped > NEST_TICKS
+				|| !effectsOn() || !config.birdNests())
+			{
+				return;
+			}
+			String name = client.getItemDefinition(item.getId()).getName();
+			LocalPoint p = tile.getLocalLocation();
+			if (!Workplaces.isNest(name) || !near(p, NEST_REACH))
+			{
+				return;
+			}
+			double[] tree = sourceActivity == Activity.WOODCUTTING && sourceSeen != null && tick - sourceTick <= SOURCE_TICKS
+				? sourceSeen : null;
+			useView();
+			workplace.nestFall(tree != null ? tree[SEEN_MID_X] : p.getX(), tree != null ? tree[SEEN_MID_Y] : p.getY(), p.getX(), p.getY(),
+				config.amount().getScale());
+			if (Workplaces.isClueFind(name) && config.clueFinds())
+			{
+				LocalPoint at = client.getLocalPlayer().getLocalLocation();
+				workplace.clueFind(at.getX(), at.getY(), config.amount().getScale());
+			}
+		});
+	}
+
+	/**
+	 * WHAT: A clue found while skilling arrives in your pack.
+	 * FUNCTION: With clueFinds on, and while you're skilling (an XP drop within MATCH_TICKS, or you're mid-action),
+	 * the skill's XP is marked matched, the gold flourish plays at you and a pop names the clue.
+	 * WHY: A clue geode, bottle or scroll box is a moment worth noticing; left alone it landed on an ore pile.
+	 * PRE: Client thread. count is how many arrived; name is the item's name.
+	 * POST: matchedXp may be set; particles and a pop may be added.
+	 * RETURN: true when it was shown here, so it isn't matched again
+	 * THROWS: Nothing.
+	 */
+	private boolean clueFind(int itemId, String name, int count, int tick)
+	{
+		Player player = client.getLocalPlayer();
+		if (!effectsOn() || !config.clueFinds() || player == null || player.getLocalLocation() == null)
+		{
+			return false;
+		}
+		Skill skill = skillNear(tick);
+		if (skill == null && player.getAnimation() == NOT_ANIMATING)
+		{
+			// Not skilling: a bank withdrawal or a trade, not a find.
+			return false;
+		}
+		if (skill != null)
+		{
+			markMatched(skill, tick);
+		}
+		LocalPoint at = player.getLocalLocation();
+		useView();
+		workplace.clueFind(at.getX(), at.getY(), config.amount().getScale());
+		if (config.itemPops())
+		{
+			overlay.addPop(new EffectsOverlay.Pop(itemId, "+" + Math.max(1, count) + " " + name, at.getX(), at.getY(),
+				viewOf(player).getPlane(), seconds()));
+		}
+		return true;
+	}
+
+	/**
+	 * WHAT: Celebrates a new pet. The game uses the same message for skilling and boss pets, so both count.
+	 * FUNCTION: A game message that Workplaces.isPetMessage() recognises plays petMoment at you, then again
+	 * PET_ENCORE_SECONDS later, with a PET_TEXT pop, when petMoments is on.
+	 * WHY: The game only says it in chat; the rarest drop in skilling deserves more.
+	 * PRE: Client thread.
+	 * POST: Particles and a pop may be added and an encore queued.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		safely("onChatMessage", () ->
+		{
+			if (event.getType() != ChatMessageType.GAMEMESSAGE || !Workplaces.isPetMessage(event.getMessage()) || !effectsOn()
+				|| !config.petMoments())
+			{
+				return;
+			}
+			petMoment();
+		});
+	}
+
+	/**
+	 * WHAT: Plays the pet moment at you, with an encore and a pop.
+	 * FUNCTION: petMoment() from WorkplaceEffects now and PET_ENCORE_SECONDS later (where you are then), and a
+	 * PET_TEXT pop over you if item pops are on.
+	 * WHY: Shared by the real pet message and the panel's preview.
+	 * PRE: Client thread.
+	 * POST: Particles and a pop may be added and an encore queued.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void petMoment()
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null)
+		{
+			return;
+		}
+		LocalPoint at = player.getLocalLocation();
+		useView();
+		workplace.petMoment(at.getX(), at.getY(), config.amount().getScale());
+		later.add(new Later(seconds() + PET_ENCORE_SECONDS, () ->
+		{
+			Player now = client.getLocalPlayer();
+			if (now != null && now.getLocalLocation() != null && effectsOn())
+			{
+				workplace.petMoment(now.getLocalLocation().getX(), now.getLocalLocation().getY(), config.amount().getScale());
+			}
+		}));
+		if (config.itemPops())
+		{
+			overlay.addPop(new EffectsOverlay.Pop(NO_ITEM, PET_TEXT, at.getX(), at.getY(), viewOf(player).getPlane(), seconds()));
+		}
+	}
+
+	/**
+	 * WHAT: Remembers the spot you're working, for the in-between effect.
+	 * FUNCTION: It stores the kind, the spot, the star's size and the time.
+	 * WHY: workplaceAmbient() keeps a gentle effect going there between XP drops.
+	 * PRE: Client thread. kind is not null; tier is a star's size, or any value for other kinds.
+	 * POST: The spot is remembered.
+	 * RETURN: Nothing.
+	 * THROWS: NullPointerException if kind is null.
+	 */
+	private void rememberAmbient(WorkplaceEffects.Ambient kind, double x, double y, int tier)
+	{
+		ambientKind = java.util.Objects.requireNonNull(kind, "kind");
+		ambientX = x;
+		ambientY = y;
+		ambientTier = tier;
+		ambientTime = seconds();
+	}
+
+	/**
+	 * WHAT: A gentle effect at the star, roots, boulder or Zalcano rock you're working, between XP drops.
+	 * FUNCTION: Every AMBIENT_EVERY_TICKS ticks, while you're mid-action within AMBIENT_REACH of the spot and within
+	 * AMBIENT_SECONDS of the last XP there, WorkplaceEffects.ambient() plays if that place's switch is on.
+	 * WHY: XP comes every few ticks; this keeps the spot alive in the gaps, the same way the skills' own in-between
+	 * effects do.
+	 * PRE: Client thread; called every tick.
+	 * POST: Particles may be added; the spot may be forgotten.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void workplaceAmbient(Player player, int tick)
+	{
+		WorkplaceEffects.Ambient kind = ambientKind;
+		if (kind == null || tick % AMBIENT_EVERY_TICKS != 0 || !effectsOn())
+		{
+			return;
+		}
+		if (seconds() - ambientTime > AMBIENT_SECONDS || !withinTiles(ambientX, ambientY, AMBIENT_REACH))
+		{
+			ambientKind = null;
+			return;
+		}
+		if (player.getAnimation() == NOT_ANIMATING || !ambientOn(kind))
+		{
+			return;
+		}
+		useView();
+		workplace.ambient(kind, ambientX, ambientY, ambientTier, config.amount().getScale());
+	}
+
+	/**
+	 * WHAT: Whether a place's in-between effect is switched on.
+	 * FUNCTION: A star follows starSparkle, roots forestryEvents, the boulder volcanicMine and a Zalcano rock
+	 * zalcanoEffects.
+	 * WHY: Turning a place's effect off should quiet it completely, gaps included.
+	 * PRE: kind is not null.
+	 * POST: Nothing changes.
+	 * RETURN: true when it may play
+	 * THROWS: NullPointerException if kind is null.
+	 */
+	private boolean ambientOn(WorkplaceEffects.Ambient kind)
+	{
+		switch (java.util.Objects.requireNonNull(kind, "kind"))
+		{
+			case STAR:
+				return config.starSparkle();
+			case ROOTS:
+			case GLOWING_ROOTS:
+				return config.forestryEvents();
+			case BOULDER:
+				return config.volcanicMine();
+			default:
+				return config.zalcanoEffects();
+		}
+	}
+
+	/**
+	 * WHAT: Whether a spot is within some tiles of you, as the crow flies.
+	 * FUNCTION: The distance from you in local units, divided by TILE_SIZE, compared with reach.
+	 * WHY: Remembered spots are stored as numbers, not LocalPoints.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: true when within reach (false when you're not in the world)
+	 * THROWS: Nothing.
+	 */
+	private boolean withinTiles(double x, double y, int reach)
+	{
+		Player player = client.getLocalPlayer();
+		LocalPoint at = player == null ? null : player.getLocalLocation();
+		return at != null && Math.hypot(at.getX() - x, at.getY() - y) / TILE_SIZE <= reach;
+	}
+
+	/**
+	 * WHAT: Plays a lucky find for the panel's button.
+	 * FUNCTION: Each press plays the next of LUCKY_DEMOS: a nest falling in front of you, a clue find, then a pet.
+	 * WHY: Nests, clues and pets are rare; this is the only easy way to see them.
+	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * POST: The effect plays.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void previewLucky()
+	{
+		onClientThread("previewLucky", () ->
+		{
+			Player player = client.getLocalPlayer();
+			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			{
+				return;
+			}
+			useView();
+			double[] face = facing();
+			LocalPoint at = player.getLocalLocation();
+			double x = at.getX() + face[0] * TILE_SIZE;
+			double y = at.getY() + face[1] * TILE_SIZE;
+			double amount = config.amount().getScale();
+			int demo = Math.floorMod(luckyDemo++, LUCKY_DEMOS);
+			if (demo == 0)
+			{
+				workplace.nestFall(x, y, x, y, amount);
+			}
+			else if (demo == 1)
+			{
+				workplace.clueFind(at.getX(), at.getY(), amount);
+			}
+			else
+			{
+				petMoment();
+			}
+		});
+	}
+
 	// ---- Panel actions (called on the Swing thread) ----------------------------------------
 
 	/**
@@ -4544,6 +6153,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		piles.clear();
 		lastPile = null;
 		lastActivity = null;
+		starGone = null;
 		status = "";
 		statusCount = 0;
 		refreshPanel();

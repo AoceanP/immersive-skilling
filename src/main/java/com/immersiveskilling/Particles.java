@@ -95,6 +95,8 @@ final class Particles
 		double age;
 		// The colour of a ripple or glow, as 0xRRGGBB.
 		int rgb;
+		// True when a tinted burst gave this mote, glint or magic particle its own colour in rgb.
+		boolean tinted;
 		// How fast it tumbles, and how big it's drawn.
 		final double spin;
 		final float size;
@@ -246,6 +248,33 @@ final class Particles
 		Particle p = new Particle(kind, x, y, z, 0, 0, 0, 0, life, 0, size);
 		p.rgb = rgb;
 		live.add(p);
+	}
+
+	/**
+	 * WHAT: The same spray as burst(), but every new particle is drawn in one colour.
+	 * FUNCTION: It remembers how many particles were alive, runs burst(), then sets rgb and tinted on each one that
+	 * burst() just added to the end of the list.
+	 * WHY: Stars need golden glints, Forestry needs green anima and yellow pollen; the look and motion stay the same,
+	 * only the colour changes. The overlay tints MOTE, GLINT and MAGIC; other kinds keep their own colour.
+	 * PRE: Client thread. rgb is 0xRRGGBB. n and amount are as for burst().
+	 * POST: New tinted particles are added, up to MAX_PARTICLES.
+	 * RETURN: Nothing.
+	 * THROWS: IllegalArgumentException if kind is null, RIPPLE or GLOW (those are single shapes made by single()).
+	 */
+	void burst(Kind kind, double x, double y, double z, int n, double amount, int rgb)
+	{
+		if (kind == null || kind == Kind.RIPPLE || kind == Kind.GLOW)
+		{
+			throw new IllegalArgumentException("A tinted burst needs a spray kind, not " + kind);
+		}
+		int before = live.size();
+		burst(kind, x, y, z, n, amount);
+		for (int i = before; i < live.size(); i++)
+		{
+			Particle p = live.get(i);
+			p.rgb = rgb;
+			p.tinted = true;
+		}
 	}
 
 	/**
