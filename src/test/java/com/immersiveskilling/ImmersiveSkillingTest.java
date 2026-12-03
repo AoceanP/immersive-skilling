@@ -74,10 +74,14 @@ public class ImmersiveSkillingTest
 	@Test
 	public void smithingDependsOnWhereYouStand()
 	{
-		assertEquals("A bar at a furnace is smelting", Activity.SMELTING, Activity.classify(Skill.SMITHING, "Steel bar", true, false));
-		assertEquals("An item at an anvil is smithing", Activity.SMITHING, Activity.classify(Skill.SMITHING, "Steel platebody", false, true));
-		assertNull("A bar away from a furnace shows nothing", Activity.classify(Skill.SMITHING, "Steel bar", false, true));
-		assertNull("An item away from an anvil shows nothing", Activity.classify(Skill.SMITHING, "Steel platebody", false, false));
+		assertEquals("A bar at a furnace is smelting", Activity.SMELTING, Activity.classify(Skill.SMITHING, "Steel bar",
+			true, false));
+		assertEquals("An item at an anvil is smithing", Activity.SMITHING, Activity.classify(Skill.SMITHING,
+			"Steel platebody", false, true));
+		assertNull("A bar away from a furnace shows nothing", Activity.classify(Skill.SMITHING, "Steel bar",
+			false, true));
+		assertNull("An item away from an anvil shows nothing", Activity.classify(Skill.SMITHING, "Steel platebody",
+			false, false));
 		assertTrue(Activity.SMELTING.isHot());
 		assertTrue(Activity.SMITHING.isHot());
 	}
@@ -158,7 +162,8 @@ public class ImmersiveSkillingTest
 		assertEquals("superheat", Activity.spell("Steel bar", Arrays.asList("Iron ore", "Coal", "Nature rune")));
 		assertEquals("plank", Activity.spell("Oak plank", Arrays.asList("Oak logs", "Astral rune", "Nature rune")));
 		assertEquals("plank", Activity.spell("Plank", Arrays.asList("Logs", "Astral rune")));
-		assertEquals("bolts", Activity.spell("Ruby bolts (e)", Arrays.asList("Ruby bolts", "Cosmic rune", "Blood rune")));
+		assertEquals("bolts", Activity.spell("Ruby bolts (e)", Arrays.asList("Ruby bolts", "Cosmic rune",
+			"Blood rune")));
 		assertEquals("enchant", Activity.spell("Ring of recoil", Arrays.asList("Sapphire ring", "Cosmic rune")));
 		assertEquals("enchant", Activity.spell("Games necklace(8)", Arrays.asList("Emerald necklace", "Cosmic rune")));
 		assertEquals("string", Activity.spell("Sapphire amulet", Arrays.asList("Sapphire amulet (u)", "Astral rune")));
@@ -179,11 +184,13 @@ public class ImmersiveSkillingTest
 	public void agilityAndConstruction()
 	{
 		assertEquals(Activity.CONSTRUCTION, Activity.classifyUsed(Skill.CONSTRUCTION, "Oak plank"));
-		assertNull("Nails go too, but the plank is what you see", Activity.classifyUsed(Skill.CONSTRUCTION, "Steel nails"));
+		assertNull("Nails go too, but the plank is what you see", Activity.classifyUsed(Skill.CONSTRUCTION,
+			"Steel nails"));
 		assertEquals("-4 Oak plank", ImmersiveSkillingPlugin.popText(Activity.CONSTRUCTION, 4, "Oak plank"));
 		assertEquals("+46 Agility XP", ImmersiveSkillingPlugin.agilityText(46));
 		assertEquals("+1,140 Agility XP", ImmersiveSkillingPlugin.agilityText(1140));
-		assertTrue(ImmersiveSkillingPlugin.isShown(Skill.AGILITY) && ImmersiveSkillingPlugin.isShown(Skill.CONSTRUCTION));
+		assertTrue(ImmersiveSkillingPlugin.isShown(Skill.AGILITY)
+			&& ImmersiveSkillingPlugin.isShown(Skill.CONSTRUCTION));
 	}
 
 	@Test
@@ -349,7 +356,8 @@ public class ImmersiveSkillingTest
 		}
 		assertEquals(PileLayout.LAYER_HEIGHT, PileLayout.slot(PileLayout.Shape.STACK, 4, 10)[2]);
 		assertEquals(PileLayout.LAYER_HEIGHT * 3, PileLayout.slot(PileLayout.Shape.STACK, 9, 10)[2]);
-		assertTrue(Math.abs(PileLayout.slot(PileLayout.Shape.STACK, 0, 10)[0]) > Math.abs(PileLayout.slot(PileLayout.Shape.STACK, 0, 6)[0]));
+		assertTrue(Math.abs(PileLayout.slot(PileLayout.Shape.STACK, 0,
+			10)[0]) > Math.abs(PileLayout.slot(PileLayout.Shape.STACK, 0, 6)[0]));
 	}
 
 	@Test
@@ -408,7 +416,8 @@ public class ImmersiveSkillingTest
 			for (int i = 0; i < 12; i++)
 			{
 				int[] s = PileLayout.slot(shape, Math.min(i, 9), 10);
-				double reach = Math.hypot(s[0], s[1]) * ImmersiveSkillingPlugin.BOAT_SPREAD + ImmersiveSkillingPlugin.BOAT_PILE_BACK;
+				double reach = Math.hypot(s[0],
+					s[1]) * ImmersiveSkillingPlugin.BOAT_SPREAD + ImmersiveSkillingPlugin.BOAT_PILE_BACK;
 				assertTrue(shape + " slot " + i + " reaches " + reach, reach < 64);
 			}
 		}
@@ -443,14 +452,18 @@ public class ImmersiveSkillingTest
 	@Test
 	public void pilesAreKeptPerResource()
 	{
-		String treeA = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 10 * 128 + 64, 10 * 128 + 64, 0, -1);
-		String treeB = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 13 * 128 + 64, 10 * 128 + 64, 0, -1);
+		String treeA = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 10 * 128 + 64,
+			10 * 128 + 64, 0, -1);
+		String treeB = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 13 * 128 + 64,
+			10 * 128 + 64, 0, -1);
 		assertFalse("Two trees, two piles", treeA.equals(treeB));
 		assertEquals("The same tree, the same pile", treeA,
 			ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 10 * 128 + 70, 10 * 128 + 50, 0, -1));
 		assertFalse("A rock on that tile is its own pile",
-			treeA.equals(ImmersiveSkillingPlugin.pileKey(Activity.MINING, false, 1, 10 * 128 + 64, 10 * 128 + 64, 0, -1)));
-		assertEquals("On a boat, one pile on your tile", ImmersiveSkillingPlugin.pileKey(Activity.FISHING, true, 1, 1, 1, 0, 3),
+			treeA.equals(ImmersiveSkillingPlugin.pileKey(Activity.MINING, false, 1, 10 * 128 + 64,
+			10 * 128 + 64, 0, -1)));
+		assertEquals("On a boat, one pile on your tile", ImmersiveSkillingPlugin.pileKey(Activity.FISHING, true, 1,
+			1, 1, 0, 3),
 			ImmersiveSkillingPlugin.pileKey(Activity.FISHING, true, 1, 900, 900, 0, 3));
 		assertTrue(ImmersiveSkillingPlugin.MAX_PILES >= 2 && ImmersiveSkillingPlugin.WALK_AWAY_TILES >= 5);
 	}
@@ -459,9 +472,11 @@ public class ImmersiveSkillingTest
 	public void potionSipsArentHerblore()
 	{
 		assertTrue(ImmersiveSkillingPlugin.isSip("Prayer potion(3)", java.util.Arrays.asList("Prayer potion(4)")));
-		assertTrue("The last dose leaves a vial", ImmersiveSkillingPlugin.isSip("Vial", java.util.Arrays.asList("Super restore(1)")));
+		assertTrue("The last dose leaves a vial", ImmersiveSkillingPlugin.isSip("Vial",
+			java.util.Arrays.asList("Super restore(1)")));
 		assertFalse("Making a potion from an unfinished one is Herblore",
-			ImmersiveSkillingPlugin.isSip("Prayer potion(3)", java.util.Arrays.asList("Ranarr potion (unf)", "Snape grass")));
+			ImmersiveSkillingPlugin.isSip("Prayer potion(3)", java.util.Arrays.asList("Ranarr potion (unf)",
+			"Snape grass")));
 		assertFalse(ImmersiveSkillingPlugin.isSip("Yew longbow (u)", java.util.Arrays.asList("Yew logs")));
 		assertFalse(ImmersiveSkillingPlugin.isSip(null, null));
 	}
@@ -469,7 +484,8 @@ public class ImmersiveSkillingTest
 	@Test
 	public void skillsThatTakeAnyItemWaitForTheTick()
 	{
-		assertTrue(ImmersiveSkillingPlugin.takesAnyItem(Skill.HERBLORE) && ImmersiveSkillingPlugin.takesAnyItem(Skill.FLETCHING));
+		assertTrue(ImmersiveSkillingPlugin.takesAnyItem(Skill.HERBLORE)
+			&& ImmersiveSkillingPlugin.takesAnyItem(Skill.FLETCHING));
 		assertFalse("Logs are only logs", ImmersiveSkillingPlugin.takesAnyItem(Skill.WOODCUTTING));
 		assertTrue(ImmersiveSkillingPlugin.WORN_TICKS >= 1);
 	}
@@ -562,12 +578,14 @@ public class ImmersiveSkillingTest
 	public void rareLogUnlocksAchievements()
 	{
 		RareLog log = new RareLog();
-		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.FIRST_GLEAM), log.record("Woodcutting", "Yew logs", 1));
+		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.FIRST_GLEAM), log.record("Woodcutting",
+			"Yew logs", 1));
 		for (int i = 0; i < 3; i++)
 		{
 			assertTrue(log.record("Woodcutting", "Yew logs", 2 + i).isEmpty());
 		}
-		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.LUCKY_FIVE), log.record("Fishing", "Raw lobster", 9));
+		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.LUCKY_FIVE), log.record("Fishing",
+			"Raw lobster", 9));
 		assertEquals(2, log.skills());
 		assertEquals(4, log.count("Woodcutting"));
 		assertEquals("Newest first", "Raw lobster", log.recent().get(0).item);
@@ -696,10 +714,13 @@ public class ImmersiveSkillingTest
 		{
 		};
 		assertTrue(c.enabled() && c.logPile() && c.woodChips() && c.catchBasket() && c.splashes() && c.oreChunks()
-			&& c.dustSparks() && c.hotMetal() && c.forgeSparks() && c.fletchedItem() && c.shavings() && c.itemPops() && c.showPanel());
-		assertTrue("1.1 skills are on too", c.tossedLog() && c.fireEmbers() && c.runeBurst() && c.runeGlints() && c.lootFlight()
+			&& c.dustSparks() && c.hotMetal() && c.forgeSparks() && c.fletchedItem() && c.shavings() && c.itemPops()
+				&& c.showPanel());
+		assertTrue("1.1 skills are on too", c.tossedLog() && c.fireEmbers() && c.runeBurst() && c.runeGlints()
+			&& c.lootFlight()
 			&& c.lootGlints() && c.herbItem() && c.bubbles());
-		assertTrue("The newest skills are on too", c.craftedItem() && c.craftGlints() && c.offeredBone() && c.prayerLight()
+		assertTrue("The newest skills are on too", c.craftedItem() && c.craftGlints() && c.offeredBone()
+			&& c.prayerLight()
 			&& c.alchFlash() && c.alchCoins() && c.harvestPile() && c.soilPuffs() && c.huntCatch() && c.huntPuffs()
 			&& c.landingDust() && c.agilityPops() && c.plankFlight() && c.buildDust());
 		assertEquals(ImmersiveSkillingConfig.PileSize.MEDIUM, c.pileSize());
@@ -711,7 +732,8 @@ public class ImmersiveSkillingTest
 			assertEquals(i + 1, sizes[i].getCount());
 			assertEquals(String.valueOf(i + 1), sizes[i].toString());
 		}
-		assertEquals("sizes saved before 1.5.3 still load", 3, ImmersiveSkillingConfig.PileSize.valueOf("SMALL").getCount());
+		assertEquals("sizes saved before 1.5.3 still load", 3,
+			ImmersiveSkillingConfig.PileSize.valueOf("SMALL").getCount());
 		assertEquals(10, ImmersiveSkillingConfig.PileSize.valueOf("LARGE").getCount());
 		assertEquals(ImmersiveSkillingConfig.Amount.NORMAL, c.amount());
 		assertEquals(ImmersiveSkillingConfig.ClearWhen.WALK_AWAY, c.clearWhen());
@@ -728,7 +750,8 @@ public class ImmersiveSkillingTest
 		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.FISHING, "Fish sack"));
 		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.MINING, "Open coal bag"));
 		assertTrue(ImmersiveSkillingPlugin.isBag(Skill.MINING, "Gem bag"));
-		assertFalse("A barrel isn't a woodcutting bag", ImmersiveSkillingPlugin.isBag(Skill.WOODCUTTING, "Fish barrel"));
+		assertFalse("A barrel isn't a woodcutting bag", ImmersiveSkillingPlugin.isBag(Skill.WOODCUTTING,
+			"Fish barrel"));
 		assertFalse(ImmersiveSkillingPlugin.isBag(Skill.MINING, "Rune pickaxe"));
 		assertFalse(ImmersiveSkillingPlugin.isBag(Skill.FISHING, null));
 	}
@@ -744,7 +767,8 @@ public class ImmersiveSkillingTest
 	@Test
 	public void versionMatchesTheHubProperties() throws java.io.IOException
 	{
-		String props = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("runelite-plugin.properties")),
+		String props = new String(
+			java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("runelite-plugin.properties")),
 			java.nio.charset.StandardCharsets.UTF_8);
 		assertTrue("Bump ImmersiveSkillingPlugin.PLUGIN_VERSION with the release",
 			props.contains("version=" + ImmersiveSkillingPlugin.PLUGIN_VERSION));
@@ -765,7 +789,8 @@ public class ImmersiveSkillingTest
 	{
 		// Forgetting them on LOADING made the first item after every region load play nothing.
 		String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
-			"src/main/java/com/immersiveskilling/ImmersiveSkillingPlugin.java")), java.nio.charset.StandardCharsets.UTF_8);
+			"src/main/java/com/immersiveskilling/ImmersiveSkillingPlugin.java")),
+			java.nio.charset.StandardCharsets.UTF_8);
 		int start = src.indexOf("public void onGameStateChanged(");
 		String body = src.substring(start, src.indexOf("public void onStatChanged(", start));
 		int loading = body.indexOf("GameState.LOADING");
@@ -795,7 +820,8 @@ public class ImmersiveSkillingTest
 		assertEquals("deliver", Activity.sailing("Crate of fish (Port Sarim)", Collections.emptyList(), true));
 		assertNull("Picking crates up gives no XP and isn't a delivery",
 			Activity.sailing("Crate of fish (Port Sarim)", Collections.emptyList(), false));
-		assertNull("Anything else with Sailing XP is left alone", Activity.sailing("Coins", Arrays.asList("Shark"), false));
+		assertNull("Anything else with Sailing XP is left alone", Activity.sailing("Coins",
+			Arrays.asList("Shark"), false));
 		assertNull(Activity.sailing(null, null, false));
 		assertTrue("Sorting waits for the tick's gear swaps", ImmersiveSkillingPlugin.takesAnyItem(Skill.SAILING));
 	}
@@ -876,7 +902,8 @@ public class ImmersiveSkillingTest
 		assertTrue("Deposits are mined", ImmersiveSkillingPlugin.hasAction(new String[]{"Mine"},
 			ImmersiveSkillingPlugin.actionsFor(Activity.MINING)));
 		assertNull("Fishing spots are found another way", ImmersiveSkillingPlugin.actionsFor(Activity.FISHING));
-		assertEquals("Phren bark", Activity.WOODCUTTING, Activity.classify(Skill.WOODCUTTING, "Phren bark", false, false));
+		assertEquals("Phren bark", Activity.WOODCUTTING, Activity.classify(Skill.WOODCUTTING, "Phren bark",
+			false, false));
 		assertEquals(Activity.MINING, Activity.classify(Skill.MINING, "Corrupted ore", false, false));
 	}
 
@@ -935,7 +962,8 @@ public class ImmersiveSkillingTest
 		assertNull(Activity.classify(Skill.FARMING, "Empty plant pot", false, false));
 		assertEquals(Activity.FARMING, Activity.classify(Skill.FARMING, "Grimy ranarr weed", false, false));
 		assertTrue(Activity.isCleanedHerb("Ranarr weed", Arrays.asList("Grimy ranarr weed")));
-		assertFalse("making a potion isn't cleaning", Activity.isCleanedHerb("Ranarr potion (unf)", Arrays.asList("Ranarr weed", "Vial of water")));
+		assertFalse("making a potion isn't cleaning", Activity.isCleanedHerb("Ranarr potion (unf)",
+			Arrays.asList("Ranarr weed", "Vial of water")));
 		assertFalse(Activity.isCleanedHerb(null, null));
 	}
 

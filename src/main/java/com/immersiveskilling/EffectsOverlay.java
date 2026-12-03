@@ -109,7 +109,8 @@ class EffectsOverlay extends Overlay
 
 		/**
 		 * WHAT: Makes a pop.
-		 * FUNCTION: It stores the item, text, spot, floor and start time.
+		 * FUNCTION: It stores the item, text, spot, floor and start time. The floor is kept for reference only:
+		 * drawing uses the overlay's current floor from setView().
 		 * WHY: The plugin makes one each time you get something, and for level-ups, Agility XP and rare moments.
 		 * PRE: itemId is the item to show, or -1 for text only. (x, y) are local units; start is in seconds.
 		 * POST: The pop exists; it shows once addPop() is called.
@@ -161,7 +162,7 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: The overlay's particle system.
-	 * FUNCTION: return particles; every effect adds its particles to this one list.
+	 * FUNCTION: It hands back the one shared particle system that every effect adds to.
 	 * WHY: Every effect in the plugin adds its particles here, so there is exactly one list being drawn.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -204,10 +205,11 @@ class EffectsOverlay extends Overlay
 	 * PRE: Client thread.
 	 * POST: The pop is showing.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if pop is null.
 	 */
 	void addPop(Pop pop)
 	{
+		Checks.notNull(pop, "pop");
 		if (pops.size() >= MAX_POPS)
 		{
 			pops.remove(0);
@@ -220,8 +222,7 @@ class EffectsOverlay extends Overlay
 	 * WHAT: The lowest free row for a new pop.
 	 * FUNCTION: It collects the rows used by pops that started within TOGETHER_SECONDS, then counts up from 0 to
 	 * the first free row.
-	 * WHY: Pops that arrive together stack upward in neat rows instead of overlapping. Kept static so it can be
-	 * tested.
+	 * WHY: Pops that arrive together stack upward in neat rows instead of overlapping. Kept static so it can be tested.
 	 * PRE: pops are the pops showing now; start is the new pop's start time.
 	 * POST: Nothing changes.
 	 * RETURN: the row number, 0 being the lowest
@@ -295,24 +296,24 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: Replaces the pile labels.
-	 * FUNCTION: pileLabels = labels; it swaps in the whole new list in one go.
-	 * WHY: Called every game tick by the plugin. The field is volatile and replaced whole, so drawing always sees a
-	 * complete list.
+	 * FUNCTION: It swaps in the whole new list in one go, so drawing never sees a half-built list.
+	 * WHY: Called every game tick by the plugin. The field is volatile and replaced whole, so drawing always sees
+	 * a complete list.
 	 * PRE: labels is not null (it may be empty).
 	 * POST: Hovering uses the new labels.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if labels is null (pass an empty list for none).
 	 */
 	void setPileLabels(List<PileLabel> labels)
 	{
-		pileLabels = labels;
+		pileLabels = Checks.notNull(labels, "labels");
 	}
 
 	/**
 	 * WHAT: Draws the count for the pile under your mouse.
-	 * FUNCTION: It gets the mouse position and, for each pile, projects it to the screen. If the mouse is within
-	 * HOVER_PIXELS, it draws the text centred above the pile in yellow with a black shadow, then stops so only one
-	 * shows.
+	 * FUNCTION: It gets the mouse position and, for each pile, projects it to the screen. If the mouse is
+	 * within HOVER_PIXELS, it draws the text centred above the pile in yellow with a black shadow, then stops
+	 * so only one shows.
 	 * WHY: Pile polish: hover a pile to see how much you've gathered there.
 	 * PRE: Client thread, while rendering.
 	 * POST: At most one label is drawn.
@@ -349,8 +350,8 @@ class EffectsOverlay extends Overlay
 	 * FUNCTION: dt is the time since the last frame, from System.nanoTime(), and particles.update(dt) moves
 	 * everything by that much. If there are no particles, pops or labels it returns straight away. Otherwise it
 	 * draws every particle, draws pops younger than POP_SECONDS (removing older ones), and then the pile label.
-	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth whatever the frame
-	 * rate is.
+	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth whatever the
+	 * frame rate is.
 	 * PRE: Client thread. g is the game's graphics.
 	 * POST: Particles have moved and finished pops are gone.
 	 * RETURN: null, because this overlay doesn't take up a box of its own
@@ -362,7 +363,8 @@ class EffectsOverlay extends Overlay
 		long nanos = System.nanoTime();
 		double dt = lastNanos == 0 ? 0 : (nanos - lastNanos) / 1e9;
 		lastNanos = nanos;
-		particles.update(dt);
+		// Guarded like the drawing below, so a bad frame time costs one frame, never the overlay.
+		guardedDraw(g, () -> particles.update(dt));
 		List<PileLabel> labels = pileLabels;
 		if (particles.getLive().isEmpty() && pops.isEmpty() && labels.isEmpty())
 		{
@@ -394,22 +396,13 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
-	 * WHAT: Turns a spot in the world into a spot on the screen.
-	 * FUNCTION: Perspective.localToCanvas() turns a world spot and height into a spot on your screen.
-	 * WHY: Everything the overlay draws lives in the world but is painted on the flat screen.
-	 * PRE: Client thread. (x, y) are local units; z is the height above the ground.
-	 * POST: Nothing changes.
-	 * RETURN: the screen point, or null when it's off screen or behind the camera
-	 * THROWS: Nothing.
-	 */
-	/**
 	 * WHAT: Draws one thing, and puts the drawing settings back afterwards even if it fails.
-	 * FUNCTION: It saves g's transform, composite (transparency), paint and stroke, runs draw inside a try, and restores
-	 * all four in finally. A RuntimeException is logged at debug level and that one thing is skipped.
+	 * FUNCTION: It saves g's transform, composite (transparency), paint and stroke, runs draw inside a try, and
+	 * restores all four in finally. A RuntimeException is logged at debug level and that one thing is skipped.
 	 * WHY: Drawing changes those settings as it goes; if one particle failed halfway, every later one would be drawn
 	 * moved, tinted or see-through. This keeps one bad particle from spoiling the frame.
 	 * PRE: Client thread, while rendering.
-	 * POST: g's settings are as they were before.
+	 * POST: g's transform, composite, paint and stroke are as they were before. (The font is not restored.)
 	 * RETURN: Nothing.
 	 * THROWS: Nothing; RuntimeExceptions are caught.
 	 */
@@ -436,6 +429,15 @@ class EffectsOverlay extends Overlay
 		}
 	}
 
+	/**
+	 * WHAT: Turns a spot in the world into a spot on the screen.
+	 * FUNCTION: Perspective.localToCanvas() turns a world spot and height into a spot on your screen.
+	 * WHY: Everything the overlay draws lives in the world but is painted on the flat screen.
+	 * PRE: Client thread. (x, y) are local units; z is the height above the ground.
+	 * POST: Nothing changes.
+	 * RETURN: the screen point, or null when it's off screen or behind the camera
+	 * THROWS: Nothing.
+	 */
 	private Point project(double x, double y, double z)
 	{
 		LocalPoint lp = new LocalPoint((int) x, (int) y, view);
@@ -453,7 +455,8 @@ class EffectsOverlay extends Overlay
 	 */
 	private static Color colour(int rgb, double alpha)
 	{
-		return new Color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int) Math.round(255 * Math.max(0, Math.min(1, alpha))));
+		return new Color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int) Math.round(255 * Math.max(0,
+			Math.min(1, alpha))));
 	}
 
 	/** How strong a tinted particle's soft halo is, from 0 to 1. */
@@ -488,9 +491,14 @@ class EffectsOverlay extends Overlay
 	static final double MAGIC_CORE_ALPHA = 240 / (double) CHANNEL_MAX;
 
 	/**
-	 * WHAT: A colour moved part of the way toward white.
-	 * FUNCTION: Each channel c becomes c + (CHANNEL_MAX - c) * LIGHTEN, then they are packed back into 0xRRGGBB.
-	 * WHY: A tinted particle's core is a lighter shade of its halo, so it still reads as a point of light.
+	 * WHAT: Makes a colour paler, moving it part of the way toward white.
+	 * FUNCTION: In order:
+	 * 1. It splits the colour into its red, green and blue parts (each 0 to 255).
+	 * 2. It moves each part LIGHTEN of the way up to 255. With LIGHTEN at 0.6, a part at 100 becomes 100 + 155 *
+	 *    0.6 = 193.
+	 * 3. It packs the three parts back into one 0xRRGGBB colour.
+	 * WHY: A tinted particle is drawn as a coloured halo with a paler core. That paler middle is what makes it look
+	 * like a glowing point of light rather than a flat dot.
 	 * PRE: rgb is 0xRRGGBB.
 	 * POST: Nothing changes.
 	 * RETURN: the lighter colour as 0xRRGGBB
@@ -570,7 +578,8 @@ class EffectsOverlay extends Overlay
 				// Puffs that swell as they rise: white steam, or dark smoke.
 				boolean smoke = p.kind == Particles.Kind.SMOKE;
 				double r = p.size * (0.5 + life * (smoke ? 1.5 : 1.2));
-				Color c = smoke ? new Color(50, 46, 44, (int) (150 * alpha)) : new Color(245, 248, 255, (int) (80 * alpha));
+				Color c = smoke ? new Color(50, 46, 44, (int) (150 * alpha)) : new Color(245, 248, 255,
+					(int) (80 * alpha));
 				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), (float) r, new float[]{0f, 1f},
 					new Color[]{c, new Color(c.getRed(), c.getGreen(), c.getBlue(), 0)}));
 				g.fill(new Ellipse2D.Double(x - r, y - r, r * 2, r * 2));
@@ -602,7 +611,8 @@ class EffectsOverlay extends Overlay
 				// A four-point twinkle that grows and shrinks.
 				double r = 1 + p.size * Math.sin(life * Math.PI);
 				g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-				g.setColor(colour(p.tinted ? p.rgb : GLINT_RGB, (p.tinted ? TINT_CORE_ALPHA : GLINT_ALPHA) * alpha));
+				g.setColor(colour(p.tinted ? p.rgb : GLINT_RGB,
+					(p.tinted ? TINT_CORE_ALPHA : GLINT_ALPHA) * alpha));
 				g.draw(new Line2D.Double(x - r, y, x + r, y));
 				g.draw(new Line2D.Double(x, y - r, x, y + r));
 				break;
@@ -625,18 +635,23 @@ class EffectsOverlay extends Overlay
 				int haloRgb = p.tinted ? p.rgb : MOTE_HALO_RGB;
 				Color halo = colour(haloRgb, (p.tinted ? TINT_HALO_ALPHA : MOTE_HALO_ALPHA) * glow);
 				Color clear = colour(haloRgb, 0);
-				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), MOTE_RADIUS, new float[]{0f, 1f}, new Color[]{halo, clear}));
-				g.fill(new Ellipse2D.Double(x - MOTE_RADIUS, y - MOTE_RADIUS, MOTE_RADIUS * HALVES, MOTE_RADIUS * HALVES));
-				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * glow) : colour(MOTE_CORE_RGB, MOTE_CORE_ALPHA * glow));
+				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), MOTE_RADIUS, new float[]{0f, 1f},
+					new Color[]{halo, clear}));
+				g.fill(new Ellipse2D.Double(x - MOTE_RADIUS, y - MOTE_RADIUS, MOTE_RADIUS * HALVES,
+					MOTE_RADIUS * HALVES));
+				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * glow)
+					: colour(MOTE_CORE_RGB, MOTE_CORE_ALPHA * glow));
 				g.fill(new Ellipse2D.Double(x - 1.2, y - 1.2, 2.4, 2.4));
 				break;
 			}
 			case MAGIC:
 				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), 4f, new float[]{0f, 1f},
-					new Color[]{colour(p.tinted ? p.rgb : MAGIC_HALO_RGB, (p.tinted ? TINT_HALO_ALPHA : MAGIC_HALO_ALPHA) * alpha),
+					new Color[]{colour(p.tinted ? p.rgb : MAGIC_HALO_RGB,
+						(p.tinted ? TINT_HALO_ALPHA : MAGIC_HALO_ALPHA) * alpha),
 						colour(p.tinted ? p.rgb : MAGIC_HALO_RGB, 0)}));
 				g.fill(new Ellipse2D.Double(x - 4, y - 4, 8, 8));
-				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * alpha) : colour(MAGIC_CORE_RGB, MAGIC_CORE_ALPHA * alpha));
+				g.setColor(p.tinted ? colour(lighter(p.rgb), TINT_CORE_ALPHA * alpha)
+					: colour(MAGIC_CORE_RGB, MAGIC_CORE_ALPHA * alpha));
 				g.fill(new Ellipse2D.Double(x - 1, y - 1, 2, 2));
 				break;
 			case SOIL:
@@ -683,7 +698,8 @@ class EffectsOverlay extends Overlay
 				// A flash of light: swells and fades.
 				double k = Math.sin(life * Math.PI);
 				Point edge = project(p.x + p.size, p.y, p.z);
-				double r = edge == null ? p.size / 4 : Math.max(4, Math.hypot(edge.getX() - x, edge.getY() - y)) * (0.6 + 0.4 * k);
+				double r = edge == null ? p.size / 4 : Math.max(4, Math.hypot(edge.getX() - x,
+					edge.getY() - y)) * (0.6 + 0.4 * k);
 				g.setPaint(new RadialGradientPaint(new Point2D.Double(x, y), (float) r, new float[]{0f, 0.4f, 1f},
 					new Color[]{colour(p.rgb, 0.55 * k), colour(p.rgb, 0.2 * k), colour(p.rgb, 0)}));
 				g.fill(new Ellipse2D.Double(x - r, y - r, r * 2, r * 2));
@@ -699,10 +715,12 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: Draws one item pop, rising and fading.
-	 * FUNCTION: rise = Motion.smooth(age) * POP_RISE lifts it as it ages, and size comes from the Pop size setting.
-	 * If "Pops appear" is "Over you", it's drawn at your head (getLogicalHeight() + POP_OVER_HEAD); otherwise
-	 * POP_HEIGHT above where the item landed. It fades in, gives a little bounce, then draws the icon and the text,
-	 * scaled by size.
+	 * FUNCTION: In order:
+	 * 1. It works out how far the pop has risen (up to POP_RISE, easing out as it ages) and how big to draw it (the
+	 *    Pop size setting).
+	 * 2. It picks where: over your head if "Pops appear" is "Over you", otherwise POP_HEIGHT above where
+	 *    the item landed.
+	 * 3. It fades the pop in, gives it a little bounce, then draws the icon and the text at that size.
 	 * WHY: Pops tell you at a glance what you just got and how many. Size and place are settings because people
 	 * play at very different zoom levels.
 	 * PRE: Client thread, while rendering. age is 0..1 through the pop's life.

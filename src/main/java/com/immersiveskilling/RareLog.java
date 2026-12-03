@@ -29,22 +29,27 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: Your rare moments log: totals per skill, the latest few, and the goals they unlock.
- * FUNCTION: bySkill counts rare moments per skill and recent keeps the newest RECENT_KEPT of them. record() adds one and
- * reports any goals it just unlocked. save() writes everything into one line of text for your account's settings,
+ * FUNCTION: bySkill counts rare moments per skill and recent keeps the newest RECENT_KEPT of them. record() adds one
+ * and reports any goals it just unlocked. save() writes everything into one line of text for your account's settings,
  * and load() reads it back, skipping anything damaged.
- * WHY: A 1 in 512 golden moment is worth remembering. A small log and a handful of goals give people something to
- * chase and something to talk about.
- * PRE: record() is called on the client thread, but the panel reads from the Swing thread, so every method that
- * touches the counts is synchronized.
+ * WHY: A 1 in 512 golden moment is worth remembering. A small log and a handful of goals give people something to chase
+ * and something to talk about.
+ * PRE: record() is called on the client thread, but the panel reads from the Swing thread, so every method that touches
+ * the counts is synchronized.
  * POST: Not applicable.
  * RETURN: Not applicable.
  * THROWS: Nothing.
  */
 final class RareLog
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(RareLog.class);
+
 	/** Skills that can have a rare moment (Smelting counts as Smithing, Alching as Magic). */
 	static final int SKILL_COUNT = 18;
 	/** How many of the latest rare moments are kept. */
@@ -94,7 +99,7 @@ final class RareLog
 
 		/**
 		 * WHAT: The goal's name.
-		 * FUNCTION: return title; hands back the goal's name, like "Lucky five".
+		 * FUNCTION: It hands back the goal's name, like "Lucky five".
 		 * WHY: Shown in the panel and in the pop when you unlock it.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -108,7 +113,7 @@ final class RareLog
 
 		/**
 		 * WHAT: What the goal asks for.
-		 * FUNCTION: return description; hands back what the goal asks for.
+		 * FUNCTION: It hands back what the goal asks for.
 		 * WHY: Shown under the title in the panel so you know what to aim for.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -122,7 +127,7 @@ final class RareLog
 
 		/**
 		 * WHAT: The number the goal needs.
-		 * FUNCTION: return target; hands back the number to reach.
+		 * FUNCTION: It hands back the number to reach.
 		 * WHY: Compared with progress() to decide whether the goal is reached.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -195,10 +200,11 @@ final class RareLog
 	 * PRE: skill is the skill's name, such as "Woodcutting"; item may be null; time is milliseconds since 1970.
 	 * POST: The counts and the latest list are updated.
 	 * RETURN: the achievements unlocked by this one, usually none
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if skill is null.
 	 */
 	synchronized List<Achievement> record(String skill, String item, long time)
 	{
+		Checks.notNull(skill, "skill");
 		int totalBefore = total();
 		int skillsBefore = bySkill.size();
 		bySkill.merge(clean(skill), 1, Integer::sum);
@@ -335,11 +341,11 @@ final class RareLog
 	 * Integer.parseInt, and each "time|skill|item" moment with Long.parseLong. A bad number throws
 	 * NumberFormatException, which is caught so that one entry is just skipped.
 	 * WHY: Your log carries over between sessions. Settings files can be edited by hand or cut short, so anything
-	 * that can't be read is skipped quietly instead of losing the whole log.
+	 * that can't be read is skipped (and logged at debug level) instead of losing the whole log.
 	 * PRE: text may be null, empty or damaged.
 	 * POST: Nothing changes.
 	 * RETURN: the log; never an error, and an empty log when there's nothing to read
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; a damaged count or entry is skipped and logged at debug level with the text that failed.
 	 */
 	static RareLog load(String text)
 	{
@@ -364,16 +370,17 @@ final class RareLog
 					log.bySkill.put(pair.substring(0, colon), n);
 				}
 			}
-			catch (NumberFormatException ignored)
+			catch (NumberFormatException e)
 			{
-				// A damaged count is skipped.
+				// A damaged count is skipped, and logged so a broken save can be traced.
+				LOG.debug("Skipped a damaged rare-moment count: {}", pair, e);
 			}
 		}
 		if (parts.length > 1 && !parts[1].isEmpty())
 		{
-			for (String e : parts[1].split("\\^"))
+			for (String entry : parts[1].split("\\^"))
 			{
-				String[] f = e.split("\\|", -1);
+				String[] f = entry.split("\\|", -1);
 				if (f.length != 3 || log.recent.size() >= RECENT_KEPT)
 				{
 					continue;
@@ -382,9 +389,10 @@ final class RareLog
 				{
 					log.recent.add(new Entry(Long.parseLong(f[0]), f[1], f[2]));
 				}
-				catch (NumberFormatException ignored)
+				catch (NumberFormatException e)
 				{
-					// A damaged entry is skipped.
+					// A damaged entry is skipped, and logged so a broken save can be traced.
+					LOG.debug("Skipped a damaged rare-moment entry: {}", entry, e);
 				}
 			}
 		}

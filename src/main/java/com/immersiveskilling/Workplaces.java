@@ -24,9 +24,11 @@
  */
 package com.immersiveskilling;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.gameval.ItemID;
@@ -34,15 +36,23 @@ import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.ObjectID;
 
 /**
- * WHAT: The game ids of the places with their own effects: Shooting Stars, every Forestry event, Volcanic Mine,
- * Zalcano, Mastering Mixology and the Hallowed Sepulchre, plus the names behind lucky finds (nests, clues, pets).
- * FUNCTION: Lookup tables built once from RuneLite's named gameval constants, with small pure methods that answer
- * "is this a star, and what size?", "which Forestry event is this object or creature?" and "is this a Forestry
- * reward?".
- * WHY: These activities give XP with no item, or with an item that must not land on a pile, so the plugin has to
- * recognise the thing you're working on. Ids are exact where names are not: every fishing spot is "Fishing spot",
- * but a Rising roots object has one id. Keeping the tables here, apart from the game client, means tests can check
- * them.
+ * WHAT: The plugin's "phone book" of game ids for the special places it decorates.
+ * FUNCTION: It covers Shooting Stars, every Forestry event, Volcanic Mine, Zalcano, Mastering Mixology and the Hallowed
+ * Sepulchre, plus the item names and chat messages behind lucky finds (bird nests, clues and pets). Think of it as a
+ * set of lookup tables with a few small questions you can ask them. When the class loads, the tables are filled once
+ * from RuneLite's named id constants. After that, the rest of the plugin just asks things like:
+ * - "Is this object a star, and how big is it?" (starTier, isStar, isShrink)
+ * - "Which Forestry event does this object or creature belong to?" (forestryObject, forestryNpc)
+ * - "Is this item a Forestry reward, and where did it come from or go to?" (isForestryReward, sourcesOf, targetOf)
+ * - "Is this a Volcanic Mine boulder, a Zalcano rock, a Mixology machine or a coffin?"
+ * - "Is this item a clue or a nest, and is this chat line a pet message?"
+ * Apart from the two private helpers that fill them, every method here only reads the tables. None of them talk
+ * to the game client, so they are safe to call from anywhere and easy to unit test.
+ * WHY: These activities are tricky for the rest of the plugin. Some give XP with no item at all (mining a star), and
+ * some give an item that must NOT land on a skilling pile (bark from Forestry roots). To handle them, the plugin has
+ * to recognise exactly what you are working on. Ids are exact where names are not: every fishing spot is called
+ * "Fishing spot", but a Rising roots object has its own id. Keeping all of this apart from the game client means the
+ * tests in WorkplacesTest can check every table.
  * PRE: Not applicable.
  * POST: Not applicable.
  * RETURN: Not applicable.
@@ -50,16 +60,19 @@ import net.runelite.api.gameval.ObjectID;
  */
 final class Workplaces
 {
-	/** starTier() gives this for anything that is not a star. */
+	// ---- Shooting Stars -------------------------------------------------------------------------
+
+	/** starTier() gives this back for anything that is not a star, so "0" means "not a star". */
 	static final int NOT_A_STAR = 0;
-	/** The smallest star: size 1. */
+	/** The smallest star the game has: size 1, the last layer before it crumbles away. */
 	static final int SMALLEST_STAR = 1;
-	/** The biggest star: size 9. */
+	/** The biggest star the game has: size 9, the one that just crashed. */
 	static final int BIGGEST_STAR = 9;
 
 	/**
-	 * Every star object, smallest first, so a star's size is its place in this list plus one. A star shrinks by
-	 * swapping its object for the next one down.
+	 * Every star object, smallest first. A star's size is simply its place in this list plus one, so the first entry
+	 * is size 1 and the last is size 9. When you mine out a layer, the game swaps the star for the entry just before
+	 * it in this list.
 	 */
 	private static final int[] STARS_BY_SIZE = {
 		ObjectID.STAR_SIZE_ONE_STAR,
@@ -73,9 +86,10 @@ final class Workplaces
 		ObjectID.STAR_SIZE_NINE_STAR,
 	};
 
-	/** Star object id to its size, from STARS_BY_SIZE. */
+	/** A quick way to go from a star's object id to its size, built once from STARS_BY_SIZE below. */
 	private static final Map<Integer, Integer> STAR_SIZE = new HashMap<>();
 
+	// Fill STAR_SIZE: walk STARS_BY_SIZE from smallest to biggest and give each star its size (1, 2, 3 ... 9).
 	static
 	{
 		for (int i = 0; i < STARS_BY_SIZE.length; i++)
@@ -84,15 +98,22 @@ final class Workplaces
 		}
 	}
 
+	// ---- Forestry -------------------------------------------------------------------------------
+
 	/**
-	 * WHAT: Every Forestry event the plugin shows something for.
-	 * FUNCTION: Each value is one thing you can do during an event. ROOTS and GLOWING_ROOTS are the two kinds of
-	 * Rising roots; SAPLING is the Struggling sapling and MULCH_PILE its ingredient piles; SAVED_SAPLING is the
-	 * sapling after it's saved; ENTLING and PRUNED_ENTLING are the Tangled Entlings before and after pruning;
-	 * FLOWERING is a Flowering bush; LEPRECHAUN and RAINBOW are the Woodcutting Leprechaun and the end of its
-	 * rainbow; BEEHIVE is an unfinished hive; FOX_TRAP is a Poachers trap; RITUAL is an Enchantment Ritual circle;
-	 * NEST and FORESTER are the Pheasant Control nest and the Freaky Forester.
-	 * WHY: One name per event keeps the plugin's switch readable and lets a test check each id table.
+	 * WHAT: A name for every Forestry thing the plugin has an effect for.
+	 * FUNCTION: Each value is one thing you can interact with during a Forestry event:
+	 * - ROOTS and GLOWING_ROOTS: the plain and the glowing (special) Rising roots you chop.
+	 * - SAPLING: the Struggling sapling you feed mulch to. MULCH_PILE: the ingredient piles you take mulch from.
+	 * - SAVED_SAPLING: the sapling once it's been saved and blooms.
+	 * - ENTLING and PRUNED_ENTLING: a Tangled Entling before and after you prune it.
+	 * - FLOWERING: a Flowering bush that you collect pollen from and pollinate.
+	 * - LEPRECHAUN and RAINBOW: the Woodcutting Leprechaun and the end of its rainbow that you step on.
+	 * - BEEHIVE: an unfinished hive you build. FOX_TRAP: a Poacher's trap you disarm.
+	 * - RITUAL: one of the Enchantment Ritual circles you step on.
+	 * - NEST and FORESTER: the Pheasant Control nest you take eggs from, and the Freaky Forester you give them to.
+	 * WHY: Giving each event one clear name keeps the plugin's code readable ("case FOX_TRAP:" instead of a raw id),
+	 * and lets a test check that each event's id table is filled in.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
@@ -104,13 +125,20 @@ final class Workplaces
 		RAINBOW, BEEHIVE, FOX_TRAP, RITUAL, NEST, FORESTER
 	}
 
-	/** Forestry objects (scenery) by id. */
+	/** Forestry scenery (objects), by game id: roots, saplings, mulch piles, the rainbow and pheasant nests. */
 	private static final Map<Integer, Forestry> FORESTRY_OBJECTS = new HashMap<>();
-	/** Forestry creatures (NPCs) by id. Bushes, hives, traps and ritual circles are NPCs, not objects. */
+	/**
+	 * Forestry creatures (NPCs), by game id: entlings, Flowering bushes, the leprechaun, beehives, fox traps, ritual
+	 * circles and the Freaky Forester. Bushes, hives, traps and circles look like scenery, but the game stores them
+	 * as creatures, which is why they live in this table.
+	 */
 	private static final Map<Integer, Forestry> FORESTRY_NPCS = new HashMap<>();
 
+	// Fill both Forestry tables. Each event can have one id or many (a sapling has a different id for every size and
+	// for when it's withering), so putAll() files a whole list of ids under one event at a time.
 	static
 	{
+		// Scenery first.
 		FORESTRY_OBJECTS.put(ObjectID.GATHERING_EVENT_RISING_ROOTS, Forestry.ROOTS);
 		FORESTRY_OBJECTS.put(ObjectID.GATHERING_EVENT_RISING_ROOTS_SPECIAL, Forestry.GLOWING_ROOTS);
 		putAll(FORESTRY_OBJECTS, Forestry.SAPLING,
@@ -130,22 +158,32 @@ final class Workplaces
 		putAll(FORESTRY_OBJECTS, Forestry.NEST, ObjectID.GATHERING_EVENT_PHEASANT_NEST01,
 			ObjectID.GATHERING_EVENT_PHEASANT_NEST02);
 
+		// Then the creatures. A Flowering bush has a plain and a "fruited" id for each of its eight colours.
 		FORESTRY_NPCS.put(NpcID.GATHERING_EVENT_ENTLINGS_NPC_01, Forestry.ENTLING);
 		FORESTRY_NPCS.put(NpcID.GATHERING_EVENT_ENTLINGS_NPC_01_PRUNED, Forestry.PRUNED_ENTLING);
 		putAll(FORESTRY_NPCS, Forestry.FLOWERING,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL01, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL01,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL02, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL02,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL03, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL03,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL04, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL04,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL05, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL05,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL06, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL06,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL07, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL07,
-			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL08, NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL08);
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL01,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL01,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL02,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL02,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL03,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL03,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL04,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL04,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL05,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL05,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL06,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL06,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL07,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL07,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_COL08,
+			NpcID.GATHERING_EVENT_FLOWERING_TREE_BUSH_FRUITED_COL08);
 		FORESTRY_NPCS.put(NpcID.GATHERING_EVENT_WOODCUTTING_LEPRECHAUN, Forestry.LEPRECHAUN);
 		putAll(FORESTRY_NPCS, Forestry.BEEHIVE,
 			NpcID.GATHERING_EVENT_BEES_BEEBOX_1, NpcID.GATHERING_EVENT_BEES_BEEBOX_2,
 			NpcID.GATHERING_EVENT_BEES_BEEBOX_3, NpcID.GATHERING_EVENT_BEES_BEEBOX_4);
 		FORESTRY_NPCS.put(NpcID.GATHERING_EVENT_POACHERS_TRAP, Forestry.FOX_TRAP);
+		// The ritual has four sets of circles (A to D), each with four ids.
 		putAll(FORESTRY_NPCS, Forestry.RITUAL,
 			NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_A_1, NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_A_2,
 			NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_A_3, NpcID.GATHERING_EVENT_ENCHANTED_RITUAL_A_4,
@@ -159,10 +197,12 @@ final class Workplaces
 	}
 
 	/**
-	 * Items a Forestry event hands you: anima-infused bark, mulch, strange pollen and pheasant eggs. They fly to
-	 * your pack instead of being matched to a skill, so bark never lands on a log pile.
+	 * Items a Forestry event hands you: anima-infused bark, mulch (all four stages), strange pollen (raw and powdered)
+	 * and pheasant eggs. When one of these arrives, it flies to your pack with a little glow instead of being treated
+	 * as a normal skilling drop. That's what stops bark from landing on your log pile next to the roots.
+	 * The set is read-only so nothing can change it by accident later.
 	 */
-	private static final Set<Integer> FORESTRY_REWARDS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList(
+	private static final Set<Integer> FORESTRY_REWARDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
 		ItemID.FORESTRY_CURRENCY,
 		ItemID.GATHERING_EVENT_SAPLING_MULCH,
 		ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE1,
@@ -172,10 +212,17 @@ final class Workplaces
 		ItemID.GATHERING_EVENT_FLOWERING_TREE_POWDEREDPOLLEN,
 		ItemID.GATHERING_EVENT_PHEASANT_EGG01)));
 
+	// ---- Mastering Mixology ---------------------------------------------------------------------
+
 	/**
 	 * WHAT: The three Mastering Mixology machines that finish a potion.
-	 * FUNCTION: RETORT crystalises, AGITATOR homogenises and ALEMBIC concentrates.
-	 * WHY: Each machine gets its own look as the potion comes out: steam, bubbles or crystal glints.
+	 * FUNCTION: Each value is one machine, and WorkplaceEffects.machine() gives each its own look:
+	 * - RETORT: a puff of steam with crystal-blue glints.
+	 * - AGITATOR: bubbles with green motes.
+	 * - ALEMBIC: a puff of steam with green glints.
+	 * Which machine an object is comes from machine(objectId), and the plugin's machineOf() also checks the
+	 * machine's loaded forms.
+	 * WHY: Each machine does something different to the potion, so each one gets its own look as the potion comes out.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
@@ -186,23 +233,33 @@ final class Workplaces
 		RETORT, AGITATOR, ALEMBIC
 	}
 
-	/** Mixology machine objects by id: the machine itself and each form it takes while loaded. */
+	/** Mixology machine objects by game id: the machine itself, plus every form it takes while it's loaded. */
 	private static final Map<Integer, Machine> MACHINES = new HashMap<>();
 
+	// Fill MACHINES. Each machine's loaded forms are numbered one after another in the game's data (empty, then one
+	// per potion), so putRange() files the whole run at once. The machine's own idle id is added on its own after.
 	static
 	{
-		putRange(MACHINES, Machine.RETORT, ObjectID.MM_LAB_MACHINE_RETORT_EMPTY, ObjectID.MM_LAB_MACHINE_RETORT_MAL);
-		putRange(MACHINES, Machine.AGITATOR, ObjectID.MM_LAB_MACHINE_AGITATOR_EMPTY, ObjectID.MM_LAB_MACHINE_AGITATOR_MAL);
-		putRange(MACHINES, Machine.ALEMBIC, ObjectID.MM_LAB_MACHINE_ALEMBIC_EMPTY, ObjectID.MM_LAB_MACHINE_ALEMBIC_MAL);
+		putRange(MACHINES, Machine.RETORT, ObjectID.MM_LAB_MACHINE_RETORT_EMPTY,
+			ObjectID.MM_LAB_MACHINE_RETORT_MAL);
+		putRange(MACHINES, Machine.AGITATOR, ObjectID.MM_LAB_MACHINE_AGITATOR_EMPTY,
+			ObjectID.MM_LAB_MACHINE_AGITATOR_MAL);
+		putRange(MACHINES, Machine.ALEMBIC, ObjectID.MM_LAB_MACHINE_ALEMBIC_EMPTY,
+			ObjectID.MM_LAB_MACHINE_ALEMBIC_MAL);
 		MACHINES.put(ObjectID.MM_LAB_MACHINE_RETORT, Machine.RETORT);
 		MACHINES.put(ObjectID.MM_LAB_MACHINE_AGITATOR, Machine.AGITATOR);
 		MACHINES.put(ObjectID.MM_LAB_MACHINE_ALEMBIC, Machine.ALEMBIC);
 	}
 
 	/**
-	 * WHAT: Puts a run of consecutive ids under one machine.
-	 * FUNCTION: map.put(id, machine) for every id from first to last.
-	 * WHY: Each machine's loaded forms are numbered one after another in the game's data.
+	 * WHAT: Files a run of back-to-back ids under one Mixology machine.
+	 * FUNCTION: It goes through every id from first to last (both ends included) and puts each one in the table
+	 * pointing at the machine. Before it starts, it checks its inputs:
+	 * 1. map and machine must not be null.
+	 * 2. first must not come after last, since a backwards run would quietly add nothing.
+	 * 3. Then it fills in first, first + 1, ... up to last.
+	 * WHY: Each machine's loaded forms sit next to each other in the game's data, so a run is much shorter and safer
+	 * to write than listing a dozen ids by hand.
 	 * PRE: first is at most last.
 	 * POST: Every id in the run maps to machine.
 	 * RETURN: Nothing.
@@ -210,8 +267,8 @@ final class Workplaces
 	 */
 	private static void putRange(Map<Integer, Machine> map, Machine machine, int first, int last)
 	{
-		java.util.Objects.requireNonNull(map, "map");
-		java.util.Objects.requireNonNull(machine, "machine");
+		Checks.notNull(map, "map");
+		Checks.notNull(machine, "machine");
 		if (first > last)
 		{
 			throw new IllegalArgumentException("Range " + first + " to " + last + " is backwards");
@@ -223,9 +280,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Hidden constructor: this class only holds tables and static lookups.
-	 * FUNCTION: It does nothing; it's private so no one can make one.
-	 * WHY: There is nothing to make an instance of.
+	 * WHAT: A hidden constructor, because this class is only a holder for tables and lookups.
+	 * FUNCTION: It does nothing at all. Making it private means no other code can create a Workplaces object; you
+	 * just call its static methods directly, like Workplaces.isStar(id).
+	 * WHY: There's nothing that would ever need an instance of this class.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Nothing (a constructor).
@@ -236,9 +294,11 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Puts several ids under one event in a table.
-	 * FUNCTION: map.put(id, event) for each id.
-	 * WHY: Saplings, bushes and ritual circles each have many ids for one event.
+	 * WHAT: Files several ids under one Forestry event in a table.
+	 * FUNCTION: For each id it's given, it puts that id in the table pointing at the event. It refuses a null table,
+	 * event or id list straight away, rather than leaving a hole in the table that would only show up in game.
+	 * WHY: Saplings, bushes and ritual circles each have many ids for the same event, and writing one put() per id
+	 * would be long and easy to get wrong.
 	 * PRE: map, event and ids are not null.
 	 * POST: Every id maps to event.
 	 * RETURN: Nothing.
@@ -246,20 +306,23 @@ final class Workplaces
 	 */
 	private static void putAll(Map<Integer, Forestry> map, Forestry event, int... ids)
 	{
-		java.util.Objects.requireNonNull(map, "map");
-		java.util.Objects.requireNonNull(event, "event");
-		for (int id : java.util.Objects.requireNonNull(ids, "ids"))
+		Checks.notNull(map, "map");
+		Checks.notNull(event, "event");
+		for (int id : Checks.notNull(ids, "ids"))
 		{
 			map.put(id, event);
 		}
 	}
 
+	// ---- Questions about stars ------------------------------------------------------------------
+
 	/**
-	 * WHAT: A star's size, from 1 (smallest) to 9 (biggest).
-	 * FUNCTION: STAR_SIZE.get(objectId), or NOT_A_STAR when it isn't there.
-	 * WHY: Mining a star shrinks it one size at a time by swapping its object; comparing sizes tells a shrink from
-	 * a new star landing.
-	 * PRE: None. Any id is safe.
+	 * WHAT: Tells you how big a star is, from 1 (smallest) to 9 (biggest).
+	 * FUNCTION: It looks the object id up in the star table. If it's a star, you get its size back. If it isn't,
+	 * you get NOT_A_STAR (0), so callers never have to deal with a null.
+	 * WHY: Mining a star shrinks it one size at a time by swapping its object. Comparing the old and new sizes is how
+	 * the plugin tells a shrink apart from a brand new star landing. The size also decides how tall the sparkle is.
+	 * PRE: None. Any id is safe to pass.
 	 * POST: Nothing changes.
 	 * RETURN: 1 to 9, or NOT_A_STAR (0)
 	 * THROWS: Nothing.
@@ -270,9 +333,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an object is a crashed star.
-	 * FUNCTION: starTier(objectId) != NOT_A_STAR.
-	 * WHY: The plugin watches stars appearing and disappearing.
+	 * WHAT: Tells you whether an object is a crashed star of any size.
+	 * FUNCTION: It asks starTier() for the size, and says yes for anything other than NOT_A_STAR.
+	 * WHY: The plugin watches stars appear, shrink and disappear, and needs a quick yes or no for each object.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for any star size
@@ -284,10 +347,14 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether a new star object is the old one after shrinking.
-	 * FUNCTION: Both must be stars, and the new size must be smaller than the old one.
-	 * WHY: When a layer is mined out, the game swaps the star for one size smaller in the same place. A bigger or
-	 * equal size is something else, such as the area loading again.
+	 * WHAT: Tells you whether a new star object is really the old star after it shrank.
+	 * FUNCTION: It checks three things, in order:
+	 * 1. The old object was a star.
+	 * 2. The new object is a star.
+	 * 3. The new one is smaller than the old one.
+	 * Only when all three are true is it a shrink.
+	 * WHY: When a layer is mined out, the game swaps the star for one size smaller in the same spot. A bigger or
+	 * equal size isn't a shrink: it's something else, like the area loading again when you walk back.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true when newId is a smaller star than oldId
@@ -300,10 +367,14 @@ final class Workplaces
 		return before != NOT_A_STAR && after != NOT_A_STAR && after < before;
 	}
 
+	// ---- Questions about Forestry ---------------------------------------------------------------
+
 	/**
-	 * WHAT: Which Forestry event an object belongs to.
-	 * FUNCTION: FORESTRY_OBJECTS.get(objectId).
-	 * WHY: Roots, saplings, mulch piles, rainbows and nests are scenery.
+	 * WHAT: Tells you which Forestry event a piece of scenery belongs to.
+	 * FUNCTION: It looks the object id up in the scenery table and gives back the event, or null if the object has
+	 * nothing to do with Forestry.
+	 * WHY: Roots, saplings, mulch piles, the rainbow and pheasant nests are all scenery, and each one has
+	 * its own effect.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the event, or null when the object isn't part of one
@@ -315,9 +386,11 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Which Forestry event a creature belongs to.
-	 * FUNCTION: FORESTRY_NPCS.get(npcId).
-	 * WHY: Entlings, bushes, hives, fox traps, ritual circles, the leprechaun and the Freaky Forester are NPCs.
+	 * WHAT: Tells you which Forestry event a creature belongs to.
+	 * FUNCTION: It looks the NPC id up in the creature table and gives back the event, or null if the creature has
+	 * nothing to do with Forestry.
+	 * WHY: Entlings, bushes, hives, fox traps, ritual circles, the leprechaun and the Freaky Forester are all
+	 * creatures in the game's data.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the event, or null when the creature isn't part of one
@@ -329,9 +402,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an item is a Forestry reward that should fly to your pack.
-	 * FUNCTION: FORESTRY_REWARDS.contains(itemId).
-	 * WHY: Bark's name ends in " bark", which Woodcutting would otherwise put on a log pile at the roots.
+	 * WHAT: Tells you whether an item is a Forestry reward that should fly to your pack.
+	 * FUNCTION: It checks the item id against the reward set: bark, mulch, pollen and pheasant eggs.
+	 * WHY: Bark's name ends in " bark", and Woodcutting treats anything like that as a log, so without this check it
+	 * would land on a log pile at the roots.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for bark, mulch, pollen and pheasant eggs
@@ -343,9 +417,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an item is mulch, at any stage.
-	 * FUNCTION: It compares with the four mulch ids.
-	 * WHY: Mulch arriving came from an ingredient pile; mulch leaving went into the sapling.
+	 * WHAT: Tells you whether an item is mulch, at any of its four stages.
+	 * FUNCTION: It compares the item id with the four mulch ids (plain, then stages 1, 2 and 3).
+	 * WHY: The direction tells the story: mulch arriving in your pack came from an ingredient pile, and mulch leaving
+	 * your pack went into the sapling.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for any mulch
@@ -353,14 +428,16 @@ final class Workplaces
 	 */
 	static boolean isMulch(int itemId)
 	{
-		return itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH || itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE1
-			|| itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE2 || itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE3;
+		return itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH
+			|| itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE1
+			|| itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE2
+			|| itemId == ItemID.GATHERING_EVENT_SAPLING_MULCH_STAGE3;
 	}
 
 	/**
-	 * WHAT: Whether an item is strange pollen, raw or powdered.
-	 * FUNCTION: It compares with the two pollen ids.
-	 * WHY: Pollen comes from one Flowering bush and goes into another.
+	 * WHAT: Tells you whether an item is strange pollen, raw or powdered.
+	 * FUNCTION: It compares the item id with the two pollen ids.
+	 * WHY: Pollen is collected from one Flowering bush and carried to another, so the plugin follows it both ways.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for either pollen
@@ -368,13 +445,14 @@ final class Workplaces
 	 */
 	static boolean isPollen(int itemId)
 	{
-		return itemId == ItemID.GATHERING_EVENT_FLOWERING_TREE_POLLEN || itemId == ItemID.GATHERING_EVENT_FLOWERING_TREE_POWDEREDPOLLEN;
+		return itemId == ItemID.GATHERING_EVENT_FLOWERING_TREE_POLLEN
+			|| itemId == ItemID.GATHERING_EVENT_FLOWERING_TREE_POWDEREDPOLLEN;
 	}
 
 	/**
-	 * WHAT: Whether an item is a pheasant egg.
-	 * FUNCTION: itemId == ItemID.GATHERING_EVENT_PHEASANT_EGG01.
-	 * WHY: The egg comes out of a nest and goes to the Freaky Forester.
+	 * WHAT: Tells you whether an item is a pheasant egg.
+	 * FUNCTION: It compares the item id with the one egg id.
+	 * WHY: The egg comes out of a nest and goes to the Freaky Forester, and both moments get an effect.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for the egg
@@ -386,10 +464,11 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether two items are the same Forestry reward at different stages.
-	 * FUNCTION: True when both are mulch or both are pollen.
-	 * WHY: Mixing in a mulch ingredient swaps one mulch stage for the next, and powdering pollen swaps one pollen for
-	 * the other. Those are upgrades in your pack, not hand-ins to the sapling or a bush.
+	 * WHAT: Tells you whether two items are the same Forestry reward at different stages.
+	 * FUNCTION: It says yes when both items are mulch, or when both are pollen. Anything else is a no.
+	 * WHY: Mixing in a mulch ingredient swaps one mulch stage for the next, and powdering pollen swaps raw pollen for
+	 * powdered. In both cases one item leaves your pack while a similar one arrives. Those are upgrades, not hand-ins,
+	 * so the plugin must not play the "fed the sapling" or "pollinated the bush" effect for them.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for two mulches or two pollens
@@ -401,13 +480,17 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Where a Forestry item came from when it arrived.
-	 * FUNCTION: Mulch comes from a MULCH_PILE, pollen from a FLOWERING bush, an egg from a NEST, and bark (or
-	 * anything else) from GLOWING_ROOTS or ROOTS, whichever the caller finds first.
-	 * WHY: The item flies from that thing to you, so the plugin needs to know what to look for.
+	 * WHAT: Works out where a Forestry item came from when it arrived in your pack.
+	 * FUNCTION: It gives back a list of events to look for nearby, in the order to try them:
+	 * - Mulch came from a MULCH_PILE.
+	 * - Pollen came from a FLOWERING bush.
+	 * - An egg came from a NEST.
+	 * - Bark (or anything else) could have come from many events, so the list is glowing roots, roots, an entling, a
+	 *   bush and the sapling. The caller uses whichever one it finds first.
+	 * WHY: The item flies from that thing to you, so the plugin needs to know what to look for around you.
 	 * PRE: itemId is a Forestry reward.
 	 * POST: Nothing changes.
-	 * RETURN: the events to look for, nearest first in the caller's search; never empty
+	 * RETURN: the events to look for, in the order to search; never empty
 	 * THROWS: Nothing.
 	 */
 	static Forestry[] sourcesOf(int itemId)
@@ -424,15 +507,20 @@ final class Workplaces
 		{
 			return new Forestry[]{Forestry.NEST};
 		}
-		// Bark is the reward for most events; roots are where it comes from most often.
-		return new Forestry[]{Forestry.GLOWING_ROOTS, Forestry.ROOTS, Forestry.ENTLING, Forestry.FLOWERING, Forestry.SAPLING};
+		// Bark is the reward for most events; roots are where it comes from most often, so they're tried first.
+		return new Forestry[]{Forestry.GLOWING_ROOTS, Forestry.ROOTS, Forestry.ENTLING, Forestry.FLOWERING,
+			Forestry.SAPLING};
 	}
 
 	/**
-	 * WHAT: Where a Forestry item went when it left with nothing gained.
-	 * FUNCTION: Mulch goes into a SAPLING, pollen into a FLOWERING bush and an egg to the FORESTER.
-	 * WHY: Feeding the sapling, pollinating a bush and handing in an egg give no item back, so they're spotted by
-	 * what left your pack beside the right thing.
+	 * WHAT: Works out where a Forestry item went when it left your pack and nothing came back.
+	 * FUNCTION: It matches the item to the one thing that takes it:
+	 * - Mulch goes into the SAPLING.
+	 * - Pollen goes into a FLOWERING bush.
+	 * - An egg goes to the FORESTER.
+	 * - Anything else isn't handed in anywhere, so you get null.
+	 * WHY: Feeding the sapling, pollinating a bush and handing in an egg don't give you an item back. The only clue is
+	 * the item that left your pack while you stood beside the right thing.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the event to look for, or null when the item isn't handed in anywhere
@@ -451,10 +539,13 @@ final class Workplaces
 		return isEgg(itemId) ? Forestry.FORESTER : null;
 	}
 
+	// ---- Questions about minigames --------------------------------------------------------------
+
 	/**
-	 * WHAT: Whether a number lies in a run of ids, ends included.
-	 * FUNCTION: first <= id && id <= last.
-	 * WHY: Fragments, boulders, potions and the vessel's forms are numbered one after another.
+	 * WHAT: Tells you whether a number falls inside a run of ids, with both ends counted.
+	 * FUNCTION: It's simply "first is at most id, and id is at most last".
+	 * WHY: Ore fragments, boulders, potions and the vessel's forms are each numbered one after another in the game's
+	 * data, so one range check covers a whole family.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true when id is in the run
@@ -466,10 +557,11 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an object or creature is a Volcanic Mine boulder.
-	 * FUNCTION: The boulder objects (attached to small) and the boulder creatures (floating and breaking).
-	 * WHY: Mining the boulder gives Mining XP, often with no fragment; without this a basket or bag replayed your last
-	 * fragment on every swing.
+	 * WHAT: Tells you whether a piece of scenery is the Volcanic Mine boulder.
+	 * FUNCTION: It checks the id against the run of boulder objects, from the big attached boulder down to
+	 * the small one.
+	 * WHY: Mining the boulder gives Mining XP, often with no fragment at all. Without this check, a basket or bag would
+	 * make the plugin replay your last fragment on every single swing.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a boulder
@@ -477,13 +569,15 @@ final class Workplaces
 	 */
 	static boolean isBoulderObject(int objectId)
 	{
-		return between(objectId, ObjectID.FOSSIL_MINING_BOULDER_ATTACHED, ObjectID.FOSSIL_MINING_BOULDER_SMALL);
+		return between(objectId, ObjectID.FOSSIL_MINING_BOULDER_ATTACHED,
+			ObjectID.FOSSIL_MINING_BOULDER_SMALL);
 	}
 
 	/**
-	 * WHAT: Whether a creature is a Volcanic Mine boulder, floating or breaking.
-	 * FUNCTION: The run from the attached breaking boulder to the tiny floating one.
-	 * WHY: The boulder floats north as it's mined, and while it moves it's a creature, not an object.
+	 * WHAT: Tells you whether a creature is the Volcanic Mine boulder while it's moving or breaking.
+	 * FUNCTION: It checks the id against the run from the attached breaking boulder to the tiny floating one.
+	 * WHY: The boulder floats north as it's mined, and while it moves the game treats it as a creature rather than
+	 * scenery. Checking both forms means the effect follows it the whole way.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a boulder creature
@@ -491,13 +585,14 @@ final class Workplaces
 	 */
 	static boolean isBoulderNpc(int npcId)
 	{
-		return between(npcId, NpcID.FOSSIL_MINING_BOULDER_ATTACHED_BREAKING, NpcID.FOSSIL_MINING_BOULDER_TINY_FLOATING);
+		return between(npcId, NpcID.FOSSIL_MINING_BOULDER_ATTACHED_BREAKING,
+			NpcID.FOSSIL_MINING_BOULDER_TINY_FLOATING);
 	}
 
 	/**
-	 * WHAT: Whether an item is a Volcanic Mine ore fragment.
-	 * FUNCTION: The run from iron to runite fragments.
-	 * WHY: Fragments fly from the boulder to your pack instead of piling up on the lava.
+	 * WHAT: Tells you whether an item is a Volcanic Mine ore fragment.
+	 * FUNCTION: It checks the id against the run from iron fragments to runite fragments.
+	 * WHY: Fragments fly from the boulder straight to your pack, instead of piling up on the lava next to you.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a fragment
@@ -509,9 +604,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an object is a Zalcano rock you can mine.
-	 * FUNCTION: The active and partly mined rock.
-	 * WHY: Mining it gives tephra and Mining XP.
+	 * WHAT: Tells you whether a piece of scenery is a Zalcano rock you can mine right now.
+	 * FUNCTION: It says yes for the glowing (active) rock and the partly mined one.
+	 * WHY: Mining that rock gives you tephra and Mining XP, and the plugin plays the tephra effect on it.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a mineable Zalcano rock
@@ -523,9 +618,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether a creature is Zalcano herself.
-	 * FUNCTION: ZALCANO or ZALCANO_WEAK.
-	 * WHY: Imbued tephra is thrown at her.
+	 * WHAT: Tells you whether a creature is Zalcano herself.
+	 * FUNCTION: It says yes for her normal form and her weakened form.
+	 * WHY: Imbued tephra is thrown at her, so the plugin needs to find her to aim the throw.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for Zalcano
@@ -537,9 +632,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Which Mixology machine an object is.
-	 * FUNCTION: MACHINES.get(objectId).
-	 * WHY: The finished potion comes out with that machine's look.
+	 * WHAT: Tells you which Mixology machine an object is, if any.
+	 * FUNCTION: It looks the object id up in the machine table and gives back RETORT, AGITATOR or ALEMBIC, or null.
+	 * WHY: The finished potion comes out with that machine's own look.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the machine, or null
@@ -551,9 +646,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an object is the Mixology vessel, in any form.
-	 * FUNCTION: The vessel itself, or the run from empty to the last ready form.
-	 * WHY: The potion base is taken out of the vessel.
+	 * WHAT: Tells you whether an object is the Mixology vessel, in any of its forms.
+	 * FUNCTION: It says yes for the vessel's own id, or for any id in the run from the empty vessel to its
+	 * last "ready" form.
+	 * WHY: You take the unfinished potion out of the vessel, so it flies from there to you.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for the vessel
@@ -561,13 +657,14 @@ final class Workplaces
 	 */
 	static boolean isVessel(int objectId)
 	{
-		return objectId == ObjectID.MM_LAB_VESSEL || between(objectId, ObjectID.MM_LAB_VESSEL_EMPTY, ObjectID.MM_LAB_VESSEL_READY_MAL);
+		return objectId == ObjectID.MM_LAB_VESSEL
+			|| between(objectId, ObjectID.MM_LAB_VESSEL_EMPTY, ObjectID.MM_LAB_VESSEL_READY_MAL);
 	}
 
 	/**
-	 * WHAT: Whether an item is a Mixology paste (Mox, Aga or Lye).
-	 * FUNCTION: It compares with the three paste ids.
-	 * WHY: Paste comes out of the mill and goes into the hopper.
+	 * WHAT: Tells you whether an item is a Mixology paste (Mox, Aga or Lye).
+	 * FUNCTION: It compares the item id with the three paste ids.
+	 * WHY: Paste comes out of the mill and goes into the hopper, and both moments get an effect.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a paste
@@ -575,13 +672,15 @@ final class Workplaces
 	 */
 	static boolean isPaste(int itemId)
 	{
-		return itemId == ItemID.MM_MOX_PASTE || itemId == ItemID.MM_AGA_PASTE || itemId == ItemID.MM_LYE_PASTE;
+		return itemId == ItemID.MM_MOX_PASTE
+			|| itemId == ItemID.MM_AGA_PASTE
+			|| itemId == ItemID.MM_LYE_PASTE;
 	}
 
 	/**
-	 * WHAT: Whether an item is an unfinished Mixology potion.
-	 * FUNCTION: The run of unfinished potion ids.
-	 * WHY: It comes out of the vessel, then goes into a machine.
+	 * WHAT: Tells you whether an item is an unfinished Mixology potion.
+	 * FUNCTION: It checks the id against the run of unfinished potion ids.
+	 * WHY: The unfinished potion comes out of the vessel, then goes into one of the machines.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for an unfinished potion
@@ -593,9 +692,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an item is a finished Mixology potion.
-	 * FUNCTION: The run of finished potion ids.
-	 * WHY: It comes out of a machine, then goes onto the conveyor.
+	 * WHAT: Tells you whether an item is a finished Mixology potion.
+	 * FUNCTION: It checks the id against the run of finished potion ids.
+	 * WHY: The finished potion comes out of a machine, then goes onto the conveyor belt.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a finished potion
@@ -607,9 +706,9 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an object is a Hallowed Sepulchre coffin.
-	 * FUNCTION: The coffin or its lid.
-	 * WHY: Loot from a coffin flies out of it to you.
+	 * WHAT: Tells you whether an object is a Hallowed Sepulchre coffin.
+	 * FUNCTION: It says yes for the coffin and for its lid.
+	 * WHY: Loot you take from a coffin flies out of it to you.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true for a coffin
@@ -620,16 +719,27 @@ final class Workplaces
 		return objectId == ObjectID.SEPULCHRE_COFFIN || objectId == ObjectID.SEPULCHRE_COFFIN_LID;
 	}
 
-	/** How the skilling clue items' names start, in lower case. */
+	// ---- Questions about lucky finds ------------------------------------------------------------
+
+	/** How the names of clues you find while skilling begin, in lower case (clue geode, clue bottle and so on). */
 	private static final String[] CLUE_FINDS = {"clue geode", "clue bottle", "clue nest", "scroll box"};
-	/** Words in the game's message when a pet arrives, in lower case: following you, or into your full pack. */
-	private static final String[] PET_WORDS = {"funny feeling like you", "something weird sneaking into your backpack"};
+	/**
+	 * Words from the game's chat message when a pet arrives, in lower case. The first starts the "funny feeling"
+	 * messages, which also covers the duplicate-pet line ("...would have been followed"), so a duplicate pet gets the
+	 * moment too. The second is the one you get when your pet goes into your backpack because one is already out.
+	 */
+	private static final String[] PET_WORDS = {
+		"funny feeling like you",
+		"something weird sneaking into your backpack"};
 
 	/**
-	 * WHAT: Whether an item is a clue found while skilling.
-	 * FUNCTION: Its lower-case name starts with one of CLUE_FINDS.
-	 * WHY: Clue geodes, bottles, nests and scroll boxes turn up from Mining, Fishing, Woodcutting and Thieving; each
-	 * gets a gold flourish.
+	 * WHAT: Tells you whether an item is a clue found while skilling.
+	 * FUNCTION: It works in three steps:
+	 * 1. A missing name (null) is simply a no.
+	 * 2. The name is lower-cased, so "Clue geode (hard)" and "clue geode (hard)" look the same.
+	 * 3. If the name starts with any of CLUE_FINDS, it's a yes.
+	 * WHY: Clue geodes, bottles, nests and scroll boxes turn up from Mining, Fishing, Woodcutting and Thieving, and
+	 * each one deserves a gold flourish instead of landing on an ore pile.
 	 * PRE: None; name may be null.
 	 * POST: Nothing changes.
 	 * RETURN: true for a skilling clue
@@ -641,7 +751,7 @@ final class Workplaces
 		{
 			return false;
 		}
-		String n = name.toLowerCase(java.util.Locale.ROOT);
+		String n = name.toLowerCase(Locale.ROOT);
 		for (String clue : CLUE_FINDS)
 		{
 			if (n.startsWith(clue))
@@ -653,9 +763,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether a ground item is a nest that fell from a tree.
-	 * FUNCTION: Its lower-case name has "bird nest", or starts with "clue nest".
-	 * WHY: Nests drop to the ground beside the tree rather than into your pack.
+	 * WHAT: Tells you whether an item on the ground is a nest that fell from a tree.
+	 * FUNCTION: A missing name is a no. Otherwise the name is lower-cased, and it's a nest if it contains "bird nest"
+	 * (seed, ring and empty nests all do) or starts with "clue nest".
+	 * WHY: Nests drop to the ground beside the tree rather than into your pack, so the plugin spots them as they land.
 	 * PRE: None; name may be null.
 	 * POST: Nothing changes.
 	 * RETURN: true for any nest
@@ -667,14 +778,16 @@ final class Workplaces
 		{
 			return false;
 		}
-		String n = name.toLowerCase(java.util.Locale.ROOT);
+		String n = name.toLowerCase(Locale.ROOT);
 		return n.contains("bird nest") || n.startsWith("clue nest");
 	}
 
 	/**
-	 * WHAT: Whether a game message says a pet just arrived.
-	 * FUNCTION: Its lower-case text contains one of PET_WORDS.
-	 * WHY: The game announces a pet only with this message; there's no item or XP to spot it by.
+	 * WHAT: Tells you whether a chat message means a pet just arrived.
+	 * FUNCTION: A missing message is a no. Otherwise the text is lower-cased, and it's a pet message if it contains
+	 * any of PET_WORDS.
+	 * WHY: The game only tells you about a new pet with this message. There's no item or XP to notice it by, so the
+	 * chat line is the only signal.
 	 * PRE: None; message may be null.
 	 * POST: Nothing changes.
 	 * RETURN: true when it's a pet message
@@ -686,7 +799,7 @@ final class Workplaces
 		{
 			return false;
 		}
-		String m = message.toLowerCase(java.util.Locale.ROOT);
+		String m = message.toLowerCase(Locale.ROOT);
 		for (String words : PET_WORDS)
 		{
 			if (m.contains(words))
@@ -698,9 +811,10 @@ final class Workplaces
 	}
 
 	/**
-	 * WHAT: Whether an event's thing is a creature rather than an object.
-	 * FUNCTION: True for the events in FORESTRY_NPCS.
-	 * WHY: The plugin searches creatures and objects in different ways.
+	 * WHAT: Tells you whether a Forestry event's thing is a creature rather than a piece of scenery.
+	 * FUNCTION: It says yes if the event appears anywhere in the creature table. A null event is refused straight away.
+	 * WHY: The plugin looks for creatures and scenery in different ways (creatures move; scenery sits on a tile), so it
+	 * has to know which search to use.
 	 * PRE: event is not null.
 	 * POST: Nothing changes.
 	 * RETURN: true for entlings, bushes, the leprechaun, hives, fox traps, ritual circles and the Freaky Forester
@@ -708,6 +822,6 @@ final class Workplaces
 	 */
 	static boolean isCreature(Forestry event)
 	{
-		return FORESTRY_NPCS.containsValue(java.util.Objects.requireNonNull(event, "event"));
+		return FORESTRY_NPCS.containsValue(Checks.notNull(event, "event"));
 	}
 }

@@ -107,9 +107,9 @@ public class ComplianceTest
 	{
 		// Jagex's guidelines: nothing that clicks, types or changes menus for you.
 		assertNone("Not a visual change",
-			"java\\.awt\\.Robot", "dispatchEvent", "KeyEvent", "MenuEntry", "createMenuEntry", "menuAction", "MenuOptionClicked",
-			"setMenuEntries", "invokeMenuAction", "setCameraYaw", "setCameraPitch", "client\\.set(Var|Skill|Selected)",
-			"getWidget\\(.*\\)\\.set", "setHidden");
+			"java\\.awt\\.Robot", "dispatchEvent", "KeyEvent", "MenuEntry", "createMenuEntry", "menuAction",
+			"MenuOptionClicked", "setMenuEntries", "invokeMenuAction", "setCameraYaw", "setCameraPitch",
+			"client\\.set(Var|Skill|Selected)", "getWidget\\(.*\\)\\.set", "setHidden");
 	}
 
 	@Test
@@ -132,7 +132,8 @@ public class ComplianceTest
 	public void java11Only() throws IOException
 	{
 		// The hub builds with Java 11.
-		assertNone("Needs a newer Java than 11", "\\brecord\\s+\\w+\\s*\\(", "\"\"\"", "case [^:\\n]*->", "instanceof \\w+ \\w+\\s*[)&|]",
+		assertNone("Needs a newer Java than 11", "\\brecord\\s+\\w+\\s*\\(", "\"\"\"", "case [^:\\n]*->",
+			"instanceof \\w+ \\w+\\s*[)&|]",
 			"\\.toList\\(\\)", "sealed ", "permits ");
 	}
 
@@ -141,18 +142,22 @@ public class ComplianceTest
 	{
 		String panel = code(read(SOURCES.resolve("ImmersiveSkillingPanel.java"))).replaceAll("(?m)^import .*$", "");
 		assertTrue("The panel must not touch the client",
-			!Pattern.compile("\\bclient\\.\\w+\\(").matcher(panel).find() && !panel.contains("Client ") && !panel.contains("itemManager"));
+			!Pattern.compile("\\bclient\\.\\w+\\(").matcher(panel).find() && !panel.contains("Client ")
+				&& !panel.contains("itemManager"));
 		// Every plugin method the panel calls must be safe from the Swing thread.
 		List<String> allowed = Arrays.asList("preview", "clearFromPanel", "setPaused", "isPaused", "getStatus",
-			"getStatusCount", "getStatusCap", "getHint", "previewRare", "getRareCount", "getRareLog", "previewDeposit", "previewLevelUp",
-			"previewDepletion", "previewFoundry", "previewImp", "previewStar", "previewForestry", "previewMinigame", "previewLucky");
+			"getStatusCount", "getStatusCap", "getHint", "previewRare", "getRareCount", "getRareLog", "previewDeposit",
+			"previewLevelUp", "previewDepletion", "previewFoundry", "previewImp", "previewStar", "previewForestry",
+			"previewMinigame", "previewLucky");
 		Matcher m = Pattern.compile("plugin(?:::|\\.)(\\w+)").matcher(panel);
 		while (m.find())
 		{
 			assertTrue("Panel calls plugin." + m.group(1), allowed.contains(m.group(1)));
 		}
 		String plugin = code(read(SOURCES.resolve("ImmersiveSkillingPlugin.java")));
-		for (String method : new String[]{"void preview(", "void clearFromPanel(", "void previewDeposit(", "void previewLevelUp(", "void previewDepletion(", "void previewFoundry(", "void previewImp(", "void previewStar(", "void previewForestry(", "void previewMinigame(", "void previewLucky("})
+		for (String method : new String[]{"void preview(", "void clearFromPanel(", "void previewDeposit(",
+			"void previewLevelUp(", "void previewDepletion(", "void previewFoundry(", "void previewImp(",
+			"void previewStar(", "void previewForestry(", "void previewMinigame(", "void previewLucky("})
 		{
 			int at = plugin.indexOf(method);
 			assertTrue(method, at >= 0);
@@ -160,7 +165,8 @@ public class ComplianceTest
 			String start = plugin.substring(body + 1, Math.min(plugin.length(), body + 40)).trim();
 			assertTrue(method + " must hop to the client thread", start.startsWith("onClientThread("));
 		}
-		assertTrue("onClientThread hops to the client thread", plugin.contains("clientThread.invokeLater(() -> safely(what, job))"));
+		assertTrue("onClientThread hops to the client thread",
+			plugin.contains("clientThread.invokeLater(() -> safely(what, job))"));
 	}
 
 	@Test
@@ -180,7 +186,8 @@ public class ComplianceTest
 	public void pluginListingIsValid() throws IOException
 	{
 		Properties p = new Properties();
-		try (InputStreamReader in = new InputStreamReader(new FileInputStream("runelite-plugin.properties"), StandardCharsets.UTF_8))
+		try (InputStreamReader in = new InputStreamReader(new FileInputStream("runelite-plugin.properties"),
+			StandardCharsets.UTF_8))
 		{
 			p.load(in);
 		}

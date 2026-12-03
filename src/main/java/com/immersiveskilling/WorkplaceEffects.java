@@ -24,21 +24,24 @@
  */
 package com.immersiveskilling;
 
-import java.util.Objects;
 
 /**
- * WHAT: The particle effects for Shooting Stars, Forestry events, Volcanic Mine, Zalcano, Mastering Mixology and the
- * Hallowed Sepulchre.
- * FUNCTION: Each method plays one moment at a spot in the world: a star sparkling as you mine it, shrinking a size or
- * crumbling away, and each Forestry event (roots, entlings, flowering bushes, beehives, fox traps, ritual circles,
- * the sapling, the leprechaun's rainbow). Every height, count, size, colour and lifetime is a named constant below.
- * WHY: These activities have no item flying anywhere for most of their XP, so particles are what makes them feel
- * alive. Keeping them apart from the plugin's matching logic keeps both easier to read, and keeps every number
- * named in one place.
- * PRE: Every method runs on the client thread, where particles are added.
+ * WHAT: The "special effects department" for places with their own looks: Shooting Stars, Forestry events,
+ * Volcanic Mine, Zalcano, Mastering Mixology, the Hallowed Sepulchre, and lucky finds (nests, clues and pets).
+ * FUNCTION: Every method here plays one moment at one spot in the world, by adding particles to the shared particle
+ * system. The plugin decides WHEN something happened (you mined a star, you pruned an entling); this class decides
+ * what it LOOKS like. A typical method does the same few steps:
+ * 1. Check the Effect amount with checkAmount(), so a broken value is caught instead of quietly drawing nothing.
+ * 2. Fire one or more bursts of particles (glints, motes, chips, leaves...) at the right height for that thing.
+ * 3. Sometimes add a single flash of light (GLOW) or a ring on the ground (RIPPLE) to finish it off.
+ * Every height, count, size, colour and lifetime is a named constant at the top of its section, so you can tune the
+ * look in one place without hunting through the methods.
+ * WHY: Most of these activities give XP without any item flying anywhere, so particles are what makes them feel alive.
+ * Keeping the looks separate from the plugin's "what just happened?" logic makes both much easier to read.
+ * PRE: Every method runs on the client thread, which is where particles are added.
  * POST: Not applicable.
  * RETURN: Not applicable.
- * THROWS: Nothing.
+ * THROWS: Not applicable; see each method. Most refuse a bad Effect amount or a null kind.
  */
 final class WorkplaceEffects
 {
@@ -175,9 +178,11 @@ final class WorkplaceEffects
 	private final Particles particles;
 
 	/**
-	 * WHAT: Makes the effects player.
-	 * FUNCTION: It keeps the particle system that every effect adds to.
-	 * WHY: Made once when the plugin starts; the particle system lives as long as the overlay.
+	 * WHAT: Sets up the effects player.
+	 * FUNCTION: It simply remembers the particle system that every effect will add to. If it's handed nothing (null),
+	 * it refuses straight away, because every single effect would fail later anyway.
+	 * WHY: It's made once when the plugin starts up, and the particle system lives as long as the overlay
+	 * that draws it.
 	 * PRE: particles is the overlay's particle system.
 	 * POST: The effects are ready to play.
 	 * RETURN: Nothing (a constructor).
@@ -185,14 +190,18 @@ final class WorkplaceEffects
 	 */
 	WorkplaceEffects(Particles particles)
 	{
-		this.particles = Objects.requireNonNull(particles, "particles");
+		this.particles = Checks.notNull(particles, "particles");
 	}
 
 	/**
-	 * WHAT: Checks the Effect amount before it's used.
-	 * FUNCTION: It throws unless amount is a real number above 0.
-	 * WHY: A NaN or negative amount would silently play nothing, or a huge one would flood the screen; a bad value
-	 * is a bug to report, and the plugin's safely() catches and logs it.
+	 * WHAT: Checks the Effect amount (Subtle, Normal or Lots) before any particles are made.
+	 * FUNCTION: It lets the value through only if it's a real number above 0. Three kinds of bad value are stopped:
+	 * - NaN ("not a number"), which would make every count come out as nothing.
+	 * - 0 or anything negative, which would also quietly draw nothing.
+	 * - Infinity, which would try to flood the screen.
+	 * The work is done by Checks.above(), which is written to refuse NaN as well.
+	 * WHY: A bad amount is a bug, and it's much better to report it loudly than to have effects silently vanish. The
+	 * plugin's safely() wrapper catches the exception and logs it, so a bug here can never crash anything.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: amount, unchanged
@@ -200,17 +209,14 @@ final class WorkplaceEffects
 	 */
 	static double checkAmount(double amount)
 	{
-		if (!(amount > 0) || Double.isInfinite(amount))
-		{
-			throw new IllegalArgumentException("Effect amount must be above 0, not " + amount);
-		}
-		return amount;
+		return Checks.above(amount, 0, "Effect amount");
 	}
 
 	/**
-	 * WHAT: Checks a size in tiles before it's used.
-	 * FUNCTION: It throws when size is below 1.
-	 * WHY: A ring sized from 0 or fewer tiles would draw nothing or invert.
+	 * WHAT: Checks a size in tiles (how wide a star or sapling is) before it's used.
+	 * FUNCTION: It lets the value through if it's 1 or more, and throws otherwise, using Checks.atLeast().
+	 * WHY: Rings are sized from the number of tiles. A size of 0 or less would draw a ring that's too small or even
+	 * inside out, so a bad size is treated as a bug and reported.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: size, unchanged
@@ -218,17 +224,14 @@ final class WorkplaceEffects
 	 */
 	static int checkSize(int size)
 	{
-		if (size < 1)
-		{
-			throw new IllegalArgumentException("Size must be at least 1 tile, not " + size);
-		}
-		return size;
+		return Checks.atLeast(size, 1, "Size in tiles");
 	}
 
 	/**
-	 * WHAT: How wide a ring is for something of a given size.
-	 * FUNCTION: base + RING_PER_TILE for every tile past the first.
-	 * WHY: A 4x4 sapling deserves a bigger ring than a 1x1 one.
+	 * WHAT: Works out the radius of a ground ring for something of a given size.
+	 * FUNCTION: It starts from the base radius and adds RING_PER_TILE for every tile past the first. For example, with
+	 * a medium ring (130) a 1x1 thing gets 130, a 2x2 gets 170 and a 4x4 gets 250.
+	 * WHY: A big 4x4 sapling looks silly with the same tiny ring as a 1x1 one, so the ring grows with the thing.
 	 * PRE: size is 1 or more.
 	 * POST: Nothing changes.
 	 * RETURN: the ring's radius in local units
@@ -242,9 +245,11 @@ final class WorkplaceEffects
 	// ---- Shooting Stars ------------------------------------------------------------------------
 
 	/**
-	 * WHAT: The height of a star's top for its size.
-	 * FUNCTION: STAR_TOP + STAR_TOP_PER_SIZE for every size above the smallest.
-	 * WHY: A size-9 star is far taller than a size-1; light rising from one fixed height looked wrong on both.
+	 * WHAT: Works out how tall a star is, so light can rise from its real top.
+	 * FUNCTION: It checks the size is a real star size (1 to 9), then starts at the smallest star's top (STAR_TOP) and
+	 * adds STAR_TOP_PER_SIZE for every size above 1. A size 1 star's top is 70 and a size 9 star's top is 166.
+	 * WHY: A size 9 star is far taller than a size 1. With one fixed height, the light floated in mid-air on big stars
+	 * and started inside the rock on small ones.
 	 * PRE: tier is from Workplaces.SMALLEST_STAR to Workplaces.BIGGEST_STAR.
 	 * POST: Nothing changes.
 	 * RETURN: the height in local units
@@ -252,18 +257,16 @@ final class WorkplaceEffects
 	 */
 	static double starTop(int tier)
 	{
-		if (tier < Workplaces.SMALLEST_STAR || tier > Workplaces.BIGGEST_STAR)
-		{
-			throw new IllegalArgumentException("A star's size is " + Workplaces.SMALLEST_STAR + " to " + Workplaces.BIGGEST_STAR
-				+ ", not " + tier);
-		}
+		Checks.inRange(tier, Workplaces.SMALLEST_STAR, Workplaces.BIGGEST_STAR, "Star size");
 		return STAR_TOP + STAR_TOP_PER_SIZE * (tier - Workplaces.SMALLEST_STAR);
 	}
 
 	/**
-	 * WHAT: A star sparkling as you mine it.
-	 * FUNCTION: Gold GLINTs burst from the face your pick hits and gold MOTEs drift up from the top.
-	 * WHY: Mining a star is long and still; stardust glittering off it makes every swing feel like it's chipping
+	 * WHAT: The sparkle each time you get Mining XP from a star.
+	 * FUNCTION: Two things happen at once:
+	 * - Gold glints burst from the side of the star your pick is hitting.
+	 * - A few gold motes drift up from the star's top, which depends on its size (see starTop).
+	 * WHY: Mining a star is long and quiet. Stardust glittering off it makes every swing feel like you're chipping
 	 * light out of the rock.
 	 * PRE: Client thread. (x, y) is the star's face toward you; tier is its size.
 	 * POST: Particles are added.
@@ -279,9 +282,13 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A star dropping one size.
-	 * FUNCTION: STONE chips and gold GLINTs fly off, a pale GLOW flashes and a gold RIPPLE spreads on the ground.
-	 * WHY: Each size down is a milestone of a star; the game only swaps the model.
+	 * WHAT: The moment a star drops one size because its layer was mined out.
+	 * FUNCTION: In order:
+	 * 1. Stone chips fly off the star.
+	 * 2. Gold glints burst from the top of the new, smaller star.
+	 * 3. A pale flash of light pops in the middle.
+	 * 4. A gold ring spreads across the ground, sized to the star.
+	 * WHY: Each size down is a milestone for everyone mining it, but the game only swaps the model with no fanfare.
 	 * PRE: Client thread. (x, y) is the star's middle; size is its width in tiles; tier is the size it shrank to.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -297,10 +304,14 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A star crumbling away once it's mined out.
-	 * FUNCTION: A big burst of STONE and DUST, a shower of gold GLINTs, MOTEs rising, a bright GLOW and two
-	 * RIPPLEs, one gold and one pale.
-	 * WHY: The end of a star is the end of a group effort; it should feel bigger than one size down.
+	 * WHAT: The big finish when a star is fully mined out and crumbles away.
+	 * FUNCTION: It's the biggest star effect, built up in layers:
+	 * 1. A large burst of stone chips and dust where the star stood.
+	 * 2. A shower of gold glints.
+	 * 3. Pale motes rising like the last of the starlight.
+	 * 4. A big bright flash.
+	 * 5. Two rings spreading on the ground: a gold one, then a wider pale one.
+	 * WHY: The end of a star is the end of a group effort, so it should feel bigger than a single size down.
 	 * PRE: Client thread. (x, y) is where the star was; size is its width in tiles.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -321,10 +332,11 @@ final class WorkplaceEffects
 	// ---- Forestry ------------------------------------------------------------------------------
 
 	/**
-	 * WHAT: Chopping Rising roots.
-	 * FUNCTION: CHIP and SOIL fly off the roots, with green anima MOTEs rising; glowing roots give more motes and
-	 * a soft green GLOW.
-	 * WHY: The roots are magic; the bark they give is anima-infused, so the chopping should show it.
+	 * WHAT: The effect each time you chop Rising roots.
+	 * FUNCTION: Every chop throws wood chips and a bit of soil, and green anima motes rise from the roots. Glowing
+	 * roots go further: they give more motes than plain ones, and a soft green flash of light as well.
+	 * WHY: The roots are magic and the bark they give is anima-infused, so chopping them should look magical. The extra
+	 * glow lets you see at a glance that you found the better roots.
 	 * PRE: Client thread. (x, y) is the roots.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -335,7 +347,8 @@ final class WorkplaceEffects
 		double a = checkAmount(amount);
 		particles.burst(Particles.Kind.CHIP, x, y, ROOT_HEIGHT, ROOT_CHIPS, a);
 		particles.burst(Particles.Kind.SOIL, x, y, GROUND, ROOT_SOIL, a);
-		particles.burst(Particles.Kind.MOTE, x, y, ROOT_HEIGHT, glowing ? GLOWING_ROOT_MOTES : ROOT_MOTES, a, ANIMA_GREEN);
+		particles.burst(Particles.Kind.MOTE, x, y, ROOT_HEIGHT, glowing ? GLOWING_ROOT_MOTES : ROOT_MOTES, a,
+			ANIMA_GREEN);
 		if (glowing)
 		{
 			particles.single(Particles.Kind.GLOW, x, y, ROOT_HEIGHT, ANIMA_GREEN, SMALL_GLOW, MEDIUM);
@@ -343,9 +356,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Pruning a Tangled Entling.
-	 * FUNCTION: LEAF and SHAVING bursts snip off the entling.
-	 * WHY: You're giving it a haircut; leaves and twigs should fly.
+	 * WHAT: The snip each time you prune a Tangled Entling.
+	 * FUNCTION: Leaves and little wood shavings burst off the entling at about its middle.
+	 * WHY: You're giving it a haircut, so leaves and twigs should fly.
 	 * PRE: Client thread. (x, y) is the entling.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -359,9 +372,10 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: An entling fully pruned.
-	 * FUNCTION: Green GLINTs and MOTEs and a green GLOW at the entling.
-	 * WHY: A small happy moment when the entling is satisfied with its new look.
+	 * WHAT: The happy moment when an entling is fully pruned.
+	 * FUNCTION: Green glints and anima motes burst around it, with a soft green flash.
+	 * WHY: The entling changes into its tidy form when it's satisfied. That change is worth celebrating, even if
+	 * just a little.
 	 * PRE: Client thread. (x, y) is the entling.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -376,9 +390,10 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Tending a Flowering bush.
-	 * FUNCTION: Yellow pollen MOTEs and GLINTs drift off the bush.
-	 * WHY: The event is all about carrying pollen between bushes; showing it makes the matching visible.
+	 * WHAT: The effect when you collect pollen from, or pollinate, a Flowering bush.
+	 * FUNCTION: Yellow pollen motes and a few yellow glints drift off the bush.
+	 * WHY: The whole event is about carrying pollen from one bush to another. Showing the pollen makes it obvious which
+	 * bush you just worked with.
 	 * PRE: Client thread. (x, y) is the bush.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -392,9 +407,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Building an unfinished beehive.
-	 * FUNCTION: Amber MOTEs buzz round the hive, with a little SHAVING sawdust.
-	 * WHY: Bees are the point of the event; a hive with no bees around it felt empty.
+	 * WHAT: The effect when you build onto an unfinished beehive.
+	 * FUNCTION: Amber motes buzz around the hive's opening like bees, with a little sawdust.
+	 * WHY: Bees are the whole point of the event, and a hive with no bees around it would look empty.
 	 * PRE: Client thread. (x, y) is the hive.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -408,9 +423,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Disarming a poacher's fox trap.
-	 * FUNCTION: SPARKs and DUST snap off the trap, with a small earth RIPPLE.
-	 * WHY: The trap snapping shut harmlessly is the moment the fox is safe.
+	 * WHAT: The effect when you disarm a poacher's fox trap.
+	 * FUNCTION: Sparks and dust snap off the trap, and a small earth-brown ring spreads on the ground.
+	 * WHY: The trap snapping shut harmlessly is the moment the fox is safe, so it gets a little "snap".
 	 * PRE: Client thread. (x, y) is the trap.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -425,9 +440,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Standing on the right Enchantment Ritual circle.
-	 * FUNCTION: A green RIPPLE spreads from your feet, with green MAGIC sparks and anima MOTEs.
-	 * WHY: The dryad's ritual is pure magic; the circle should light up when you find the odd one out.
+	 * WHAT: The effect when you step onto the right Enchantment Ritual circle.
+	 * FUNCTION: A green ring spreads out from your feet, with green magic sparks and anima motes rising around you.
+	 * WHY: The dryad's ritual is pure magic, so the circle should light up when you find the odd one out.
 	 * PRE: Client thread. (x, y) is the circle you stand on.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -442,9 +457,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Mulch going into the Struggling sapling.
-	 * FUNCTION: SOIL puffs at its base and green MOTEs rise.
-	 * WHY: Feeding the sapling should look like it's doing it good.
+	 * WHAT: The effect when you feed mulch to the Struggling sapling.
+	 * FUNCTION: A puff of soil at the sapling's base, and a few green motes rising out of it.
+	 * WHY: Feeding the sapling should look like it's doing it some good.
 	 * PRE: Client thread. (x, y) is the sapling.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -458,9 +473,13 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: The sapling saved: it blooms.
-	 * FUNCTION: A burst of LEAF and FALLING_LEAF from its top, green MOTEs, a green GLOW and a leafy RIPPLE.
-	 * WHY: Saving the sapling is the event's whole goal; it deserves a proper bloom.
+	 * WHAT: The sapling is saved, and it blooms.
+	 * FUNCTION: A full bloom, from the top down:
+	 * 1. Leaves burst out of the top of the sapling, and more leaves flutter down.
+	 * 2. Green motes rise from its roots.
+	 * 3. A big green flash.
+	 * 4. A green ring spreads on the ground, sized to the sapling.
+	 * WHY: Saving the sapling is the event's whole goal, so it deserves a proper bloom.
 	 * PRE: Client thread. (x, y) is the sapling's middle; size is its width in tiles.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -477,9 +496,10 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Stepping onto the end of the leprechaun's rainbow.
-	 * FUNCTION: GLINTs in every RAINBOW colour pop up around you, with a soft GLOW in the middle colour.
-	 * WHY: Standing on the rainbow boosts your rewards; you should see that you're on it.
+	 * WHAT: The effect when you step onto the end of the leprechaun's rainbow.
+	 * FUNCTION: It goes through each RAINBOW colour in turn and pops a few glints of that colour around you, then adds
+	 * a soft flash in the middle colour of the band.
+	 * WHY: Standing on the rainbow boosts your rewards, so you should be able to see that you're on it.
 	 * PRE: Client thread. (x, y) is where you stand.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -496,10 +516,10 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: The sparkle where you hand something to a Forestry creature: logs to the leprechaun or into a hive, or
-	 * an egg to the Freaky Forester.
-	 * FUNCTION: GLINTs in the given colour at the creature, with a small GLOW.
-	 * WHY: The item's flight lands somewhere; this marks the landing.
+	 * WHAT: The sparkle where you hand something over during Forestry: logs to the leprechaun or into a hive, or an
+	 * egg to the Freaky Forester.
+	 * FUNCTION: Glints in the given colour burst at the creature, with a small, quick flash of the same colour.
+	 * WHY: The item flies from your pack to them, and this marks where it lands.
 	 * PRE: Client thread. (x, y) is the creature; rgb is 0xRRGGBB.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -513,9 +533,11 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: The motes that follow a Forestry reward out of where it came from.
-	 * FUNCTION: MOTEs in the given colour at (x, y).
-	 * WHY: Bark should leave the roots glowing green, pollen should leave the bush yellow.
+	 * WHAT: The little trail of light a Forestry reward leaves behind where it came from.
+	 * FUNCTION: A few motes in the given colour, at about root height. colourOf() picks the colour: green for bark,
+	 * yellow for pollen and so on.
+	 * WHY: Bark should leave the roots glowing green, and pollen should leave the bush glowing yellow, so you can see
+	 * where your reward came from.
 	 * PRE: Client thread. rgb is 0xRRGGBB.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -527,7 +549,7 @@ final class WorkplaceEffects
 	}
 
 	// ---- Volcanic Mine, Zalcano, Mixology and the Sepulchre ---------------------------------------
-	/** Lava orange, for the Volcanic Mine boulder and Zalcano's furnace. */
+	/** Lava orange, for the flash of lava when imbued tephra hits Zalcano. */
 	static final int LAVA_ORANGE = 0xFF7A2E;
 	/** Imbued tephra purple, from Zalcano's altar. */
 	static final int IMBUE_PURPLE = 0xC08BFF;
@@ -567,9 +589,9 @@ final class WorkplaceEffects
 	static final int COFFIN_GLINTS = 6;
 
 	/**
-	 * WHAT: A swing at the Volcanic Mine boulder.
-	 * FUNCTION: Lava EMBERs, SPARKs and a little SMOKE off the face you strike.
-	 * WHY: The boulder sits in lava; each swing should look hot.
+	 * WHAT: The effect each time you swing at the Volcanic Mine boulder.
+	 * FUNCTION: Lava embers, sparks and a little smoke come off the side of the boulder you're hitting.
+	 * WHY: The boulder sits in a pool of lava, so every swing should look hot.
 	 * PRE: Client thread. (x, y) is the boulder's face toward you.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -584,9 +606,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A swing at a Zalcano rock.
-	 * FUNCTION: SPARKs and STONE chips with a few lava EMBERs.
-	 * WHY: Tephra is hot volcanic rock; mining it shows that.
+	 * WHAT: The effect each time you swing at a Zalcano rock.
+	 * FUNCTION: Sparks and stone chips fly off, with a few lava embers mixed in.
+	 * WHY: Tephra is hot volcanic rock, and mining it should show that.
 	 * PRE: Client thread. (x, y) is the rock's face toward you.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -601,9 +623,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Tephra imbued at Zalcano's altar.
-	 * FUNCTION: Purple MAGIC sparks and a purple GLOW at the altar.
-	 * WHY: Imbuing is runecraft magic; it should flash like it.
+	 * WHAT: The effect when you imbue tephra at Zalcano's altar.
+	 * FUNCTION: Purple magic sparks burst at the altar, with a purple flash.
+	 * WHY: Imbuing works like Runecraft magic, so it should flash like it.
 	 * PRE: Client thread. (x, y) is the altar.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -617,9 +639,12 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Imbued tephra hitting Zalcano.
-	 * FUNCTION: EMBERs and STONE chips burst on her chest with a purple and orange GLOW.
-	 * WHY: The throw is the payoff of the whole cycle and does her real damage.
+	 * WHAT: The effect when your imbued tephra hits Zalcano.
+	 * FUNCTION: On her chest:
+	 * 1. Lava embers and stone chips burst out.
+	 * 2. A quick purple flash (the magic from the altar).
+	 * 3. A bigger, longer orange flash (the lava).
+	 * WHY: The throw is the payoff of the whole mining, smelting and imbuing cycle, and it does her real damage.
 	 * PRE: Client thread. (x, y) is Zalcano.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -635,10 +660,13 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A Mixology machine finishing a potion.
-	 * FUNCTION: The retort gives STEAM and crystal-blue GLINTs, the agitator BUBBLEs and green MOTEs, and the alembic
-	 * green STEAM and GLINTs.
-	 * WHY: Crystalising, homogenising and concentrating are different processes and should look different.
+	 * WHAT: The effect when a Mixology machine finishes your potion.
+	 * FUNCTION: It picks a look by machine, all bursting from MACHINE_TOP, the height of the machine's top:
+	 * - RETORT: steam and crystal-blue glints.
+	 * - AGITATOR: bubbles and green motes.
+	 * - ALEMBIC: steam and green glints.
+	 * Called from the plugin's mixologyGain() when a finished potion comes out, and from the Preview minigame button.
+	 * WHY: The three machines do different things to the potion, so each one should look different.
 	 * PRE: Client thread. (x, y) is the machine.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -647,7 +675,7 @@ final class WorkplaceEffects
 	void machine(Workplaces.Machine machine, double x, double y, double amount)
 	{
 		double a = checkAmount(amount);
-		switch (Objects.requireNonNull(machine, "machine"))
+		switch (Checks.notNull(machine, "machine"))
 		{
 			case RETORT:
 				particles.burst(Particles.Kind.STEAM, x, y, MACHINE_TOP, MACHINE_PUFFS, a);
@@ -665,9 +693,9 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: Loot coming out of a Sepulchre coffin.
-	 * FUNCTION: Bone-white DUST and gold GLINTs at the coffin's lip.
-	 * WHY: Prising open an ancient coffin should puff old dust.
+	 * WHAT: The effect when you take loot out of a Hallowed Sepulchre coffin.
+	 * FUNCTION: Old bone-white dust and a few gold glints puff out at the coffin's lip.
+	 * WHY: Opening an ancient coffin should send up a cloud of old dust.
 	 * PRE: Client thread. (x, y) is the coffin.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -708,9 +736,12 @@ final class WorkplaceEffects
 
 	/**
 	 * WHAT: A bird nest falling out of the tree you're chopping.
-	 * FUNCTION: FALLING_LEAF shake down from the canopy above (treeX, treeY); where the nest lands, LEAF and gold
-	 * GLINTs burst and a small leafy RIPPLE spreads.
-	 * WHY: A nest is a small surprise; the game only drops it on the ground with a sound.
+	 * FUNCTION: It plays in two places:
+	 * 1. Up in the tree (treeX, treeY): leaves shake loose from the canopy and flutter down.
+	 * 2. Where the nest lands (x, y): a few leaves burst, gold glints sparkle and a small green ring spreads.
+	 * If the plugin doesn't know which tree you were chopping, the caller passes the nest's own spot for both, so the
+	 * leaves just fall from above the nest.
+	 * WHY: A nest is a small surprise, but the game just drops it on the ground with a sound.
 	 * PRE: Client thread. (treeX, treeY) is the tree (or the nest when the tree isn't known); (x, y) is the nest.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -726,9 +757,12 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A clue find: a clue geode, bottle, nest or scroll box turning up while you skill.
-	 * FUNCTION: Gold GLINTs and MOTEs burst at your chest, with a parchment-gold GLOW and RIPPLE.
-	 * WHY: A clue is a moment worth noticing in a long grind, and the game only adds it to your pack.
+	 * WHAT: The flourish when a clue geode, bottle, nest or scroll box turns up while you skill.
+	 * FUNCTION: Around you:
+	 * 1. Gold glints and motes burst at chest height.
+	 * 2. A soft parchment-gold flash.
+	 * 3. A gold ring spreads out on the ground.
+	 * WHY: A clue is a moment worth noticing in a long grind, but the game only slips it into your pack.
 	 * PRE: Client thread. (x, y) is where you stand.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -744,10 +778,14 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: A skilling pet arriving.
-	 * FUNCTION: GLINTs in every RAINBOW colour burst over your head, pink MOTEs rise round you, a pink GLOW
-	 * swells, and two RIPPLEs spread, one pink and one gold.
-	 * WHY: A pet is the rarest thing skilling gives; it deserves the biggest moment the plugin has.
+	 * WHAT: The celebration when you get a pet.
+	 * FUNCTION: The biggest moment in the plugin:
+	 * 1. Glints in every rainbow colour burst over your head.
+	 * 2. Pink motes rise all around you.
+	 * 3. A big pink flash at chest height.
+	 * 4. Two rings spread on the ground: a pink one and a wider gold one.
+	 * The plugin plays this twice, a moment apart, like a second firework.
+	 * WHY: A pet is the rarest thing the game gives you, so it deserves the biggest effect.
 	 * PRE: Client thread. (x, y) is where you stand.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -770,8 +808,12 @@ final class WorkplaceEffects
 
 	/**
 	 * WHAT: The places that keep a small effect going between XP drops.
-	 * FUNCTION: STAR, ROOTS, GLOWING_ROOTS, BOULDER and TEPHRA each have a gentle version of their effect.
-	 * WHY: XP comes every few ticks; without something in between, these spots felt still while you worked.
+	 * FUNCTION: Each value is one kind of place, with a gentle version of its main effect:
+	 * - STAR: a couple of gold motes off the top.
+	 * - ROOTS and GLOWING_ROOTS: green anima motes (more for glowing ones).
+	 * - BOULDER: lava embers.
+	 * - TEPHRA: sparks off a Zalcano rock.
+	 * WHY: XP only comes every few ticks. Without something in between, these spots looked frozen while you worked.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
@@ -794,10 +836,12 @@ final class WorkplaceEffects
 	static final int AMBIENT_SPARKS = 3;
 
 	/**
-	 * WHAT: A gentle in-between effect at the spot you're working.
-	 * FUNCTION: A switch on kind: a star gives gold MOTEs, roots give anima MOTEs (more when glowing), the boulder
-	 * gives EMBERs and a Zalcano rock SPARKs. All at AMBIENT_SHARE of the amount.
-	 * WHY: Keeps the spot alive between XP drops without competing with the main effect.
+	 * WHAT: Plays the gentle in-between effect at the spot you're working.
+	 * FUNCTION: In order:
+	 * 1. It checks the amount, then halves it (AMBIENT_SHARE), so this always stays quieter than the main effect.
+	 * 2. It picks the look for the kind of place: gold motes from a star's top, green motes from roots (more when
+	 *    glowing), embers from the boulder, or sparks from a Zalcano rock.
+	 * WHY: It keeps the spot alive between XP drops without competing with the main effect.
 	 * PRE: Client thread. (x, y) is the spot; tier is the star's size (ignored for other kinds).
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
@@ -807,7 +851,7 @@ final class WorkplaceEffects
 	void ambient(Ambient kind, double x, double y, int tier, double amount)
 	{
 		double a = checkAmount(amount) * AMBIENT_SHARE;
-		switch (Objects.requireNonNull(kind, "kind"))
+		switch (Checks.notNull(kind, "kind"))
 		{
 			case STAR:
 				particles.burst(Particles.Kind.MOTE, x, y, starTop(tier), AMBIENT_STAR_MOTES, a, STAR_GOLD);
@@ -828,9 +872,13 @@ final class WorkplaceEffects
 	}
 
 	/**
-	 * WHAT: The colour of the light that follows a Forestry item.
-	 * FUNCTION: Pollen is yellow, an egg is pale, mulch is leaf green and bark (anything else) is anima green.
-	 * WHY: Each reward looks like where it came from.
+	 * WHAT: Picks the colour of the light that follows a Forestry item.
+	 * FUNCTION: It checks the item in this order and stops at the first match:
+	 * 1. Pollen is yellow.
+	 * 2. A pheasant egg is pale starlight.
+	 * 3. Mulch is leaf green.
+	 * 4. Anything else (that's bark) is anima green.
+	 * WHY: Each reward should glow like the place it came from.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: 0xRRGGBB

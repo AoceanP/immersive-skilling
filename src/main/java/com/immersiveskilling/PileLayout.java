@@ -28,18 +28,20 @@ import java.util.function.BiPredicate;
 
 /**
  * WHAT: Works out where items sit in a pile, and which tile the pile goes on.
- * FUNCTION: slot() hands each new item the next spot in its pile: stack() for logs, heap() for ore and harvests,
- * and basket() for fish. freeTile() and tileBeside() pick a tile for the pile itself, skipping walls, water and
- * tiles other piles already use. Everything returns offsets in local units, and the plugin turns them to face your
- * way.
- * WHY: Early on, one crisscross shape was used for everything, so ore and potatoes looked like logs, and a fixed
- * spot behind you could drop the pile inside a wall, a tree or the sea. Splitting the layout out into plain maths
- * keeps it testable and lets each skill pile up its own way.
+ * FUNCTION: It answers two questions:
+ * 1. Where does the next item go? slot() hands each new item the next spot in its pile: stack() for logs, heap()
+ *    for ore and harvests, and basket() for fish.
+ * 2. Where does the pile go? freeTile() and tileBeside() pick a tile, skipping walls and water. tileBeside() also
+ *    skips tiles other piles already use.
+ * Everything returns offsets in local units, and the plugin turns them to face your way.
+ * WHY: One shape for everything would make ore and potatoes look like logs, and a fixed spot behind you could drop
+ * the pile inside a wall, a tree or the sea. Keeping the layout as plain maths makes it testable and lets each
+ * skill pile up its own way.
  * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing the way
  * you were facing when the pile started. The plugin turns them to match later.
  * POST: Not applicable. The class holds no state.
  * RETURN: Not applicable.
- * THROWS: Nothing.
+ * THROWS: Not applicable; see each method. Bad arguments are refused through Checks.
  */
 final class PileLayout
 {
@@ -61,7 +63,7 @@ final class PileLayout
 		STACK, HEAP, BASKET
 	}
 
-	// The heap's layers: how many items each holds, how far from the middle, how high.
+	// The heap's layers, bottom first: how many items each holds, and how far from the middle they sit.
 	private static final int[] HEAP_COUNT = {5, 3, 2, 1};
 	private static final int[] HEAP_RADIUS = {24, 13, 7, 0};
 
@@ -81,12 +83,11 @@ final class PileLayout
 	/**
 	 * WHAT: The spot for an item in a medium log stack.
 	 * FUNCTION: It just calls slot(Shape.STACK, index, 6), the full version, for a 6-log stack.
-	 * WHY: A short form kept for the original stack shape and its tests. It simply asks the full slot() for a STACK
-	 * that holds 6.
+	 * WHY: A short form kept for the original stack shape and its tests.
 	 * PRE: index is 0 or more (0 is the first item that landed).
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation} for that item, as described on the full slot()
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if index is below 0 (from the full slot()).
 	 */
 	static int[] slot(int index)
 	{
@@ -95,19 +96,20 @@ final class PileLayout
 
 	/**
 	 * WHAT: The spot for an item in any kind of pile.
-	 * FUNCTION: A switch sends HEAP to heap(index), BASKET to basket(index), and everything else to stack(index,
-	 * cap).
+	 * FUNCTION: A switch sends HEAP to heap(index), BASKET to basket(index), and everything else to stack(index, cap).
 	 * WHY: Each new item lands on the next free spot, bottom layer first, so you can watch the pile build up one
 	 * item at a time.
 	 * PRE: index is 0 or more; cap is 1 or more (the pile size setting).
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation}: how far from the pile's centre across and along, how high above the
 	 * ground, and the item's turn in the game's 0-2047 units, all before the pile is turned to face your way
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if shape is null; IllegalArgumentException if index is below 0 or cap is below 1.
 	 */
 	static int[] slot(Shape shape, int index, int cap)
 	{
-		switch (shape)
+		Checks.atLeast(index, 0, "index");
+		Checks.atLeast(cap, 1, "cap");
+		switch (Checks.notNull(shape, "shape"))
 		{
 			case HEAP:
 				return heap(index);
@@ -125,8 +127,8 @@ final class PileLayout
 	 * belongs in. boolean across = layer % 2 == 1 turns every other row crossways, and int wobble = index * 37 % 9
 	 * - 4 nudges each log a few units so it looks hand-stacked. The wobble comes from the log's number, so the same
 	 * log always lands in the same spot.
-	 * WHY: Big piles used to spill sideways into a second little stack. Building one wider stack looks much more
-	 * like real firewood.
+	 * WHY: One wide stack that narrows as it rises looks like real firewood, where a big pile split into two
+	 * stacks would not.
 	 * PRE: index is 0 or more; cap is the pile size.
 	 * POST: Nothing changes.
 	 * RETURN: {dx, dy, height, orientation}
@@ -210,30 +212,35 @@ final class PileLayout
 	{
 		double angle = index * 2.39996;
 		double r = index == 0 ? 0 : 9 + (index % 3) * 3;
-		return new int[]{(int) Math.round(Math.cos(angle) * r), (int) Math.round(Math.sin(angle) * r), 22 + index / 3 * 6,
+		return new int[]{(int) Math.round(Math.cos(angle) * r), (int) Math.round(Math.sin(angle) * r),
+			22 + index / 3 * 6,
 			index * 733 & Units.TURN_MASK};
 	}
 
 	/**
 	 * WHAT: Picks a free tile beside and behind you for a new pile.
-	 * FUNCTION: lx = -fy and ly = fx is "your left". The tries list checks behind-left first, then behind-right,
-	 * left, right, straight behind and the two front corners. It skips your own tile and the one in front of you
-	 * (dx == fx && dy == fy), and returns the first tile blocked.test(...) says you could walk on.
-	 * WHY: A pile inside a wall, a tree or the sea looked broken. Behind and to the side of you is always out of
-	 * the way of what you're doing and never blocks your view of the work.
-	 * PRE: (px, py) is your scene tile. (fx, fy) is the way you face, each -1, 0 or 1 and not both 0. blocked
-	 * answers "can this tile NOT be walked on?" and should say true for tiles off the map.
+	 * FUNCTION: lx = -fy and ly = fx is "your left". The tries list checks behind-left first, then behind-right, left,
+	 * right, straight behind and the two front corners. It skips your own tile and the one in front of you (dx == fx &&
+	 * dy == fy), and returns the first tile where blocked.test(...) is false, meaning you could walk on it.
+	 * WHY: A pile inside a wall, a tree or the sea looked broken. Behind and to the side of you is always out of the
+	 * way of what you're doing and never blocks your view of the work.
+	 * PRE: (px, py) is your scene tile. (fx, fy) is the way you face, each -1, 0 or 1 and not both 0. blocked answers
+	 * "can this tile NOT be walked on?" and should say true for tiles off the map.
 	 * POST: Nothing changes.
 	 * RETURN: {x, y} of the chosen tile, or null if every tile around you is blocked
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if blocked is null; IllegalArgumentException if fx or fy is outside -1..1.
 	 */
 	static int[] freeTile(int px, int py, int fx, int fy, BiPredicate<Integer, Integer> blocked)
 	{
+		Checks.notNull(blocked, "blocked");
+		Checks.inRange(fx, -1, 1, "fx");
+		Checks.inRange(fy, -1, 1, "fy");
 		// Left of the way you face is (-fy, fx); behind is (-fx, -fy).
 		int lx = -fy;
 		int ly = fx;
 		int[][] tries = {
-			{-fx + lx, -fy + ly}, {-fx - lx, -fy - ly}, {lx, ly}, {-lx, -ly}, {-fx, -fy}, {fx + lx, fy + ly}, {fx - lx, fy - ly}
+			{-fx + lx, -fy + ly}, {-fx - lx, -fy - ly}, {lx, ly}, {-lx, -ly}, {-fx, -fy}, {fx + lx, fy + ly},
+				{fx - lx, fy - ly}
 		};
 		for (int[] d : tries)
 		{
@@ -264,11 +271,13 @@ final class PileLayout
 	 * map). taken holds tiles other piles already use, as key(x, y).
 	 * POST: Nothing changes.
 	 * RETURN: {x, y} of the scene tile, or null if every tile around the resource is blocked or taken
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if blocked or taken is null.
 	 */
 	static int[] tileBeside(double midX, double midY, int size, int px, int py, BiPredicate<Integer, Integer> blocked,
 		java.util.Set<Long> taken)
 	{
+		Checks.notNull(blocked, "blocked");
+		Checks.notNull(taken, "taken");
 		double half = Math.max(1, size) * (double) Units.HALF_TILE;
 		int cx = (int) Math.floor(midX / Units.TILE_SIZE);
 		int cy = (int) Math.floor(midY / Units.TILE_SIZE);

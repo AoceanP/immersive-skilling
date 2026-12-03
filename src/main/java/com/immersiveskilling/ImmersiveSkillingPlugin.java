@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.Random;
@@ -89,16 +90,24 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * WHAT: Immersive Skilling: purely visual effects while you skill. Logs pile up beside you, your
- * catch flies into a basket, ore bounces out of the rock, bars come out of the furnace red-hot,
- * smithed items cool on the anvil, the item you fletch appears in front of you, logs land on the
- * fire, runes burst from the altar, loot flies to you and potions bubble.
- * WHY: Makes skilling feel more alive. Everything is client-side and seen only by you; nothing
- * changes how the game plays and nothing shows information you don't already have.
- * PRE: RuneLite loads it as a plugin. Game events and rendering run on the client thread.
+ * WHAT: The plugin itself: it watches your skilling and plays purely visual effects for it.
+ * FUNCTION: It works in four steps:
+ * 1. onStatChanged() hears about XP drops, and onItemContainerChanged() hears about items arriving or leaving.
+ * 2. match() pairs an XP drop with the item that came with it, and Activity.classify() works out what you did.
+ * 3. play() shows the effect: logs pile up beside you, your catch flies into a basket, ore bounces out of the
+ *    rock, bars come out of the furnace red-hot, runes burst from the altar, loot flies to you, and so on.
+ * 4. Every tick, onGameTick() tidies up: it clears piles you walked away from, labels piles for hovering, covers
+ *    items that went into a bag, and plays small effects while you keep working.
+ * Places with their own rules (Shooting Stars, Forestry, Volcanic Mine, Zalcano, Mastering Mixology, the
+ * Hallowed Sepulchre and lucky finds) are spotted here, and their looks live in WorkplaceEffects.
+ * WHY: Skilling is most of the game, and most of it has nothing to look at beyond an XP drop. This makes the work
+ * feel physical. It only reacts to things the game already told you (your XP and your inventory), never changes
+ * how the game plays, and only you can see it.
+ * PRE: RuneLite starts and stops it. Every game event arrives on the client thread; the panel calls in from the
+ * Swing thread and hops over with onClientThread().
  * POST: Effects are cleared when the plugin stops.
  * RETURN: Not applicable.
- * THROWS: Nothing.
+ * THROWS: Nothing; every event handler runs its work inside safely().
  */
 @PluginDescriptor(
 	name = "Immersive Skilling",
@@ -106,21 +115,6 @@ import org.slf4j.LoggerFactory;
 	tags = {"immersive", "visual", "cosmetic", "woodcutting", "fishing", "mining", "smithing", "smelting", "fletching",
 		"firemaking", "runecraft", "thieving", "herblore", "skilling"}
 )
-/**
- * WHAT: The plugin itself: it watches your skilling and plays the effects.
- * FUNCTION: onStatChanged() hears about XP drops and onItemContainerChanged() hears about items arriving or
- * leaving. match() pairs the two up, Activity.classify() works out what you were doing, and play() shows the
- * effect. Every tick, onGameTick() tidies up: it clears piles you walked away from, labels piles for hovering,
- * covers items that went into a bag, and plays small effects while you keep working.
- * WHY: Skilling is most of the game, and most of it has nothing to look at beyond an XP drop. This makes the work
- * feel physical. It only ever reacts to things the game already told you (your XP and your inventory), never
- * changes anything, and only you can see it.
- * PRE: RuneLite starts and stops it. Every game event arrives on the client thread; the panel calls in from the
- * Swing thread and hops over with clientThread.invokeLater.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
- */
 public class ImmersiveSkillingPlugin extends Plugin
 {
 	/** Logs at debug level only, as the Plugin Hub asks. */
@@ -129,7 +123,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.7.0";
+	static final String PLUGIN_VERSION = "1.7.1";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -161,11 +155,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int BOAT_PILE_BACK = 16;
 	/** Skills whose items can go straight into a log basket, fish barrel or bag. */
 	private static final List<Skill> BAG_SKILLS = Arrays.asList(Skill.WOODCUTTING, Skill.FISHING, Skill.MINING);
+
+	// ---- Shooting Stars and Forestry: how close things must be, and how long they're remembered ----
+
 	/** How far (tiles) a star can be from you while you mine it. Stars are 2x2, so their middle is a step away. */
 	static final int STAR_REACH = 2;
 	/** How long (ticks) the star you mined is remembered, so its shrink or crumble still plays a moment later. */
 	static final int STAR_MEMORY_TICKS = 10;
-	/** Ticks to wait after a star disappears before calling it crumbled; a shrink swaps it within the same tick. */
+	/**
+	 * Ticks to wait after a star disappears before calling it crumbled. When a star shrinks, the game removes the old
+	 * star and adds the smaller one in the same tick, so one tick is enough for the smaller star to cancel the crumble.
+	 */
 	static final int STAR_SETTLE_TICKS = 1;
 	/** A crashed star is this many tiles wide. */
 	static final int STAR_TILES = 2;
@@ -175,10 +175,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int FORESTRY_REACH = 2;
 	/** How far (tiles) roots can be when you aren't facing any other tree. */
 	static final int ROOTS_REACH = 1;
-	/** How far (tiles) a saved sapling can be and still bloom for you. */
+	/** How far (tiles) a saved sapling can be and still bloom for you, and how far a crumbling star can be. */
 	static final int BLOOM_REACH = 8;
 	/** Something on your own tile: a ritual circle you stand on, or the rainbow's end. */
 	static final int ON_YOUR_TILE = 0;
+
+	// ---- Volcanic Mine, Zalcano, Mastering Mixology and the Sepulchre ----
+
 	/** How far (tiles) the Volcanic Mine boulder can be while you mine it. */
 	static final int VOLCANIC_REACH = 3;
 	/** How far (tiles) a Zalcano rock can be while you mine it. */
@@ -191,10 +194,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int COFFIN_REACH = 1;
 	/** How long (seconds) toss() takes to land, so an impact can play as the item arrives. */
 	static final double TOSS_LANDS = 0.45;
-	/** Where a remembered resource's middle is kept in sourceSeen: {face x, face y, middle x, middle y, size}. */
+
+	// ---- Lucky finds and in-between effects ----
+
+	/**
+	 * Where a remembered resource's middle is kept in the sourceSeen array, which holds
+	 * {face x, face y, middle x, middle y, size}. A falling nest uses the middle so leaves drop from the tree's centre.
+	 */
 	static final int SEEN_MID_X = 2;
 	static final int SEEN_MID_Y = 3;
-	/** What getAnimation() gives when you're standing still, not mid-action. */
+	/**
+	 * What getAnimation() gives when you're standing still. Used to tell "you're mid-swing" from "you stopped", so the
+	 * in-between effects pause the moment you stop working.
+	 */
 	static final int NOT_ANIMATING = -1;
 	/** A pop with no item icon. */
 	static final int NO_ITEM = -1;
@@ -210,10 +222,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int LUCKY_DEMOS = 3;
 	/** In-between effects at a star, roots or a rock play every this many ticks. */
 	static final int AMBIENT_EVERY_TICKS = 2;
-	/** How far (tiles) you can be from the spot for its in-between effect to keep playing. */
+	/** How far (tiles) you can wander from the spot before its in-between effect stops and the spot is forgotten. */
 	static final int AMBIENT_REACH = 3;
-	/** The minigame preview plays these, one per press. */
-	static final String[] MINIGAME_DEMOS = {"boulder", "tephra", "imbue", "zalcano", "retort", "agitator", "alembic", "coffin"};
+
+	// ---- The panel's Preview buttons ----
+
+	/** The minigame preview plays these, one per press, then starts again from the first. */
+	static final String[] MINIGAME_DEMOS = {
+		"boulder", "tephra", "imbue", "zalcano", "retort", "agitator", "alembic", "coffin"};
 	/** The Shooting Stars preview cycles through this many moments: sparkle, shrink, crumble. */
 	static final int STAR_DEMOS = 3;
 	/** The Forestry preview plays these, one per press. */
@@ -265,13 +281,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	// The last activity, for ambient effects while you keep working.
 	private Activity lastActivity;
-	// Which spell the Magic card's "Preview a spell" button plays next.
-	private int spellDemo;
 	private double lastActivityTime;
 	private double targetX;
 	private double targetY;
 	private LocalPoint lastStandPoint;
-	// Minigame hand-ins: the tick of the last one, and how many props flew this tick.
+	// Hand-ins (Forestry, minigames, deposits): the tick of the last one, and how many props flew this tick.
 	private int depositTick = -100;
 	private int tossTick = -1;
 	private int tossCount;
@@ -301,7 +315,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private double[] depletedAt;
 	private int depletedTick;
 
-	// Shooting Stars and Forestry effects.
+	// The looks for stars, Forestry, the newer minigames and lucky finds.
 	private WorkplaceEffects workplace;
 	// The star you last mined: its object id (or NO_STAR), its middle and the tick, so its shrink or crumble plays.
 	private int starId = NO_STAR;
@@ -313,7 +327,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private int starGoneTick;
 	// Whether you stood on the leprechaun's rainbow last tick, so it shimmers once as you step on.
 	private boolean onRainbow;
-	// Which Shooting Stars and Forestry moment the panel's previews play next.
+	// Which moment each of the panel's preview buttons plays next.
+	private int spellDemo;
 	private int starDemo;
 	private int forestryDemo;
 	private int minigameDemo;
@@ -462,8 +477,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Gives RuneLite the plugin's settings.
 	 * FUNCTION: configManager.getConfig(ImmersiveSkillingConfig.class) makes the settings object, and @Provides
 	 * lets RuneLite hand it to anything that asks.
-	 * WHY: This is how RuneLite's injector knows how to make an ImmersiveSkillingConfig for the plugin and the
-	 * overlay.
+	 * WHY: This is how RuneLite's injector knows how to make an ImmersiveSkillingConfig for the plugin and the overlay.
 	 * PRE: Called by RuneLite's injector.
 	 * POST: Nothing changes.
 	 * RETURN: the settings
@@ -476,21 +490,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Starts the plugin.
-	 * FUNCTION: It makes props, adds the overlay, builds the panel and its NavigationButton, and shows the button
-	 * if config.showPanel(). Then resetState() clears the slate, and lastItem.put(...) loads the last log, fish and
-	 * ore from the settings so bags work right after logging in.
-	 * WHY: RuneLite calls this when the plugin is turned on or the client starts.
-	 * PRE: Called by RuneLite.
-	 * POST: The plugin is running and listening to game events.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
-	/**
 	 * WHAT: Runs a piece of the plugin and catches anything unexpected, so one surprise can't break the game client.
 	 * FUNCTION: job.run() does the work inside a try. A RuntimeException (a bug, or game data that wasn't what we
 	 * expected) is caught and logged at debug level with what, the name of the step, so it can be traced without
 	 * filling anyone's log. Errors like running out of memory are not caught; those should never be hidden.
+	 * How to read one of its log lines:
+	 * - "Skipped onStatChanged after an error" names the step that was skipped.
+	 * - The exception message under it says what went wrong, often naming a bad value (from Checks) or an item or
+	 *   object id (from itemName() or objectDefinition()).
+	 * - The stack trace under that shows which method it happened in.
 	 * WHY: Every event and panel button goes through here. It's a visual-only plugin, so the right response to a
 	 * surprise is to skip that one effect and carry on skilling.
 	 * PRE: what names the step, for the log.
@@ -528,8 +536,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The sidebar button's picture, or a blank one if it can't be loaded.
-	 * FUNCTION: ImageUtil.loadImageResource(getClass(), "panel_icon.png") reads the picture from the plugin's jar. If that
-	 * throws, or gives null, it logs at debug level and returns a blank FALLBACK_ICON_PIXELS square instead.
+	 * FUNCTION: In order:
+	 * 1. ImageUtil.loadImageResource() reads panel_icon.png from the plugin's jar.
+	 * 2. If that gives a picture, it's used.
+	 * 3. If it throws, the error is logged at debug level. If it gives null, there's nothing to log.
+	 * 4. Either way, a blank FALLBACK_ICON_PIXELS square is used instead.
 	 * WHY: A missing or broken picture should cost you the icon, not the whole plugin failing to start.
 	 * PRE: Called from startUp().
 	 * POST: Nothing changes.
@@ -553,6 +564,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return new BufferedImage(FALLBACK_ICON_PIXELS, FALLBACK_ICON_PIXELS, BufferedImage.TYPE_INT_ARGB);
 	}
 
+	/**
+	 * WHAT: Starts the plugin.
+	 * FUNCTION: In order:
+	 * 1. It makes the props manager, clears and adds the overlay, and makes WorkplaceEffects.
+	 * 2. It builds the panel and its sidebar button, and shows the button if showPanel is on.
+	 * 3. resetState() clears the slate.
+	 * 4. It loads the last log, fish and ore from the settings, so bags work right after logging in.
+	 * WHY: RuneLite calls this when the plugin is turned on or the client starts.
+	 * PRE: Called by RuneLite.
+	 * POST: The plugin is running and listening to game events.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	@Override
 	protected void startUp()
 	{
@@ -581,8 +605,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Stops the plugin and cleans up everything it made.
-	 * FUNCTION: It removes the overlay and the sidebar button. Then clientThread.invokeLater(...) removes every
-	 * prop, clears the overlay and empties pending on the client thread, the only thread allowed to touch them.
+	 * FUNCTION: It removes the overlay and the sidebar button. Then onClientThread() removes every prop, clears the
+	 * overlay and empties pending on the client thread, the only thread allowed to touch them.
 	 * WHY: Turning the plugin off must leave nothing behind in the world.
 	 * PRE: Called by RuneLite.
 	 * POST: Nothing the plugin made is left showing.
@@ -759,23 +783,21 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				return;
 			}
-			boolean on = activity == Activity.WOODCUTTING ? config.treeFall() : activity == Activity.MINING && config.rockCrumble();
+			boolean on = activity == Activity.WOODCUTTING ? config.treeFall()
+				: activity == Activity.MINING && config.rockCrumble();
 			LocalPoint p = object.getLocalLocation();
 			if (!on || !sameSpot(p.getX(), p.getY(), seen[2], seen[3]))
 			{
 				return;
 			}
-			ObjectComposition def = client.getObjectDefinition(object.getId());
-			if (def != null && def.getImpostorIds() != null)
-			{
-				def = def.getImpostor();
-			}
+			ObjectComposition def = shownForm(object.getId());
 			if (def != null && hasAction(def.getActions(), actionsFor(activity)))
 			{
 				// The tree or rock itself (it grew back, or the area loaded again), not a stump.
 				return;
 			}
-			if (depletedAt != null && tick - depletedTick <= 10 && sameSpot(depletedAt[0], depletedAt[1], seen[2], seen[3]))
+			if (depletedAt != null && tick - depletedTick <= 10
+				&& sameSpot(depletedAt[0], depletedAt[1], seen[2], seen[3]))
 			{
 				return;
 			}
@@ -833,8 +855,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a tree falling or rock crumbling for the panel's button.
-	 * FUNCTION: clientThread.invokeLater() moves it to the client thread, and it plays deplete() one TILE_SIZE in front
-	 * of you if you're logged in.
+	 * FUNCTION: onClientThread() moves it to the client thread, and it plays deplete() one tile in front of you if
+	 * you're logged in.
 	 * WHY: So you can see the effect without finding a tree that's about to fall.
 	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
 	 * POST: The effect plays.
@@ -915,7 +937,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			List<String> lostNames = new ArrayList<>();
 			for (int id : lost)
 			{
-				lostNames.add(client.getItemDefinition(id).getName());
+				lostNames.add(itemName(id));
 			}
 			// Forestry hand-ins first: mulch into the sapling, pollen into a bush, an egg to the Freaky Forester.
 			// They count even if a reward arrived on the same tick.
@@ -923,7 +945,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			for (int id : lost)
 			{
 				int count = before.get(id) - now.getOrDefault(id, 0);
-				if ((!upgraded(id, before, now) && forestryHandIn(id, count, tick)) || minigameHandIn(id, count, tick))
+				if ((!upgraded(id, before, now) && forestryHandIn(id, count, tick))
+					|| minigameHandIn(id, count, tick))
 				{
 					handled.add(id);
 				}
@@ -932,8 +955,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			for (Map.Entry<Integer, Integer> e : now.entrySet())
 			{
 				int gained = e.getValue() - before.getOrDefault(e.getKey(), 0);
-				if (gained > 0 && Workplaces.isClueFind(client.getItemDefinition(e.getKey()).getName())
-					&& clueFind(e.getKey(), client.getItemDefinition(e.getKey()).getName(), gained, tick))
+				String gainedName = gained > 0 ? itemName(e.getKey()) : null;
+				if (Workplaces.isClueFind(gainedName) && clueFind(e.getKey(), gainedName, gained, tick))
 				{
 					// A clue found while skilling: a gold flourish instead of landing on a pile.
 					anyGained = true;
@@ -952,7 +975,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					anyGained = true;
 					continue;
 				}
-				if (gained > 0 && isSip(client.getItemDefinition(e.getKey()).getName(), lostNames))
+				if (gained > 0 && isSip(itemName(e.getKey()), lostNames))
 				{
 					// Drinking a dose isn't making a potion (issue #6).
 					anyGained = true;
@@ -984,7 +1007,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				{
 					if (!handled.contains(id))
 					{
-						pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick, Collections.emptyList(), true));
+						pending.add(new Gain(id, before.get(id) - now.getOrDefault(id, 0), tick,
+							Collections.emptyList(), true));
 					}
 				}
 			}
@@ -1033,10 +1057,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 				double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE_SIZE;
 				// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
 				boolean faded = fadeAfter > 0 && clock - pile.lastUsed > fadeAfter;
-				if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane || wv.getId() != pile.view
+				if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane
+					|| wv.getId() != pile.view
 					|| faded)
 				{
-					boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane && wv.getId() == pile.view
+					boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane
+						&& wv.getId() == pile.view
 						&& dist <= FAR_TILES;
 					if (imp)
 					{
@@ -1078,7 +1104,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread; called every tick.
 	 * POST: May play one effect per gathering skill, or set the panel's tip.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void bagFallback(Player player, int tick)
 	{
@@ -1116,7 +1142,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			itemId = skill == Skill.FISHING ? fishHere(player, trawling, itemId)
 				: itemHere(skill, activity, player.getLocalLocation(), itemId);
 			// A resource that never gave you an item still gets its chips or dust, just no item.
-			play(activity, itemId, itemId > 0 ? client.getItemDefinition(itemId).getName() : null, Collections.emptyList(), null, 1);
+			play(activity, itemId, itemId > 0 ? itemName(itemId) : null, Collections.emptyList(), null, 1);
 		}
 	}
 
@@ -1126,12 +1152,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * gave you earlier. For trees, Activity.logsFor(here) knows the logs by name. If the last item came from a
 	 * different resource it returns -1, so you never see the wrong item; if it isn't known where that item came
 	 * from, it falls back to remembered.
-	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a Sunstone rock
-	 * (issue #17).
+	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a Sunstone
+	 * rock (issue #17).
 	 * PRE: Client thread. remembered is the last item that skill gave you.
 	 * POST: Nothing changes.
 	 * RETURN: the item, or -1 when this resource has never given one the plugin can show
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private int itemHere(Skill skill, Activity activity, LocalPoint at, int remembered)
 	{
@@ -1217,7 +1243,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread; called every tick.
 	 * POST: May play one harvest.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void herbSackFallback(Player player, int tick)
 	{
@@ -1239,7 +1265,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		// The same patch keeps giving the same herb; otherwise it's shown without an icon.
 		boolean known = lastHerb > 0 && lastHerbX == patch[2] && lastHerbY == patch[3];
-		play(Activity.FARMING, known ? lastHerb : -1, known ? client.getItemDefinition(lastHerb).getName() : "Herb",
+		play(Activity.FARMING, known ? lastHerb : -1, known ? itemName(lastHerb) : "Herb",
 			Collections.emptyList(), null, 1);
 	}
 
@@ -1292,7 +1318,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		safely("onWidgetLoaded", () ->
 		{
-			if (event.getGroupId() == InterfaceID.BANKMAIN && config.clearWhen() != ImmersiveSkillingConfig.ClearWhen.LOGOUT)
+			if (event.getGroupId() == InterfaceID.BANKMAIN
+				&& config.clearWhen() != ImmersiveSkillingConfig.ClearWhen.LOGOUT)
 			{
 				clearPile();
 			}
@@ -1304,8 +1331,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: It ignores other plugins' settings. showPanel adds or removes the sidebar button. Turning effects
 	 * off, or changing a pile setting, calls clearPile() on the client thread, and turning effects off also calls
 	 * clearAll(). Then refreshPanel().
-	 * WHY: Settings can change from the panel, RuneLite's settings or another device, and the world should match
-	 * straight away.
+	 * WHY: Settings can change from the panel, RuneLite's settings or another device, and the world should
+	 * match straight away.
 	 * PRE: Any thread; world changes hop to the client thread.
 	 * POST: The panel and the world match the settings.
 	 * RETURN: Nothing.
@@ -1332,7 +1359,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				}
 			}
 			if (!config.enabled() || "logPile".equals(event.getKey()) || "catchBasket".equals(event.getKey())
-				|| "oreChunks".equals(event.getKey()) || "harvestPile".equals(event.getKey()) || "pileSize".equals(event.getKey()))
+				|| "oreChunks".equals(event.getKey()) || "harvestPile".equals(event.getKey())
+					|| "pileSize".equals(event.getKey()))
 			{
 				onClientThread("clearPile", this::clearPile);
 			}
@@ -1348,13 +1376,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Tries to pair waiting items with XP drops now.
-	 * FUNCTION: return match(false); waits for the end of the tick for skills that take any item.
-	 * WHY: The short form used by events. Skills that take any item wait for the end of the tick instead (see the
-	 * full match).
+	 * FUNCTION: It runs the full match(), waiting for the end of the tick for skills that take any item.
+	 * WHY: The short form used by events. Skills that take any item wait for the end of the tick instead (see
+	 * the full match).
 	 * PRE: Client thread.
 	 * POST: Matched items play their effects.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void match()
 	{
@@ -1374,7 +1402,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. endOfTick is true when called from onGameTick.
 	 * POST: Matched changes are removed from pending and played.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void match(boolean endOfTick)
 	{
@@ -1401,7 +1429,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				it.remove();
 				continue;
 			}
-			String name = client.getItemDefinition(gain.itemId).getName();
+			String name = itemName(gain.itemId);
 			LocalPoint furnace = null;
 			LocalPoint anvil = null;
 			if (skill == Skill.SMITHING && !gain.used)
@@ -1467,7 +1495,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			resourceItem.put(sourceName, itemId);
 			itemSource.put(skill, sourceName);
 		}
-		else if (activity == Activity.FARMING && name != null && name.toLowerCase(java.util.Locale.ROOT).startsWith("grimy "))
+		else if (activity == Activity.FARMING && name != null
+			&& name.toLowerCase(Locale.ROOT).startsWith("grimy "))
 		{
 			lastHerb = itemId;
 			lastHerbX = sourceSeen[2];
@@ -1477,14 +1506,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Which spell made an item, if any.
-	 * FUNCTION: If Magic XP came within MATCH_TICKS of the item, Activity.spell() checks what you got against what
-	 * you lost.
+	 * FUNCTION: If Magic XP came within MATCH_TICKS of the item, Activity.spell() checks what you got against
+	 * what you lost.
 	 * WHY: Superheat, Plank Make, enchants and String Jewellery swap one item for another, and some give other
 	 * skills' XP too, so the spell is checked first (see Activity.spell).
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: the spell's kind, or null when it isn't one
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private String spellFor(Gain gain)
 	{
@@ -1493,7 +1522,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return null;
 		}
-		return Activity.spell(client.getItemDefinition(gain.itemId).getName(), names(gain.lost));
+		return Activity.spell(itemName(gain.itemId), names(gain.lost));
 	}
 
 	/**
@@ -1506,7 +1535,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: the spot, or null to use the tile in front of you
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint station(Activity activity, LocalPoint furnace, LocalPoint anvil)
 	{
@@ -1534,7 +1563,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 					// Butterflies and implings are caught with a net in your hand.
 					return target.getLocalLocation();
 				}
-				GameObject trap = player == null ? null : workObject(player.getLocalLocation(), "check", "dismantle", "reset");
+				GameObject trap = player == null ? null : workObject(player.getLocalLocation(), "check",
+					"dismantle", "reset");
 				return trap != null ? trap.getLocalLocation() : findObject("trap", "snare", "net");
 			}
 			case THIEVING:
@@ -1544,12 +1574,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (target == null)
 				{
 					// Stalls and chests aren't someone you interact with; find the one beside you.
-					GameObject stall = player == null ? null : workObject(player.getLocalLocation(), "steal", "search", "pick");
+					GameObject stall = player == null ? null : workObject(player.getLocalLocation(), "steal",
+						"search", "pick");
 					return stall != null ? stall.getLocalLocation() : findObject("stall", "chest");
 				}
 				// A point on another worldview (a boat and the shore) would land in the wrong place.
 				WorldView targetView = target.getWorldView();
-				return targetView == null || targetView.getId() != viewOf(player).getId() ? null : target.getLocalLocation();
+				return targetView == null || targetView.getId() != viewOf(player).getId()
+					? null : target.getLocalLocation();
 			}
 			default:
 				return null;
@@ -1571,7 +1603,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 		Integer before = lastItem.put(skill, itemId);
 		if (before == null || before != itemId)
 		{
-			String key = skill == Skill.WOODCUTTING ? "lastWoodcutting" : skill == Skill.FISHING ? "lastFishing" : "lastMining";
+			String key = skill == Skill.WOODCUTTING ? "lastWoodcutting"
+				: skill == Skill.FISHING ? "lastFishing"
+				: "lastMining";
 			configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, itemId);
 		}
 	}
@@ -1648,7 +1682,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				continue;
 			}
-			if (g.matches() && g.group(1).equals(l.group(1)) && Integer.parseInt(g.group(2)) < Integer.parseInt(l.group(2)))
+			if (g.matches() && g.group(1).equals(l.group(1))
+				&& Integer.parseInt(g.group(2)) < Integer.parseInt(l.group(2)))
 			{
 				return true;
 			}
@@ -1675,7 +1710,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static boolean isShown(Skill skill)
 	{
 		return skill == Skill.WOODCUTTING || skill == Skill.FISHING || skill == Skill.MINING || skill == Skill.SMITHING
-			|| skill == Skill.FLETCHING || skill == Skill.FIREMAKING || skill == Skill.RUNECRAFT || skill == Skill.THIEVING
+			|| skill == Skill.FLETCHING || skill == Skill.FIREMAKING || skill == Skill.RUNECRAFT
+			|| skill == Skill.THIEVING
 			|| skill == Skill.HERBLORE || skill == Skill.CRAFTING || skill == Skill.PRAYER || skill == Skill.MAGIC
 			|| skill == Skill.FARMING || skill == Skill.HUNTER || skill == Skill.AGILITY || skill == Skill.CONSTRUCTION
 			|| skill == Skill.SAILING || skill == Skill.COOKING;
@@ -1683,19 +1719,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The names of some items.
-	 * FUNCTION: client.getItemDefinition(id).getName() for each id, in order.
+	 * FUNCTION: itemName(id) for each id, in order.
 	 * WHY: Most rules work on names (Sailing, spells, cleaned herbs), and the inventory gives item ids.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: the names
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private List<String> names(List<Integer> ids)
 	{
 		List<String> out = new ArrayList<>();
 		for (int id : ids)
 		{
-			out.add(client.getItemDefinition(id).getName());
+			out.add(itemName(id));
 		}
 		return out;
 	}
@@ -1728,12 +1764,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The nearest matching object within 3 tiles.
-	 * FUNCTION: return findObjectWithin(3, words);
+	 * FUNCTION: It looks for a matching object within 3 tiles, using findObjectWithin().
 	 * WHY: Finds the furnace, anvil, fire or altar you're using.
 	 * PRE: Client thread. words are lower case.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null when there isn't one
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint findObject(String... words)
 	{
@@ -1748,7 +1784,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. reach is in tiles; words are lower case.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null when there isn't one in reach
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint findObjectWithin(int reach, String... words)
 	{
@@ -1769,7 +1805,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			for (int y = py - reach; y <= py + reach; y++)
 			{
-				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length || tiles[plane][x][y] == null)
+				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length
+					|| tiles[plane][x][y] == null)
 				{
 					continue;
 				}
@@ -1779,13 +1816,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 					{
 						continue;
 					}
-					ObjectComposition def = client.getObjectDefinition(object.getId());
-					if (def != null && def.getImpostorIds() != null)
-					{
-						def = def.getImpostor();
-					}
+					ObjectComposition def = shownForm(object.getId());
 					String name = def == null ? null : def.getName();
-					if (name != null && containsAny(name.toLowerCase(java.util.Locale.ROOT), words))
+					if (name != null && containsAny(name.toLowerCase(Locale.ROOT), words))
 					{
 						int dist = Math.abs(x - px) + Math.abs(y - py);
 						if (dist < bestDist)
@@ -1847,12 +1880,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * Then the pop shows, rareFlourish() plays if it was rare, and updateStatus() tells the panel.
 	 * WHY: Every effect starts here, whether it came from a real item, a bag, a herb sack or a Preview button, so
 	 * they all behave the same way.
-	 * PRE: Client thread. itemId is the item, or -1 for none; itemName may be null when there is no item. lost
-	 * holds what left your inventory. station is the furnace, anvil, fire or altar, or null. quantity is how many
-	 * arrived.
+	 * PRE: Client thread. itemId is the item, or -1 for none; itemName may be null when there is no item. lost holds
+	 * what left your inventory. station is the furnace, anvil, fire or altar, or null. quantity is how many arrived.
 	 * POST: Props, particles and a pop may be added, and the panel's status is updated.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	void play(Activity activity, int itemId, String itemName, List<Integer> lost, LocalPoint station, int quantity)
 	{
@@ -1910,7 +1942,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.logPile() && itemId > 0)
 				{
 					// The log drops from the trunk and tumbles onto the pile.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 90, 60, now);
+					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
+						90, 60, now);
 				}
 				break;
 			case FISHING:
@@ -1923,7 +1956,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				}
 				if (config.catchBasket() && itemId > 0)
 				{
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 10, 130, now);
+					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
+						10, 130, now);
 				}
 				break;
 			case MINING:
@@ -1937,7 +1971,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.oreChunks() && itemId > 0)
 				{
 					// The ore breaks off the face and bounces onto the heap.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 45, 60, now);
+					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
+						45, 60, now);
 				}
 				break;
 			case SMELTING:
@@ -1946,7 +1981,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			case SMITHING:
 			{
 				// The bars go from your pack onto the anvil, then the item takes shape on it.
-				double d = ingredients(config.smithIngredients(), lost, at, station != null ? station.getX() : tx, station != null ? station.getY() : ty,
+				double d = ingredients(config.smithIngredients(), lost, at, station != null ? station.getX() : tx,
+					station != null ? station.getY() : ty,
 					station != null ? 75 : 45, plane, now);
 				smith(itemId, station, tx, ty, plane, now + d, amount);
 			}
@@ -1969,13 +2005,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 				// a herb has its own switch (issue #15).
 				boolean show = config.cleanedHerbs() || !Activity.isCleanedHerb(itemName, names(lost));
 				herblore(itemId, itemName, show, at, fx, fy, plane,
-					now + ingredients(show && config.herbIngredients(), lost, at, at.getX() + fx * IN_FRONT, at.getY() + fy * IN_FRONT, 60,
+					now + ingredients(show
+					&& config.herbIngredients(), lost, at, at.getX() + fx * IN_FRONT, at.getY() + fy * IN_FRONT, 60,
 						plane, now), amount);
 				break;
 			}
 			case CRAFTING:
 				craft(itemId, itemName, at, fx, fy, plane,
-					now + ingredients(config.craftIngredients(), lost, at, at.getX() + fx * IN_FRONT, at.getY() + fy * IN_FRONT, 60, plane, now), amount);
+					now + ingredients(config.craftIngredients(), lost, at, at.getX() + fx * IN_FRONT,
+					at.getY() + fy * IN_FRONT, 60, plane, now), amount);
 				break;
 			case PRAYER:
 				pray(itemId, itemName, station, at, fx, fy, plane, now, amount);
@@ -1994,7 +2032,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.harvestPile() && itemId > 0)
 				{
 					// Pulled out of the patch, it pops up and drops onto the heap.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4], 15, 80, now);
+					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
+						15, 80, now);
 				}
 				break;
 			case HUNTER:
@@ -2008,13 +2047,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 				break;
 			default:
 				fletch(itemId, at, fx, fy, plane,
-					now + ingredients(config.fletchIngredients(), lost, at, at.getX() + fx * IN_FRONT, at.getY() + fy * IN_FRONT, 60, plane, now), amount);
+					now + ingredients(config.fletchIngredients(), lost, at, at.getX() + fx * IN_FRONT,
+					at.getY() + fy * IN_FRONT, 60, plane, now), amount);
 				break;
 		}
 		if (config.itemPops() && (itemId > 0 || itemName != null))
 		{
 			// Loot is shown over you, where it lands; the rest where it was made.
-			boolean overYou = activity == Activity.THIEVING || activity == Activity.ALCHING || activity == Activity.HUNTER
+			boolean overYou = activity == Activity.THIEVING || activity == Activity.ALCHING
+				|| activity == Activity.HUNTER
 				|| activity == Activity.SPELLCASTING;
 			boolean onPile = lastPile != null && lastPile.activity == activity && lastPile.lastUsed == now;
 			double popX = onPile ? lastPile.x : overYou ? at.getX() : targetX;
@@ -2040,7 +2081,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * resource (size 0 when there isn't one); peak is how high it arcs; now is the time in seconds.
 	 * POST: The item flies onto its pile; the pile's count, name and last-used time are updated.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void addToPile(Activity activity, int itemId, LocalPoint at, double fx, double fy, int plane,
 		double fromX, double fromY, double midX, double midY, int size, double fromZ, double peak, double now)
@@ -2061,7 +2102,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			pile = newPile(activity, key, at, fx, fy, plane, midX, midY, size, boat, now);
 		}
 		pile.lastUsed = now;
-		pile.name = client.getItemDefinition(itemId).getName();
+		pile.name = itemName(itemId);
 		lastPile = pile;
 		PileLayout.Shape shape = activity == Activity.FISHING ? PileLayout.Shape.BASKET
 			: activity == Activity.WOODCUTTING ? PileLayout.Shape.STACK : PileLayout.Shape.HEAP;
@@ -2078,7 +2119,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		// Everything already on this pile hops as the new item lands.
 		props.nudgePile(pile.id, now + 0.5);
 		Model model = props.itemModel(itemId, Units.NORMAL_SCALE, 0);
-		Props.Prop p = props.launch(model, full ? Props.Group.FLOATING : Props.Group.PILE, plane, fromX, fromY, fromZ, toX, toY,
+		Props.Prop p = props.launch(model, full ? Props.Group.FLOATING : Props.Group.PILE, plane, fromX, fromY,
+			fromZ, toX, toY,
 			toZ, peak, 0.55, true, orientation, now);
 		if (p == null)
 		{
@@ -2116,16 +2158,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return activity + ":here:" + plane + ":" + view;
 		}
-		return activity + ":" + (int) Math.floor(midX / TILE_SIZE) + "," + (int) Math.floor(midY / TILE_SIZE) + ":" + plane + ":" + view;
+		return activity + ":" + (int) Math.floor(midX / TILE_SIZE) + "," + (int) Math.floor(midY / TILE_SIZE)
+			+ ":" + plane + ":" + view;
 	}
 
 	/**
 	 * WHAT: Starts a new pile in a sensible spot.
-	 * FUNCTION: If there are already MAX_PILES, the oldest is dissolved to make room. The spot is boatPileSpot() on
-	 * a boat, besideResource() on land, or pileSpot() as a fallback. Fishing also pops in an empty basket with
-	 * ItemID.BASKET_EMPTY.
-	 * WHY: A pile must never land in a wall, a tree or the sea, and on a raft the tile behind you is the sea (issue
-	 * #2).
+	 * FUNCTION: If there are already MAX_PILES, the oldest is dissolved to make room. The spot is
+	 * boatPileSpot() on a boat, besideResource() on land, or pileSpot() as a fallback. Fishing also pops in an
+	 * empty basket with ItemID.BASKET_EMPTY.
+	 * WHY: A pile must never land in a wall, a tree or the sea, and on a raft the tile behind you is the
+	 * sea (issue #2).
 	 * PRE: Client thread.
 	 * POST: A new pile is added to the list.
 	 * RETURN: the new pile
@@ -2165,12 +2208,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		Player player = client.getLocalPlayer();
 		int yaw = player == null ? 0 : player.getCurrentOrientation();
-		Pile pile = new Pile(nextPileId++, activity, key, spot[0], spot[1], plane, props.getView(), yaw, boat ? BOAT_SPREAD : 1);
+		Pile pile = new Pile(nextPileId++, activity, key, spot[0], spot[1], plane, props.getView(), yaw,
+			boat ? BOAT_SPREAD : 1);
 		piles.add(pile);
 		if (activity == Activity.FISHING)
 		{
 			Model basket = props.itemModel(ItemID.BASKET_EMPTY, 200, 0);
-			Props.Prop b = props.launch(basket, Props.Group.BASKET, plane, pile.x, pile.y, 0, pile.x, pile.y, 0, 0, 0.01, false,
+			Props.Prop b = props.launch(basket, Props.Group.BASKET, plane, pile.x, pile.y, 0, pile.x, pile.y, 0, 0,
+				0.01, false,
 				yaw, now);
 			if (b != null)
 			{
@@ -2228,7 +2273,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		int[] tile = PileLayout.tileBeside(midX, midY, size, at.getSceneX(), at.getSceneY(),
 			(x, y) -> x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
 				|| (flags[x][y] & CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0, taken);
-		return tile == null ? null : new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0, tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
+		return tile == null ? null : new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0,
+			tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
 	}
 
 	/**
@@ -2258,8 +2304,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				break;
 			}
-			Props.Prop p = props.launch(props.itemModel(id, 90, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), 70, x, y, z,
-				30, 0.28, false, 0, now + shown * 0.06);
+			Props.Prop p = props.launch(props.itemModel(id, 90, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(),
+				70, x, y, z, 30, 0.28, false, 0, now + shown * 0.06);
 			if (p != null)
 			{
 				// Only the product of a rare moment turns gold, not what went into it.
@@ -2278,12 +2324,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: For Fishing it's player.getInteracting(), the spot you're fishing, or your trawling net on a boat.
 	 * For trees, rocks and patches, resourceAt() finds it and rememberSource() saves it. If it already ran out,
 	 * sourceSeen is used if you're still standing in the same place; otherwise the tile in front of you.
-	 * WHY: Everything used to start from the tile in front of you, but a big yew's trunk or a fishing spot two
+	 * WHY: The tile in front of you isn't always where things come from: a big yew's trunk or a fishing spot two
 	 * tiles out are somewhere else.
 	 * PRE: Client thread. (tx, ty) is the tile in front of you, used when nothing is found.
 	 * POST: Nothing changes.
 	 * RETURN: {x, y, middle x, middle y, size in tiles (0 when nothing was found)} in local units
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private double[] source(Activity activity, LocalPoint at, double tx, double ty)
 	{
@@ -2301,7 +2347,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 				}
 				// Trawling from a boat: the catch comes up out of your net.
 				LocalPoint net = onBoat() ? findObjectWithin(8, "trawling net") : null;
-				return net != null ? new double[]{net.getX(), net.getY(), net.getX(), net.getY(), 1} : new double[]{tx, ty, tx, ty, 0};
+				return net != null
+					? new double[]{net.getX(), net.getY(), net.getX(), net.getY(), 1}
+					: new double[]{tx, ty, tx, ty, 0};
 			}
 			default:
 				break;
@@ -2323,8 +2371,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The right-click words of the thing an activity gathers from.
-	 * FUNCTION: "chop"/"cut" for trees, "mine" for rocks, "harvest"/"pick"/"dig" for patches, and null for
-	 * everything else.
+	 * FUNCTION: "chop"/"cut" for trees, "mine" for rocks, "harvest"/"pick"/"dig" for patches, and null
+	 * for everything else.
 	 * WHY: Trees say "Chop down" (Gauntlet roots "Cut"), rocks "Mine", and patches "Harvest", "Pick" or "Dig". This
 	 * is how the plugin finds the resource you're working.
 	 * PRE: None.
@@ -2356,7 +2404,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. actions may be null.
 	 * POST: foundName holds the resource's name when one is found.
 	 * RETURN: {x, y, middle x, middle y, size}, or null when there isn't one
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private double[] resourceAt(LocalPoint at, String[] actions)
 	{
@@ -2365,12 +2413,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return null;
 		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
-		if (def != null && def.getImpostorIds() != null)
-		{
-			def = def.getImpostor();
-		}
-		foundName = def == null || def.getName() == null ? null : def.getName().toLowerCase(java.util.Locale.ROOT);
+		ObjectComposition def = shownForm(object.getId());
+		foundName = def == null || def.getName() == null ? null : def.getName().toLowerCase(Locale.ROOT);
 		double cx = object.getLocalLocation().getX();
 		double cy = object.getLocalLocation().getY();
 		int size = Math.max(1, Math.max(object.sizeX(), object.sizeY()));
@@ -2405,7 +2449,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread; called every tick.
 	 * POST: The remembered resource may be updated.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void watchSource(Player player, LocalPoint at, int tick)
 	{
@@ -2426,8 +2470,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Gives the overlay a hover label for each pile.
 	 * FUNCTION: If pileHover is on, every pile on your floor and worldview gets a label with pileText(); otherwise
 	 * the list is empty.
-	 * WHY: Hovering a pile tells you how much you've gathered there. With "Pile count on hover" off, the list is
-	 * empty.
+	 * WHY: Hovering a pile tells you how much you've gathered there. With "Pile count on hover" off, the list is empty.
 	 * PRE: Client thread; called every tick.
 	 * POST: The overlay's labels are replaced.
 	 * RETURN: Nothing.
@@ -2465,8 +2508,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a level-up moment.
-	 * FUNCTION: At your feet it adds a gold GLOW and bursts of GLINT, MOTE and SPARK, then a pop with
-	 * levelUpText().
+	 * FUNCTION: At your feet it adds a gold GLOW and bursts of GLINT, MOTE and SPARK, then a pop with levelUpText().
 	 * WHY: A level is worth celebrating. It plays on top of the game's own fireworks and never replaces them.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop are added.
@@ -2537,7 +2579,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. actions are lower case starts.
 	 * POST: Nothing changes.
 	 * RETURN: the object, or null when there isn't one
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private GameObject workObject(LocalPoint at, String... actions)
 	{
@@ -2560,7 +2602,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			for (int y = py - 2; y <= py + 2; y++)
 			{
-				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length || tiles[plane][x][y] == null)
+				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length
+					|| tiles[plane][x][y] == null)
 				{
 					continue;
 				}
@@ -2570,11 +2613,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					{
 						continue;
 					}
-					ObjectComposition def = client.getObjectDefinition(object.getId());
-					if (def != null && def.getImpostorIds() != null)
-					{
-						def = def.getImpostor();
-					}
+					ObjectComposition def = shownForm(object.getId());
 					if (def == null || !hasAction(def.getActions(), actions))
 					{
 						continue;
@@ -2616,7 +2655,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				continue;
 			}
-			String lower = a.toLowerCase(java.util.Locale.ROOT);
+			String lower = a.toLowerCase(Locale.ROOT);
 			for (String w : wanted)
 			{
 				if (lower.startsWith(w))
@@ -2740,9 +2779,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. lost holds the ore and coal that left; furnace may be null (the tile in front is used).
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void smelt(int barId, List<Integer> lost, LocalPoint furnace, LocalPoint at, int plane, double now, double amount)
+	private void smelt(int barId, List<Integer> lost, LocalPoint furnace, LocalPoint at, int plane, double now,
+		double amount)
 	{
 		double fx = furnace != null ? furnace.getX() : targetX;
 		double fy = furnace != null ? furnace.getY() : targetY;
@@ -2761,7 +2801,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				break;
 			}
-			Props.Prop ore = props.launch(props.itemModel(oreId, 100, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), HAND_HEIGHT,
+			Props.Prop ore = props.launch(props.itemModel(oreId, 100, 0), Props.Group.FLOATING, plane, at.getX(),
+				at.getY(), HAND_HEIGHT,
 				fx, fy, 60, 60, 0.35, false, 0, now + thrown * 0.06);
 			if (ore != null)
 			{
@@ -2779,7 +2820,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			// Issue #8: the bar lands on a pile beside the furnace instead of going into your pack.
 			double[] face = facing();
 			addToPile(Activity.SMELTING, barId, at, face[0], face[1], plane, fx, fy,
-				furnace != null ? furnace.getX() : 0, furnace != null ? furnace.getY() : 0, furnace != null ? 2 : 0, 40, 40, now);
+				furnace != null ? furnace.getX() : 0, furnace != null ? furnace.getY() : 0, furnace != null ? 2 : 0,
+				40, 40, now);
 			return;
 		}
 		if (!config.hotMetal())
@@ -2790,7 +2832,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double outX = fx + (at.getX() - fx) * 0.45;
 		double outY = fy + (at.getY() - fy) * 0.45;
 		Model[] models = heatModels(barId);
-		Props.Prop bar = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, fx, fy, 40, outX, outY, 0, 25, 0.5,
+		Props.Prop bar = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, fx, fy, 40, outX,
+			outY, 0, 25, 0.5,
 			true, 0, now + 0.35);
 		if (bar != null)
 		{
@@ -2811,7 +2854,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. anvil may be null, in which case (tx, ty) in front of you is used.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void smith(int itemId, LocalPoint anvil, double tx, double ty, int plane, double now, double amount)
 	{
@@ -2834,7 +2877,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			// Issue #8: the finished item lands on a pile beside the anvil.
 			LocalPoint me = client.getLocalPlayer().getLocalLocation();
 			double[] face = facing();
-			addToPile(Activity.SMITHING, itemId, me, face[0], face[1], plane, ax, ay, ax, ay, anvil != null ? 1 : 0, top, 40, now);
+			addToPile(Activity.SMITHING, itemId, me, face[0], face[1], plane, ax, ay, ax, ay, anvil != null ? 1 : 0,
+				top, 40, now);
 			return;
 		}
 		if (!config.hotMetal())
@@ -2842,7 +2886,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		Model[] models = heatModels(itemId);
-		Props.Prop item = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, ax, ay, top + 20, ax, ay, top, 0,
+		Props.Prop item = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, ax, ay, top + 20,
+			ax, ay, top, 0,
 			0.25, true, 0, now);
 		if (item != null)
 		{
@@ -2864,7 +2909,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. (fx, fy) is the way you face.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void fletch(int itemId, LocalPoint at, double fx, double fy, int plane, double now, double amount)
 	{
@@ -2883,7 +2928,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return;
 		}
-		Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, x, y, 60, x, y, 95, 0, 0.6,
+		Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, x,
+			y, 60, x, y, 95, 0, 0.6,
 			false, 0, now);
 		if (item != null)
 		{
@@ -2906,7 +2952,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. count is how many left.
 	 * POST: Props, particles and a pop may be added; depositTick is set when it was a hand-in.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void deposit(int itemId, int count, int tick)
 	{
@@ -2915,7 +2961,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			// Logged out or loading: there is no one to fly things to.
 			return;
 		}
-		String name = client.getItemDefinition(itemId).getName();
+		String name = itemName(itemId);
 		String target = Activity.depositTarget(name);
 		// The Great Guardian is a creature, not an object, and a big one. A Tempoross crate sits a
 		// step off the cannon you stand at.
@@ -2961,8 +3007,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			String name = npc == null ? null : npc.getName();
 			LocalPoint l = npc == null ? null : npc.getLocalLocation();
-			if (name != null && l != null && name.toLowerCase(java.util.Locale.ROOT).contains(word)
-				&& Math.abs(l.getSceneX() - at.getSceneX()) <= reach && Math.abs(l.getSceneY() - at.getSceneY()) <= reach)
+			if (name != null && l != null && name.toLowerCase(Locale.ROOT).contains(word)
+				&& Math.abs(l.getSceneX() - at.getSceneX()) <= reach
+					&& Math.abs(l.getSceneY() - at.getSceneY()) <= reach)
 			{
 				return l;
 			}
@@ -2972,14 +3019,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether you're in the Tempoross fight.
-	 * FUNCTION: True if findNpcWithin() finds "tempoross" or "spirit pool", or findObjectWithin() finds "ammunition
-	 * crate".
+	 * FUNCTION: True if findNpcWithin() finds "tempoross" or "spirit pool", or findObjectWithin()
+	 * finds "ammunition crate".
 	 * WHY: There, Fishing XP also comes from harpooning Tempoross and loading the cannon, so the fish barrel
 	 * fallback must not replay your last fish (issue #9).
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: true at Tempoross
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean atTempoross()
 	{
@@ -2994,11 +3041,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Giants' Foundry: sparks at the station you're using.
 	 * FUNCTION: For each of FOUNDRY_STATIONS, findObjectWithin(2, station) looks for it, and foundryAt() plays at
 	 * the first one found.
-	 * WHY: Working the sword gives XP every few ticks with no item, so nothing used to show.
+	 * WHY: Working the sword gives XP every few ticks with no item, so without this nothing would show.
 	 * PRE: Client thread; called when Smithing XP goes up.
 	 * POST: Particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void foundry()
 	{
@@ -3069,8 +3116,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		double now = seconds();
-		int yaw = (int) (Math.atan2(at.getX() - x, at.getY() - y) / (Math.PI * 2) * Units.FULL_TURN + Units.HALF_TURN) & Units.TURN_MASK;
-		Props.Prop imp = props.launch(props.npcModel(NpcID.IMP), Props.Group.FLOATING, plane, x, y, 0, x, y, 0, 70, 0.45,
+		int yaw = (int) (Math.atan2(at.getX() - x,
+			at.getY() - y) / (Math.PI * 2) * Units.FULL_TURN + Units.HALF_TURN) & Units.TURN_MASK;
+		Props.Prop imp = props.launch(props.npcModel(NpcID.IMP), Props.Group.FLOATING, plane, x, y, 0, x, y,
+			0, 70, 0.45,
 			false, yaw, now);
 		if (imp == null)
 		{
@@ -3163,7 +3212,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. count is how many arrived.
 	 * POST: Props, particles and a pop may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void sackHaul(int itemId, int count, int tick)
 	{
@@ -3177,7 +3226,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		Integer mined = xpTick.get(Skill.MINING);
-		String name = client.getItemDefinition(itemId).getName();
+		String name = itemName(itemId);
 		if ((mined != null && Math.abs(mined - tick) <= MATCH_TICKS) || !Activity.fromSack(name))
 		{
 			return;
@@ -3188,7 +3237,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		LocalPoint at = client.getLocalPlayer().getLocalLocation();
-		toss(itemId, name, count, sack.getX(), sack.getY(), 60, at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.DUST, true, tick);
+		toss(itemId, name, count, sack.getX(), sack.getY(), 60, at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.DUST,
+			true, tick);
 	}
 
 	/**
@@ -3201,7 +3251,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void toss(int itemId, String name, int count, double fromX, double fromY, double fromZ, double toX, double toY,
+	private void toss(int itemId, String name, int count, double fromX, double fromY, double fromZ,
+		double toX, double toY,
 		double toZ, Particles.Kind kind, boolean toYou, int tick)
 	{
 		WorldView wv = viewOf(client.getLocalPlayer());
@@ -3217,7 +3268,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		for (int i = 0; i < Math.min(count, 3) && tossCount < 3; i++, tossCount++)
 		{
 			double start = now + tossCount * 0.08;
-			Props.Prop p = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY, fromZ, toX, toY,
+			Props.Prop p = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY,
+				fromZ, toX, toY,
 				toZ, 60, 0.45, false, 0, start);
 			if (p != null)
 			{
@@ -3231,7 +3283,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		overlay.getParticles().burst(kind, bx, by, 60, 6, config.amount().getScale());
 		if (config.itemPops())
 		{
-			overlay.addPop(new EffectsOverlay.Pop(itemId, (toYou ? "+" : "-") + Math.max(1, count) + " " + name, bx, by, plane,
+			overlay.addPop(new EffectsOverlay.Pop(itemId, (toYou ? "+" : "-") + Math.max(1, count) + " " + name,
+				bx, by, plane,
 				now));
 		}
 	}
@@ -3256,7 +3309,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			LocalPoint at = player.getLocalLocation();
 			double[] face = facing();
-			toss(ItemID.PAYDIRT, "Pay-dirt", 1, at.getX(), at.getY(), HAND_HEIGHT, at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE,
+			toss(ItemID.PAYDIRT, "Pay-dirt", 1, at.getX(), at.getY(), HAND_HEIGHT, at.getX() + face[0] * TILE_SIZE,
+				at.getY() + face[1] * TILE_SIZE,
 				40, Particles.Kind.DUST, false, client.getTickCount());
 		});
 	}
@@ -3273,7 +3327,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	static String popText(Activity activity, int quantity, String itemName)
 	{
-		boolean usedUp = activity == Activity.FIREMAKING || activity == Activity.PRAYER || activity == Activity.CONSTRUCTION
+		boolean usedUp = activity == Activity.FIREMAKING || activity == Activity.PRAYER
+			|| activity == Activity.CONSTRUCTION
 			|| (activity == Activity.SAILING && itemName != null && itemName.startsWith("Crate of "));
 		return (usedUp ? "-" : "+") + Math.max(1, quantity) + " " + itemName;
 	}
@@ -3300,7 +3355,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint findRange()
 	{
@@ -3315,9 +3370,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. range may be null (the spot in front of you is used).
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void cook(int itemId, LocalPoint range, LocalPoint at, double fx, double fy, int plane, double now, double amount)
+	private void cook(int itemId, LocalPoint range, LocalPoint at, double fx, double fy, int plane, double now,
+		double amount)
 	{
 		double x = range != null ? range.getX() : at.getX() + fx * IN_FRONT;
 		double y = range != null ? range.getY() : at.getY() + fy * IN_FRONT;
@@ -3345,7 +3401,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return;
 		}
-		Props.Prop food = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y, top, x, y, top + 35, 0,
+		Props.Prop food = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y, top, x, y,
+			top + 35, 0,
 			0.45, false, 0, now);
 		if (food != null)
 		{
@@ -3361,12 +3418,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Burnt food: a puff of dark smoke.
 	 * FUNCTION: If burntSmoke is on and Activity.isBurnt() says it's burnt, SMOKE puffs off findRange() with a pop.
-	 * WHY: Burning gives no XP, so it's caught by the burnt item arriving next to a range rather than through
-	 * match().
+	 * WHY: Burning gives no XP, so it's caught by the burnt item arriving next to a range rather than through match().
 	 * PRE: Client thread. count is how many arrived.
 	 * POST: Particles and a pop may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void burnt(int itemId, int count)
 	{
@@ -3374,7 +3430,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return;
 		}
-		String name = client.getItemDefinition(itemId).getName();
+		String name = itemName(itemId);
 		LocalPoint range = Activity.isBurnt(name) ? findRange() : null;
 		if (range == null)
 		{
@@ -3382,10 +3438,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		WorldView wv = viewOf(client.getLocalPlayer());
 		overlay.setView(wv.getId(), wv.getPlane());
-		overlay.getParticles().burst(Particles.Kind.SMOKE, range.getX(), range.getY(), 60, 10, config.amount().getScale());
+		overlay.getParticles().burst(Particles.Kind.SMOKE, range.getX(), range.getY(), 60, 10,
+			config.amount().getScale());
 		if (config.itemPops())
 		{
-			overlay.addPop(new EffectsOverlay.Pop(itemId, "+" + Math.max(1, count) + " " + name, range.getX(), range.getY(),
+			overlay.addPop(new EffectsOverlay.Pop(itemId, "+" + Math.max(1, count) + " " + name, range.getX(),
+				range.getY(),
 				wv.getPlane(), seconds()));
 		}
 	}
@@ -3400,7 +3458,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void firemake(int logId, LocalPoint fire, LocalPoint at, double fx, double fy, int plane, double now, double amount)
+	private void firemake(int logId, LocalPoint fire, LocalPoint at, double fx, double fy, int plane, double now,
+		double amount)
 	{
 		// A new fire lights on your own tile; a brazier or campfire is a tile or two away.
 		double x = fire != null ? fire.getX() : at.getX();
@@ -3410,7 +3469,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double fromY = onYourTile ? at.getY() + fy * 90 : at.getY();
 		if (config.tossedLog())
 		{
-			Props.Prop log = props.launch(props.itemModel(logId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY, 70, x, y, 15, 70,
+			Props.Prop log = props.launch(props.itemModel(logId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY, 70,
+				x, y, 15, 70,
 				0.45, false, 0, now);
 			if (log != null)
 			{
@@ -3440,7 +3500,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void runecraft(int runeId, int quantity, LocalPoint altar, double tx, double ty, int plane, double now, double amount)
+	private void runecraft(int runeId, int quantity, LocalPoint altar, double tx, double ty, int plane, double now,
+		double amount)
 	{
 		if (client.getLocalPlayer() == null)
 		{
@@ -3459,7 +3520,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				// Out of the altar into a ring hanging over it, then one by one into your pack.
 				double angle = i * Math.PI * 2 / n;
-				Props.Prop rune = props.launch(model, Props.Group.FLOATING, plane, ax, ay, 60, ax + Math.cos(angle) * 70,
+				Props.Prop rune = props.launch(model, Props.Group.FLOATING, plane, ax, ay, 60,
+					ax + Math.cos(angle) * 70,
 					ay + Math.sin(angle) * 70, 75, 60, 0.6, false, 0, now + i * 0.05);
 				if (rune != null)
 				{
@@ -3482,21 +3544,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Thieving: your loot flies to you.
-	 * FUNCTION: lootFlight flies the item from source (or in front of you) to you, and lootGlints adds GLINT and a
-	 * gold GLOW.
+	 * FUNCTION: lootFlight flies the item from source (or in front of you) to you, and lootGlints adds GLINT and
+	 * a gold GLOW.
 	 * WHY: Thieving should feel like taking something.
 	 * PRE: Client thread. source is who or what you stole from, or null.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void thieve(int itemId, LocalPoint source, LocalPoint at, double tx, double ty, int plane, double now, double amount)
+	private void thieve(int itemId, LocalPoint source, LocalPoint at, double tx, double ty, int plane, double now,
+		double amount)
 	{
 		double sx = source != null ? source.getX() : tx;
 		double sy = source != null ? source.getY() : ty;
 		if (config.lootFlight())
 		{
-			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy, 90, at.getX(),
+			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy,
+				90, at.getX(),
 				at.getY(), 80, 60, 0.5, false, 0, now);
 			if (loot != null)
 			{
@@ -3523,9 +3587,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. lost holds what left your inventory.
 	 * POST: Props and particles are added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void sail(int itemId, String itemName, List<Integer> lost, LocalPoint at, double fx, double fy, int plane, double now,
+	private void sail(int itemId, String itemName, List<Integer> lost, LocalPoint at, double fx, double fy,
+		int plane, double now,
 		double amount)
 	{
 		String kind = Activity.sailing(itemName, names(lost), itemName != null && itemName.startsWith("Crate of "));
@@ -3537,7 +3602,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			double y = table != null ? table.getY() : at.getY() + fy * TILE_SIZE;
 			if (config.cargoFlight())
 			{
-				Props.Prop crate = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), HAND_HEIGHT,
+				Props.Prop crate = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING,
+					plane, at.getX(), at.getY(), HAND_HEIGHT,
 					x, y, 60, 60, 0.5, false, 0, now);
 				if (crate != null)
 				{
@@ -3560,7 +3626,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				// The salvage breaks open: splinters and dust, and the find pops out to you.
 				particles.burst(Particles.Kind.CHIP, x, y, 50, 6, amount);
 				particles.burst(Particles.Kind.DUST, x, y, 45, 5, amount);
-				Props.Prop find = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y, 55, at.getX(),
+				Props.Prop find = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y,
+					55, at.getX(),
 					at.getY(), 80, 70, 0.55, false, 0, now);
 				if (find != null)
 				{
@@ -3599,9 +3666,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. showItem is false for a cleaned herb while "Cleaned herbs" is off.
 	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void herblore(int itemId, String itemName, boolean showItem, LocalPoint at, double fx, double fy, int plane, double now,
+	private void herblore(int itemId, String itemName, boolean showItem, LocalPoint at, double fx, double fy,
+		int plane, double now,
 		double amount)
 	{
 		double x = at.getX() + fx * IN_FRONT;
@@ -3629,7 +3697,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.herbItem())
 		{
-			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, x, y, 55, x, y, 85, 0, 0.6,
+			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane,
+				x, y, 55, x, y, 85, 0, 0.6,
 				false, 0, now);
 			if (item != null)
 			{
@@ -3653,9 +3722,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread.
 	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void craft(int itemId, String itemName, LocalPoint at, double fx, double fy, int plane, double now, double amount)
+	private void craft(int itemId, String itemName, LocalPoint at, double fx, double fy, int plane, double now,
+		double amount)
 	{
 		double x = at.getX() + fx * IN_FRONT;
 		double y = at.getY() + fy * IN_FRONT;
@@ -3676,7 +3746,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.craftedItem())
 		{
-			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, x, y, 55, x, y, 90, 0,
+			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane,
+				x, y, 55, x, y, 90, 0,
 				0.6, false, 0, now);
 			if (item != null)
 			{
@@ -3703,7 +3774,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	static boolean isShiny(String itemName)
 	{
-		String name = itemName == null ? "" : itemName.toLowerCase(java.util.Locale.ROOT);
+		String name = itemName == null ? "" : itemName.toLowerCase(Locale.ROOT);
 		if (name.startsWith("uncut "))
 		{
 			return false;
@@ -3719,7 +3790,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/** Words that make a Crafting product shine: gems, precious metals, glass and jewellery. */
-	private static final String[] SHINY_WORDS = {"opal", "jade", "topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone",
+	private static final String[] SHINY_WORDS = {"opal", "jade", "topaz", "sapphire", "emerald", "ruby", "diamond",
+		"dragonstone",
 		"onyx", "zenyte", "gold", "silver", "glass", "orb", "ring", "amulet", "necklace", "bracelet", "tiara"};
 
 	/**
@@ -3732,18 +3804,21 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void pray(int itemId, String itemName, LocalPoint altar, LocalPoint at, double fx, double fy, int plane, double now,
+	private void pray(int itemId, String itemName, LocalPoint altar, LocalPoint at, double fx, double fy,
+		int plane, double now,
 		double amount)
 	{
-		boolean ashes = itemName != null && itemName.toLowerCase(java.util.Locale.ROOT).endsWith("ashes");
+		boolean ashes = itemName != null && itemName.toLowerCase(Locale.ROOT).endsWith("ashes");
 		double x = altar != null ? altar.getX() : at.getX() + fx * 70;
 		double y = altar != null ? altar.getY() : at.getY() + fy * 70;
 		if (config.offeredBone() && !ashes)
 		{
 			Props.Prop bone = altar != null
-				? props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), 70, x, y, 65, 50,
+				? props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), 70,
+				x, y, 65, 50,
 					0.45, false, 0, now)
-				: props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, x, y, 12, x, y, -30, 0, 0.9, false, 0,
+				: props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, x, y, 12, x, y, -30, 0,
+					0.9, false, 0,
 					now);
 			if (bone != null)
 			{
@@ -3757,8 +3832,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.prayerLight())
 		{
-			overlay.getParticles().single(Particles.Kind.GLOW, x, y, altar != null ? 70 : 20, 0xFFF0B0, altar != null ? 120 : 70, 1.0);
-			overlay.getParticles().burst(Particles.Kind.MOTE, x, y, altar != null ? 75 : 15, altar != null ? 12 : 8, amount);
+			overlay.getParticles().single(Particles.Kind.GLOW, x, y, altar != null ? 70 : 20, 0xFFF0B0,
+				altar != null ? 120 : 70, 1.0);
+			overlay.getParticles().burst(Particles.Kind.MOTE, x, y, altar != null ? 75 : 15,
+				altar != null ? 12 : 8, amount);
 		}
 		targetX = x;
 		targetY = y;
@@ -3772,7 +3849,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. lost holds the item and the runes that left.
 	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void alch(int coinsId, List<Integer> lost, LocalPoint at, int plane, double now, double amount)
 	{
@@ -3783,7 +3860,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			int alched = alchedItem(lost);
 			if (alched > 0)
 			{
-				Props.Prop item = props.launch(props.itemModel(alched, 110, 0), Props.Group.FLOATING, plane, x, y, 120, x, y, 150, 0,
+				Props.Prop item = props.launch(props.itemModel(alched, 110, 0), Props.Group.FLOATING, plane, x, y, 120,
+					x, y, 150, 0,
 					0.35, false, 0, now);
 				if (item != null)
 				{
@@ -3802,7 +3880,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				double angle = i * Math.PI * 2 / 5 + 0.4;
 				double r = 45 + (i % 2) * 25;
-				Props.Prop c = props.launch(coin, Props.Group.FLOATING, plane, x, y, 140, x + Math.cos(angle) * r, y + Math.sin(angle) * r,
+				Props.Prop c = props.launch(coin, Props.Group.FLOATING, plane, x, y, 140, x + Math.cos(angle) * r,
+					y + Math.sin(angle) * r,
 					0, 40, 0.6, true, i * 400, now + 0.25 + i * 0.04);
 				if (c != null)
 				{
@@ -3827,9 +3906,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. lost holds what left your inventory.
 	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void cast(int itemId, String itemName, List<Integer> lost, LocalPoint at, int plane, double now, double amount)
+	private void cast(int itemId, String itemName, List<Integer> lost, LocalPoint at, int plane, double now,
+		double amount)
 	{
 		double x = at.getX();
 		double y = at.getY();
@@ -3863,14 +3943,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 				break;
 			default:
 				p.burst(Particles.Kind.GLINT, x, y, 130, 12, amount);
-				p.single(Particles.Kind.GLOW, x, y, 130, Activity.gemColor(itemName + " " + String.join(" ", lostNames)), 110, 0.6);
+				p.single(Particles.Kind.GLOW, x, y, 130, Activity.gemColor(itemName + " " + String.join(" ",
+					lostNames)), 110, 0.6);
 				break;
 		}
 		// What you cast it on rises and vanishes in the flash.
 		int used = alchedItem(lost);
 		if (used > 0)
 		{
-			Props.Prop before = props.launch(props.itemModel(used, 110, 0), Props.Group.FLOATING, plane, x, y, 110, x, y, 135, 0,
+			Props.Prop before = props.launch(props.itemModel(used, 110, 0), Props.Group.FLOATING, plane, x, y, 110,
+				x, y, 135, 0,
 				0.25, false, 0, now);
 			if (before != null)
 			{
@@ -3883,7 +3965,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		// What it became grows in where it was, turns once, then drops into your pack.
 		Model[] heat = kind.equals("superheat") ? heatModels(itemId) : null;
-		Props.Prop after = props.launch(heat != null ? heat[Props.HEAT_STEPS] : props.itemModel(itemId, Units.NORMAL_SCALE, 0),
+		Props.Prop after = props.launch(
+			heat != null ? heat[Props.HEAT_STEPS] : props.itemModel(itemId, Units.NORMAL_SCALE, 0),
 			Props.Group.FLOATING, plane, x, y, 140, x, y, 130, 0, 0.6, false, 0, now + 0.2);
 		if (after != null)
 		{
@@ -3906,14 +3989,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: the item's id, or -1 when only runes left
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private int alchedItem(List<Integer> lost)
 	{
 		for (int id : lost)
 		{
-			String name = client.getItemDefinition(id).getName();
-			if (name != null && !name.toLowerCase(java.util.Locale.ROOT).endsWith(" rune"))
+			String name = itemName(id);
+			if (name != null && !name.toLowerCase(Locale.ROOT).endsWith(" rune"))
 			{
 				return id;
 			}
@@ -3930,7 +4013,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void hunt(int itemId, LocalPoint source, LocalPoint at, double tx, double ty, int plane, double now, double amount)
+	private void hunt(int itemId, LocalPoint source, LocalPoint at, double tx, double ty, int plane, double now,
+		double amount)
 	{
 		double sx = source != null ? source.getX() : tx;
 		double sy = source != null ? source.getY() : ty;
@@ -3941,7 +4025,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.huntCatch())
 		{
-			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy, 30, at.getX(),
+			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy,
+				30, at.getX(),
 				at.getY(), 80, 70, 0.55, false, 0, now);
 			if (loot != null)
 			{
@@ -3962,7 +4047,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread. (tx, ty) is in front of you, used when no build spot is found.
 	 * POST: Props and particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void build(int plankId, LocalPoint at, double tx, double ty, int plane, double now, double amount)
 	{
@@ -3970,14 +4055,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 		GameObject spot = workObject(at, "build", "remove", "repair");
 		if (spot != null && spot.getLocalLocation() != null)
 		{
-			double[] e = edge(spot.getLocalLocation().getX(), spot.getLocalLocation().getY(), Math.max(spot.sizeX(), spot.sizeY()),
+			double[] e = edge(spot.getLocalLocation().getX(), spot.getLocalLocation().getY(), Math.max(spot.sizeX(),
+				spot.sizeY()),
 				at.getX(), at.getY());
 			tx = e[0];
 			ty = e[1];
 		}
 		if (config.plankFlight())
 		{
-			Props.Prop plank = props.launch(props.itemModel(plankId, 120, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), 70, tx,
+			Props.Prop plank = props.launch(props.itemModel(plankId, 120, 0), Props.Group.FLOATING, plane, at.getX(),
+				at.getY(), 70, tx,
 				ty, 30, 50, 0.4, false, 0, now);
 			if (plank != null)
 			{
@@ -4181,14 +4268,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (key != null && !key.equals(rareProfile))
 		{
 			rareProfile = key;
-			rareLog = RareLog.load(configManager.getRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY));
+			rareLog = RareLog.load(configManager.getRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP,
+				RARE_LOG_KEY));
 			refreshPanel();
 		}
 	}
 
 	/**
 	 * WHAT: The rare log for your account.
-	 * FUNCTION: return rareLog;
+	 * FUNCTION: It hands back your account's log of rare moments, for the panel.
 	 * WHY: The panel shows totals, goals and the latest golden items from it.
 	 * PRE: Any thread; the log is safe to read from the panel.
 	 * POST: Nothing changes.
@@ -4202,7 +4290,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a guaranteed rare moment for the panel's button.
-	 * FUNCTION: forceRare = true, then preview() of your last activity, or Woodcutting.
+	 * FUNCTION: It sets forceRare, so the next effect is a rare one, then previews your last activity (or Woodcutting
+	 * if you have none yet).
 	 * WHY: So you can see what a rare moment looks like without waiting for a 1 in 512.
 	 * PRE: Any thread.
 	 * POST: The preview plays as a rare moment, and it counts in the log like a real one.
@@ -4218,7 +4307,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: How many rare moments you've had this session.
-	 * FUNCTION: return rareCount;
+	 * FUNCTION: It hands back how many rare moments you've had this session.
 	 * WHY: Shown in the panel next to the all-time total.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -4255,15 +4344,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	static boolean isPotion(String itemName)
 	{
-		String name = itemName == null ? "" : itemName.toLowerCase(java.util.Locale.ROOT);
+		String name = itemName == null ? "" : itemName.toLowerCase(Locale.ROOT);
 		return name.contains("(") || name.contains("potion") || name.contains("mix") || name.contains("brew");
 	}
 
 	/**
 	 * WHAT: Small effects in between items while you keep working.
-	 * FUNCTION: Every other tick, while you're still working on the same spot within AMBIENT_SECONDS of your last
-	 * item, it plays a small version (amount * 0.5) of the last activity's particles, like a few CHIP for
-	 * Woodcutting.
+	 * FUNCTION: Every other tick, while you're still working on the same spot within AMBIENT_SECONDS of your last item,
+	 * it plays a small version (amount * 0.5) of the last activity's particles, like a few CHIP for Woodcutting.
 	 * WHY: Items only arrive every few ticks; without this, the gaps between them felt dead.
 	 * PRE: Client thread; called every tick.
 	 * POST: Particles may be added.
@@ -4349,15 +4437,21 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Shooting Stars and Forestry --------------------------------------------------------
 
 	/**
-	 * WHAT: Hears about a star changing or a sapling being saved.
-	 * FUNCTION: A star that appears where the star you mined was, within STAR_MEMORY_TICKS, replaced it: the
-	 * pending crumble is cancelled, and if Workplaces.isShrink() says it's smaller, starShrink plays. A saved
-	 * sapling within BLOOM_REACH blooms if forestryMoments is on.
-	 * WHY: Both moments are an object swap with no item or XP of their own.
+	 * WHAT: Catches two moments when a new object appears: a star shrinking, and a Forestry sapling being saved.
+	 * FUNCTION: The game shows both by swapping one object for another, so this runs every time an object appears:
+	 * 1. If the new object has no location, there's nothing to do.
+	 * 2. If it's a star, it only counts if it's "our" star: we mined a star recently (within STAR_MEMORY_TICKS) and
+	 *    the new one sits in the same spot. Then:
+	 *    - the pending crumble is cancelled, because the star was swapped rather than mined out;
+	 *    - if the new star is smaller (Workplaces.isShrink), the shrink effect plays, if starShrink is on;
+	 *    - the new star becomes the one we remember, and the in-between sparkle switches to the new size.
+	 * 3. If it's a saved sapling within BLOOM_REACH of you, the bloom plays, if effects and forestryMoments are on.
+	 * Called from onGameObjectSpawned().
+	 * WHY: Neither moment comes with an item or XP of its own, so watching objects appear is the only way to see them.
 	 * PRE: Client thread. object is not null.
 	 * POST: The remembered star may change; particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void workplaceSpawned(GameObject object, int tick)
 	{
@@ -4369,7 +4463,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		int id = object.getId();
 		if (Workplaces.isStar(id))
 		{
-			boolean ours = starId != NO_STAR && tick - starTick <= STAR_MEMORY_TICKS && sameSpot(p.getX(), p.getY(), starX, starY);
+			boolean ours = starId != NO_STAR && tick - starTick <= STAR_MEMORY_TICKS
+				&& sameSpot(p.getX(), p.getY(), starX, starY);
 			if (!ours)
 			{
 				return;
@@ -4379,7 +4474,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if (Workplaces.isShrink(starId, id) && effectsOn() && config.starShrink())
 			{
 				useView();
-				workplace.starShrink(starX, starY, STAR_TILES, Workplaces.starTier(id), config.amount().getScale());
+				workplace.starShrink(starX, starY, STAR_TILES, Workplaces.starTier(id),
+					config.amount().getScale());
 			}
 			starId = id;
 			starTick = tick;
@@ -4389,8 +4485,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			return;
 		}
-		if (Workplaces.forestryObject(id) == Workplaces.Forestry.SAVED_SAPLING && effectsOn() && config.forestryMoments()
-			&& near(p, BLOOM_REACH))
+		if (Workplaces.forestryObject(id) == Workplaces.Forestry.SAVED_SAPLING
+			&& effectsOn() && config.forestryMoments() && near(p, BLOOM_REACH))
 		{
 			useView();
 			workplace.saplingSaved(p.getX(), p.getY(), sizeOf(id), config.amount().getScale());
@@ -4398,15 +4494,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Notices the star you were mining disappearing.
-	 * FUNCTION: Only the star you mined (its id is starId) within STAR_MEMORY_TICKS counts. Its spot and the tick
-	 * go into starGone; starCheck() decides on the next tick whether it crumbled.
-	 * WHY: A shrink removes the old star and adds a smaller one, in either order. Waiting STAR_SETTLE_TICKS
-	 * tells the two apart.
+	 * WHAT: Notices when the star you were mining disappears.
+	 * FUNCTION: It only cares about one object: the exact star you mined (same id as starId), recently (within
+	 * STAR_MEMORY_TICKS), in the same spot. When that star vanishes, it writes down where and when in starGone. It does
+	 * NOT play the crumble yet; starCheck() makes that call on the next tick.
+	 * WHY: When a star shrinks, the game removes the old star and adds a smaller one, and those two can arrive in
+	 * either order. If the crumble played straight away, every shrink would look like the end of the star. Waiting
+	 * STAR_SETTLE_TICKS gives the smaller star time to show up and cancel it.
 	 * PRE: Client thread.
 	 * POST: starGone may be set.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
 	 */
 	@Subscribe
 	public void onGameObjectDespawned(GameObjectDespawned event)
@@ -4415,8 +4513,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			GameObject object = event.getGameObject();
 			int tick = client.getTickCount();
-			if (object == null || object.getLocalLocation() == null || starId == NO_STAR || object.getId() != starId
-				|| tick - starTick > STAR_MEMORY_TICKS)
+			if (object == null || object.getLocalLocation() == null
+				|| starId == NO_STAR || object.getId() != starId || tick - starTick > STAR_MEMORY_TICKS)
 			{
 				return;
 			}
@@ -4430,10 +4528,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays the crumble once a star has been gone long enough.
-	 * FUNCTION: If starGone is set and STAR_SETTLE_TICKS have passed with no smaller star in its place, the star
-	 * is forgotten and starCrumble plays where it was.
-	 * WHY: The crumble must not play when the star only shrank.
+	 * WHAT: Plays the big crumble once a star has really been mined out.
+	 * FUNCTION: Called every tick, but it returns straight away unless a star just disappeared. When one did:
+	 * 1. It waits until STAR_SETTLE_TICKS have passed (no smaller star replaced it in that time).
+	 * 2. It forgets the star, and stops the star's in-between sparkle.
+	 * 3. If you're still within BLOOM_REACH of where it was and starCrumble is on, the crumble plays there.
+	 * WHY: The crumble must never play when the star only shrank, and a star crumbling across the map after you walked
+	 * off isn't yours to see.
 	 * PRE: Client thread; called every tick.
 	 * POST: starGone and starId may be cleared; particles may be added.
 	 * RETURN: Nothing.
@@ -4462,13 +4563,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Notices a Tangled Entling being fully pruned.
-	 * FUNCTION: When a creature within FORESTRY_REACH of you changes from Workplaces.Forestry.ENTLING to
-	 * PRUNED_ENTLING, entlingPruned plays on it if forestryMoments is on.
-	 * WHY: The entling turns into its pruned form when it's happy; that change is the moment to celebrate.
+	 * FUNCTION: The game calls this whenever a creature changes into a different form. It checks:
+	 * 1. Forestry moments are switched on, and the creature and its old form are both known.
+	 * 2. The old form was an untidy entling and the new form is a pruned one.
+	 * 3. It's within FORESTRY_REACH of you, so it's one you were working on. If all of that is true, the "happy
+	 *    entling" effect plays on it.
+	 * WHY: The entling turns into its pruned form when it's satisfied with its haircut, and that change is the moment
+	 * to celebrate. There's no item or XP for it.
 	 * PRE: Client thread.
 	 * POST: Particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
 	 */
 	@Subscribe
 	public void onNpcChanged(NpcChanged event)
@@ -4476,7 +4581,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		safely("onNpcChanged", () ->
 		{
 			NPC npc = event.getNpc();
-			if (npc == null || event.getOld() == null || npc.getLocalLocation() == null || !effectsOn() || !config.forestryMoments())
+			if (npc == null || event.getOld() == null || npc.getLocalLocation() == null || !effectsOn()
+				|| !config.forestryMoments())
 			{
 				return;
 			}
@@ -4485,20 +4591,28 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if (pruned && near(npc.getLocalLocation(), FORESTRY_REACH))
 			{
 				useView();
-				workplace.entlingPruned(npc.getLocalLocation().getX(), npc.getLocalLocation().getY(), config.amount().getScale());
+				workplace.entlingPruned(npc.getLocalLocation().getX(), npc.getLocalLocation().getY(),
+					config.amount().getScale());
 			}
 		});
 	}
 
 	/**
-	 * WHAT: Plays star and Forestry effects for an XP drop.
-	 * FUNCTION: Mining XP runs starXp(). Then forestryXp() works out whether a Forestry event gave the XP; if so,
-	 * matchedXp is set for that skill so the log basket fallback doesn't also replay a log.
-	 * WHY: Stars and most Forestry events give XP with no item to match, so the XP itself is the clue.
+	 * WHAT: The starting point for star, minigame-rock and Forestry effects whenever you gain XP.
+	 * FUNCTION: It's called on every XP drop and hands the work to the right helpers:
+	 * 1. If you're not in the world, it stops.
+	 * 2. For Mining XP:
+	 *    - starXp() plays the star sparkle if you're mining a star.
+	 *    - heavyRockXp() plays the Volcanic Mine or Zalcano rock effect. If one of those gave the XP, this Mining XP is
+	 *      marked as "already shown", so a coal bag or similar can't replay your last ore on top of it.
+	 * 3. For any skill, forestryXp() checks whether a Forestry event gave the XP. If it did, that XP is also marked as
+	 *    already shown, so a log basket doesn't replay a log at the same time.
+	 * WHY: Stars and most Forestry events give XP with no item at all, so the XP itself is the only clue that
+	 * you did something.
 	 * PRE: Client thread; xpTick already holds this drop.
 	 * POST: Particles may be added and matchedXp may be set.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void workplaceXp(Skill skill)
 	{
@@ -4527,16 +4641,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Mining XP beside a crashed star.
-	 * FUNCTION: findObjectById(STAR_REACH, Workplaces::isStar) finds the star. Its id, middle and the tick are
-	 * remembered for the shrink and crumble, and with starSparkle on, gold glints play on the face toward you
-	 * (edge()).
-	 * WHY: The stardust itself is matched like ore; this adds the star's own sparkle and remembers which star you
-	 * were mining.
+	 * WHAT: Handles Mining XP when you're mining a crashed star.
+	 * FUNCTION: In order:
+	 * 1. It looks for a star within STAR_REACH of you. No star means this XP was from something else, so it stops.
+	 * 2. It remembers that star: its id, its middle and the tick. The shrink and crumble checks use this later.
+	 * 3. It works out the side of the star facing you (edge()), so the effects play where your pick actually hits.
+	 * 4. It tells the in-between effect to keep sparkling there.
+	 * 5. With starSparkle on, it plays the sparkle, sized to the star.
+	 * WHY: The stardust item is already handled like any other ore. This adds the star's own sparkle on top, and keeps
+	 * track of which star you're mining so the shrink and crumble play on the right one.
 	 * PRE: Client thread; you are logged in.
 	 * POST: The remembered star may change; particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void starXp()
 	{
@@ -4561,17 +4678,24 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Works out whether a Forestry event gave this XP, and plays its effect.
-	 * FUNCTION: If you're interacting with an event creature whose forestrySkill() is this skill (an entling or bush
-	 * for Woodcutting, a hive for Construction, a fox trap for Hunter), its effect plays on it. For Woodcutting it
-	 * also checks the roots you face (workObject with "chop", or roots within ROOTS_REACH when you face no tree) and
-	 * a ritual circle on your own tile. The effect only plays with forestryEvents on, but the event is recognised
-	 * either way.
-	 * WHY: These give XP with no item, so without this nothing showed, or the log basket replayed the wrong log.
+	 * WHAT: Decides whether this XP came from a Forestry event, and if so plays that event's effect.
+	 * FUNCTION: Forestry events give XP with no item, so the only clue is what you're standing at. It tries three
+	 * places, in order, and stops at the first that fits:
+	 * 1. The creature you're interacting with. If it's a Forestry creature, and this XP is the skill it gives (see
+	 *    forestrySkill(): an entling or bush gives Woodcutting, a hive Construction, a fox trap Hunter), it plays.
+	 * 2. Rising roots, for Woodcutting XP only. It checks the thing you're facing that has a "Chop" option. If you
+	 *    aren't facing a tree, it looks for roots right next to you (within ROOTS_REACH). Roots also start their
+	 *    gentle in-between glow, through rememberAmbient().
+	 * 3. A ritual circle on your own tile, for Woodcutting XP only.
+	 * Recognising the event and showing it are separate: the event is still recognised with forestryEvents off, it
+	 * just doesn't play. That matters, because recognising it is what stops the log basket replaying a log.
+	 * Called from workplaceXp(), which onStatChanged() runs for every XP drop.
+	 * WHY: Without this, these events either showed nothing, or the log basket replayed your last log as if you'd
+	 * chopped an ordinary tree.
 	 * PRE: Client thread; you are logged in.
-	 * POST: Particles may be added.
-	 * RETURN: true when a Forestry event gave the XP
-	 * THROWS: Nothing.
+	 * POST: Particles may be added; the roots' ambient glow may be remembered.
+	 * RETURN: true when a Forestry event gave the XP, so the caller marks that XP as already shown
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean forestryXp(Skill skill)
 	{
@@ -4608,7 +4732,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			showForestry(roots, r, 1);
 			return true;
 		}
-		NPC circle = findNpcById(ON_YOUR_TILE, id -> Workplaces.forestryNpc(id) == Workplaces.Forestry.RITUAL);
+		NPC circle = findNpcById(ON_YOUR_TILE,
+			id -> Workplaces.forestryNpc(id) == Workplaces.Forestry.RITUAL);
 		if (circle != null)
 		{
 			showForestry(Workplaces.Forestry.RITUAL, at, 1);
@@ -4618,10 +4743,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays one Forestry event's effect if forestryEvents is on.
-	 * FUNCTION: useView(), then playForestry() at the spot.
-	 * WHY: Every XP-driven Forestry effect goes through the same switch.
-	 * PRE: Client thread. at is not null.
+	 * WHAT: Plays one Forestry event's effect, if Forestry events are switched on.
+	 * FUNCTION: In order:
+	 * 1. It checks effectsOn() and the forestryEvents setting. If either is off, it does nothing.
+	 * 2. useView() points the drawing at the world you're in (the mainland, or your boat).
+	 * 3. playForestry() plays the effect at that spot in Forestry green. Called from forestryXp() only.
+	 * WHY: Every XP-driven Forestry effect goes through this one switch, so turning the setting off really turns
+	 * them all off.
+	 * PRE: Client thread. at is not null. size is 1 or more.
 	 * POST: Particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
@@ -4636,14 +4765,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Which skill's XP an event creature gives when you work on it.
-	 * FUNCTION: Entlings and Flowering bushes give Woodcutting, unfinished beehives Construction, and fox traps
-	 * Hunter. Anything else gives null.
-	 * WHY: Only XP of the right skill means you worked on that creature; standing beside a bush while chopping a
-	 * tree mustn't play pollen.
-	 * PRE: None.
+	 * WHAT: Which skill's XP you get for working on a Forestry creature.
+	 * FUNCTION: A simple lookup:
+	 * - Entlings and Flowering bushes give Woodcutting.
+	 * - Unfinished beehives give Construction.
+	 * - Fox traps give Hunter.
+	 * - Everything else, or null, gives null, meaning "this event isn't spotted by XP from a creature".
+	 * Used by forestryXp() as the proof step.
+	 * WHY: Only XP of the right skill proves you worked on that creature. Chopping a normal tree beside a bush also
+	 * gives Woodcutting XP, but your target isn't the bush then, so no pollen should play. Package-private so a test
+	 * can check the table.
+	 * PRE: None; event may be null.
 	 * POST: Nothing changes.
-	 * RETURN: the skill, or null for events that aren't spotted by XP from a creature
+	 * RETURN: the skill, or null
 	 * THROWS: Nothing.
 	 */
 	static Skill forestrySkill(Workplaces.Forestry event)
@@ -4667,12 +4801,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether an event is one of the two kinds of Rising roots.
-	 * FUNCTION: event == ROOTS || event == GLOWING_ROOTS.
-	 * WHY: Both are chopped the same way; only the glow differs.
+	 * WHAT: Whether a Forestry event is one of the two kinds of Rising roots.
+	 * FUNCTION: Yes for ROOTS and GLOWING_ROOTS; no for anything else, including null.
+	 * Used by forestryXp() and previewForestry().
+	 * WHY: Both kinds are found and chopped the same way; only their glow differs, so most code treats them as one.
 	 * PRE: None; event may be null.
 	 * POST: Nothing changes.
-	 * RETURN: true for roots
+	 * RETURN: true for either kind of roots
 	 * THROWS: Nothing.
 	 */
 	static boolean isRoots(Workplaces.Forestry event)
@@ -4681,12 +4816,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays the effect for any Forestry event at a spot.
-	 * FUNCTION: A switch picks the WorkplaceEffects method: roots (glowing or not), entlingSnip, entlingPruned,
-	 * pollen, beehive, foxTrap, ritual, saplingFed, saplingSaved, rainbow, and handIn in rgb for the rest (the
-	 * leprechaun, the Freaky Forester, a mulch pile or a nest).
-	 * WHY: Shared by the XP effects, hand-ins and the panel's preview, so they all look the same.
-	 * PRE: Client thread; the view is set. size is 1 or more.
+	 * WHAT: Plays the right effect for any Forestry event, at a spot.
+	 * FUNCTION: It reads the Effect amount once, then picks the WorkplaceEffects method by event:
+	 * - ROOTS and GLOWING_ROOTS: roots(), the chopping effect, with extra glow for the glowing kind.
+	 * - ENTLING: entlingSnip(). PRUNED_ENTLING: entlingPruned(), the happy burst.
+	 * - FLOWERING: pollen(). BEEHIVE: beehive(). FOX_TRAP: foxTrap(). RITUAL: ritual(), the green ring.
+	 * - SAPLING: saplingFed(), the feeding puff. SAVED_SAPLING: saplingSaved(), the bloom, sized by size.
+	 * - RAINBOW: rainbow(), the rainbow glints.
+	 * - Anything else (the leprechaun, the Freaky Forester, a mulch pile, a nest): handIn(), a sparkle in rgb.
+	 * This is the one place that maps an event to its look. It's called from three places, so they always match:
+	 * showForestry() for XP, forestryHandIn() for hand-ins, and previewForestry() for the panel's button.
+	 * WHY: One map from event to effect means a new event needs adding in one switch, not three.
+	 * PRE: Client thread; useView() has been called. size is 1 or more. rgb is 0xRRGGBB.
 	 * POST: Particles are added.
 	 * RETURN: Nothing.
 	 * THROWS: NullPointerException if event is null; IllegalArgumentException if size is below 1.
@@ -4694,7 +4835,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void playForestry(Workplaces.Forestry event, double x, double y, int size, int rgb)
 	{
 		double amount = config.amount().getScale();
-		switch (java.util.Objects.requireNonNull(event, "event"))
+		switch (Checks.notNull(event, "event"))
 		{
 			case ROOTS:
 			case GLOWING_ROOTS:
@@ -4734,15 +4875,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A Forestry reward arriving: it flies from where it came from to you.
-	 * FUNCTION: Bark arriving with Woodcutting XP sets matchedXp, so a log basket doesn't replay a log. With
-	 * forestryRewards on, forestryNear() looks for its source (Workplaces.sourcesOf), falling back to the tile in
-	 * front of you; toss() flies it to you and rewardMotes() leave a trail of its colour.
-	 * WHY: Bark used to land on a log pile at the roots; mulch, pollen and eggs showed nothing.
+	 * WHAT: Flies a Forestry reward that just arrived in your pack to you, from where it came from.
+	 * FUNCTION: Rewards are anima-infused bark, mulch, pollen and pheasant eggs
+	 * (Workplaces.isForestryReward). In order:
+	 * 1. If you also got Woodcutting XP within MATCH_TICKS (one tick either side), that XP drop is marked as already
+	 *    shown in matchedXp. Otherwise the log basket would think nothing showed it, and replay a log.
+	 * 2. If effects or forestryRewards are off, or you're not in the world, it stops there.
+	 * 3. It finds where the item came from (Workplaces.sourcesOf: bark from roots, mulch from a mulch pile, pollen from
+	 *    a bush, an egg from a nest) within FORESTRY_REACH. If none is found, it uses the tile in front of you.
+	 * 4. toss() flies the item from there to your hands, with a glint and a "+N" pop.
+	 * 5. rewardMotes() leaves a short trail of light in the reward's colour at the source. Called from
+	 *    onItemContainerChanged() when one of these items goes up in count.
+	 * WHY: Without this, bark would land on a log pile beside the roots, and mulch, pollen and eggs would show
+	 * nothing at all.
 	 * PRE: Client thread. count is how many arrived.
 	 * POST: matchedXp may be set; props, particles and a pop may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void forestryReward(int itemId, int count, int tick)
 	{
@@ -4761,22 +4910,29 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double[] face = facing();
 		double fromX = from != null ? from.getX() : at.getX() + face[0] * TILE_SIZE;
 		double fromY = from != null ? from.getY() : at.getY() + face[1] * TILE_SIZE;
-		String name = client.getItemDefinition(itemId).getName();
-		toss(itemId, name, count, fromX, fromY, WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT,
-			Particles.Kind.GLINT, true, tick);
+		String name = itemName(itemId);
+		toss(itemId, name, count, fromX, fromY, WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(),
+			HAND_HEIGHT, Particles.Kind.GLINT, true, tick);
 		workplace.rewardMotes(fromX, fromY, WorkplaceEffects.colourOf(itemId), config.amount().getScale());
 	}
 
 	/**
-	 * WHAT: A Forestry item handed in: mulch into the sapling, pollen into a bush, an egg to the Freaky Forester.
-	 * FUNCTION: Workplaces.targetOf() says where it goes, and forestryNear() must find that within FORESTRY_REACH.
-	 * If so, depositTick is set (so no basket replays a log), and with forestryRewards on, toss() flies it there and
-	 * playForestry() plays the target's effect.
-	 * WHY: These give no item back, so they're spotted by what left your pack beside the right thing.
-	 * PRE: Client thread. count is how many left.
+	 * WHAT: Spots you handing in a Forestry item: mulch to a sapling, pollen to a bush, or an egg to the Forester.
+	 * FUNCTION: A hand-in gives nothing back, so it's spotted by what left your pack and what's beside you. In order:
+	 * 1. Workplaces.targetOf() says where this item goes (mulch to a SAPLING, pollen to a FLOWERING bush, an egg to
+	 *    the FORESTER). An item that goes nowhere isn't a hand-in.
+	 * 2. That target must be within FORESTRY_REACH. If it isn't, you probably just dropped the item.
+	 * 3. It's a hand-in, so depositTick is set to this tick. depositTick means "items just went into something", and it
+	 *    stops the log basket from inventing a log for the XP that arrives with the hand-in.
+	 * 4. With forestryRewards on, toss() flies the item from your hands to the target, and playForestry() plays the
+	 *    target's own effect in the item's colour.
+	 * Called from onItemContainerChanged() for each item that went down, after upgraded() has ruled out a mulch
+	 * or pollen upgrade.
+	 * WHY: None of these give an item back, so without this they showed nothing at all.
+	 * PRE: Client thread. count is how many left your pack.
 	 * POST: depositTick may be set; props, particles and a pop may be added.
-	 * RETURN: true when it was a Forestry hand-in
-	 * THROWS: Nothing.
+	 * RETURN: true when it was a Forestry hand-in, so the caller marks the item as handled
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean forestryHandIn(int itemId, int count, int tick)
 	{
@@ -4795,35 +4951,41 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (effectsOn() && config.forestryRewards())
 		{
 			LocalPoint at = player.getLocalLocation();
-			toss(itemId, client.getItemDefinition(itemId).getName(), count, at.getX(), at.getY(), HAND_HEIGHT, into.getX(), into.getY(),
-				WorkplaceEffects.BUSH_HEIGHT, Particles.Kind.GLINT, false, tick);
+			toss(itemId, itemName(itemId), count, at.getX(), at.getY(), HAND_HEIGHT,
+				into.getX(), into.getY(), WorkplaceEffects.BUSH_HEIGHT, Particles.Kind.GLINT, false, tick);
 			playForestry(target, into.getX(), into.getY(), 1, WorkplaceEffects.colourOf(itemId));
 		}
 		return true;
 	}
 
 	/**
-	 * WHAT: Logs handed to the Woodcutting Leprechaun or put into an unfinished beehive.
-	 * FUNCTION: You must be interacting with the leprechaun or a hive, and the item must be logs. Then depositTick
-	 * is set, and with forestryRewards on, toss() flies the logs to it and handIn() sparkles there, gold for the
-	 * leprechaun and amber for a hive.
-	 * WHY: The leprechaun banks your logs and the hive takes them for Construction XP; neither gives an item back.
-	 * PRE: Client thread. count is how many left.
+	 * WHAT: Spots logs going to the Woodcutting Leprechaun or into an unfinished beehive.
+	 * FUNCTION: In order:
+	 * 1. You must be interacting with a creature, and it must be the leprechaun or a beehive.
+	 * 2. The item's name must contain "logs".
+	 * 3. If both are true, depositTick is set, so nothing else (like a fire or the log basket) claims these logs.
+	 * 4. With forestryRewards on, the logs fly from you to it, and handIn() sparkles where they land: gold for the
+	 *    leprechaun, amber for a hive.
+	 * Called from onItemContainerChanged(), only when nothing arrived in your pack that tick.
+	 * WHY: The leprechaun banks your logs and the hive takes them for Construction XP. Neither gives anything back, so
+	 * without this the logs simply vanished.
+	 * PRE: Client thread. count is how many left your pack.
 	 * POST: depositTick may be set; props, particles and a pop may be added.
 	 * RETURN: true when it was one of these hand-ins
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean forestryLogs(int itemId, int count, int tick)
 	{
 		Player player = client.getLocalPlayer();
 		Actor target = player == null ? null : player.getInteracting();
-		if (!(target instanceof NPC) || target.getLocalLocation() == null || player.getLocalLocation() == null)
+		if (!(target instanceof NPC) || target.getLocalLocation() == null
+			|| player.getLocalLocation() == null)
 		{
 			return false;
 		}
 		Workplaces.Forestry event = Workplaces.forestryNpc(((NPC) target).getId());
-		String name = client.getItemDefinition(itemId).getName();
-		boolean logs = name != null && name.toLowerCase(java.util.Locale.ROOT).contains("logs");
+		String name = itemName(itemId);
+		boolean logs = name != null && name.toLowerCase(Locale.ROOT).contains("logs");
 		if ((event != Workplaces.Forestry.LEPRECHAUN && event != Workplaces.Forestry.BEEHIVE) || !logs)
 		{
 			return false;
@@ -4833,28 +4995,33 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			LocalPoint at = player.getLocalLocation();
 			LocalPoint to = target.getLocalLocation();
-			toss(itemId, name, count, at.getX(), at.getY(), HAND_HEIGHT, to.getX(), to.getY(), WorkplaceEffects.HIVE_HEIGHT,
-				Particles.Kind.GLINT, false, tick);
-			workplace.handIn(to.getX(), to.getY(), event == Workplaces.Forestry.LEPRECHAUN ? WorkplaceEffects.STAR_GOLD
-				: WorkplaceEffects.BEE_AMBER, config.amount().getScale());
+			toss(itemId, name, count, at.getX(), at.getY(), HAND_HEIGHT, to.getX(), to.getY(),
+				WorkplaceEffects.HIVE_HEIGHT, Particles.Kind.GLINT, false, tick);
+			workplace.handIn(to.getX(), to.getY(),
+				event == Workplaces.Forestry.LEPRECHAUN ? WorkplaceEffects.STAR_GOLD : WorkplaceEffects.BEE_AMBER,
+				config.amount().getScale());
 		}
 		return true;
 	}
 
 	/**
-	 * WHAT: Whether an item that left was only swapped for its next stage.
-	 * FUNCTION: True if any item that arrived is Workplaces.sameReward() as it.
-	 * WHY: Adding an ingredient swaps mulch for the next stage of mulch; that isn't feeding the sapling.
-	 * PRE: before and now are the inventory counts before and after.
+	 * WHAT: Whether an item that left your pack was only swapped for its next stage, not handed in.
+	 * FUNCTION: It looks through your pack after the change. If any item went UP in count and is the same kind of
+	 * reward as the one that left (Workplaces.sameReward: both mulch, or both pollen), it was an upgrade.
+	 * Example: adding an ingredient to stage 1 mulch takes one stage 1 mulch away and gives one stage 2 mulch back.
+	 * Called from onItemContainerChanged() just before forestryHandIn().
+	 * WHY: Without this check, upgrading mulch looks exactly like feeding the sapling.
+	 * PRE: before and now are your pack's item counts, by item id, before and after the change.
 	 * POST: Nothing changes.
-	 * RETURN: true when it was upgraded, not handed in
+	 * RETURN: true when it was an upgrade, not a hand-in
 	 * THROWS: Nothing.
 	 */
 	private static boolean upgraded(int itemId, Map<Integer, Integer> before, Map<Integer, Integer> now)
 	{
 		for (Map.Entry<Integer, Integer> e : now.entrySet())
 		{
-			if (e.getValue() > before.getOrDefault(e.getKey(), 0) && Workplaces.sameReward(itemId, e.getKey()))
+			if (e.getValue() > before.getOrDefault(e.getKey(), 0)
+				&& Workplaces.sameReward(itemId, e.getKey()))
 			{
 				return true;
 			}
@@ -4864,13 +5031,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Shimmers once when you step onto the end of the leprechaun's rainbow.
-	 * FUNCTION: findObjectById(ON_YOUR_TILE, ...) looks for the rainbow on your tile. Stepping on (it's there now but
-	 * wasn't last tick) plays rainbow() with forestryMoments on.
-	 * WHY: Standing on the rainbow boosts your rewards; you should see that you're on it.
-	 * PRE: Client thread; called every tick.
+	 * FUNCTION: Called from onGameTick(), every tick. In order:
+	 * 1. If effects or forestryMoments are off, it skips the check and forgets whether you were on the rainbow, so it
+	 *    costs nothing when off and starts fresh when switched back on.
+	 * 2. Otherwise it looks for the rainbow on your own tile.
+	 * 3. If it's there now but wasn't last tick, you just stepped on, so rainbow() plays.
+	 * 4. It saves the answer in onRainbow for next tick, so the shimmer plays once per step, not every tick
+	 *    you stand there.
+	 * WHY: Standing on the rainbow boosts your rewards, so you should be able to see that you're on it.
+	 * PRE: Client thread. player is you, and is in the world.
 	 * POST: onRainbow is updated; particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private void rainbowCheck(Player player)
 	{
@@ -4880,23 +5052,31 @@ public class ImmersiveSkillingPlugin extends Plugin
 			onRainbow = false;
 			return;
 		}
-		boolean on = findObjectById(ON_YOUR_TILE, id -> Workplaces.forestryObject(id) == Workplaces.Forestry.RAINBOW) != null;
+		boolean on = findObjectById(ON_YOUR_TILE,
+			id -> Workplaces.forestryObject(id) == Workplaces.Forestry.RAINBOW) != null;
 		if (on && !onRainbow)
 		{
 			useView();
-			workplace.rainbow(player.getLocalLocation().getX(), player.getLocalLocation().getY(), config.amount().getScale());
+			workplace.rainbow(player.getLocalLocation().getX(), player.getLocalLocation().getY(),
+				config.amount().getScale());
 		}
 		onRainbow = on;
 	}
 
 	/**
-	 * WHAT: The first of some Forestry events found near you.
-	 * FUNCTION: For each event in order, findNpcById() for creatures or findObjectById() for objects, within reach.
-	 * WHY: Rewards and hand-ins fly from or to the event they belong to.
-	 * PRE: Client thread. events are not null.
+	 * WHAT: Finds the nearest of some Forestry events around you.
+	 * FUNCTION: It goes through the events in the order given, and for each one searches the right way:
+	 * - creatures (Workplaces.isCreature) with findNpcById();
+	 * - scenery with findObjectById().
+	 * It returns the location of the first one it finds within reach, so earlier events in the list win.
+	 * Called from forestryReward() (where did this come from?) and forestryHandIn() (where is this going?).
+	 * WHY: Rewards fly from the event they came from, and hand-ins fly to the event they go to, so the plugin has to
+	 * know where that event is standing.
+	 * PRE: Client thread. reach is 0 or more. events and each event are not null.
 	 * POST: Nothing changes.
-	 * RETURN: its location, or null when none is in reach
-	 * THROWS: NullPointerException if an event is null.
+	 * RETURN: the event's location, or null when none is in reach
+	 * THROWS: IllegalArgumentException if reach is below 0; NullPointerException if an event is null;
+	 * IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint forestryNear(int reach, Workplaces.Forestry... events)
 	{
@@ -4923,13 +5103,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Which Forestry event an object belongs to, by its id or its current form.
-	 * FUNCTION: Workplaces.forestryObject() on its id, then on its impostor's id if it has one.
-	 * WHY: Some objects change form while staying the same object.
+	 * WHAT: Which Forestry event an object belongs to, even if it's in a different form right now.
+	 * FUNCTION: In order:
+	 * 1. It checks the object's own id with Workplaces.forestryObject().
+	 * 2. If that isn't a Forestry object, it asks currentForm() what the object is showing as right now (the game calls
+	 *    this its "impostor"), and checks that id instead.
+	 * Called from forestryXp() when looking for roots.
+	 * WHY: Some Forestry objects change form while staying the same object, so the first id alone can miss them.
 	 * PRE: Client thread. object is not null.
 	 * POST: Nothing changes.
-	 * RETURN: the event, or null
-	 * THROWS: Nothing.
+	 * RETURN: the event, or null when the object isn't part of Forestry
+	 * THROWS: IllegalStateException, naming the object id, if the game can't read its definition.
 	 */
 	private Workplaces.Forestry forestryOf(GameObject object)
 	{
@@ -4938,27 +5122,118 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return event;
 		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
-		ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+		ObjectComposition now = currentForm(object.getId());
 		return now == null ? null : Workplaces.forestryObject(now.getId());
 	}
 
 	/**
-	 * WHAT: The nearest object within reach whose id (or current form's id) passes a test.
-	 * FUNCTION: It checks every tile within reach on your floor, like findObjectWithin(), but by id instead of name.
-	 * WHY: Stars and Forestry objects are recognised exactly by id.
+	 * WHAT: Asks the game what an object is showing as right now, for objects that change form.
+	 * FUNCTION: In order:
+	 * 1. It looks up the object's definition.
+	 * 2. If the object has other forms (its "impostor ids"), it asks which one it's showing right now.
+	 * 3. Otherwise there's nothing else it could be, so the answer is null.
+	 * WHY: Mixology machines, some Forestry objects and other scenery swap forms while staying the same object.
+	 * Checking the current form catches them. Called from forestryOf(), machineOf() and findObjectById().
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the current form, or null when the object has only one form (or no definition)
+	 * THROWS: IllegalStateException, naming the object id, if the game can't read its definition.
+	 */
+	private ObjectComposition currentForm(int objectId)
+	{
+		ObjectComposition def = objectDefinition(objectId);
+		return def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+	}
+
+	/**
+	 * WHAT: Asks the game what an object looks like right now: its current form if it has one, or itself if not.
+	 * FUNCTION: In order:
+	 * 1. It looks up the object's definition through objectDefinition().
+	 * 2. If the object has other forms, it hands back the one showing right now.
+	 * 3. Otherwise it hands back the definition itself.
+	 * The difference from currentForm(): that one answers null for a one-form object, this one answers the object.
+	 * WHY: The scans that find objects by name or right-click option (resourceAt(), workObject(),
+	 * findObjectWithin(), and onGameObjectSpawned() telling a regrown tree from a stump) read whatever is showing,
+	 * which for a one-form object is simply the object itself. One helper keeps those scans in step.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: what the object looks like now, or null when the game has no definition for it
+	 * THROWS: IllegalStateException, naming the object id, if the game can't read its definition.
+	 */
+	private ObjectComposition shownForm(int objectId)
+	{
+		ObjectComposition def = objectDefinition(objectId);
+		return def != null && def.getImpostorIds() != null ? def.getImpostor() : def;
+	}
+
+	/**
+	 * WHAT: Reads an object's definition (its name, size and right-click options) from the game.
+	 * FUNCTION: It calls client.getObjectDefinition(). If the game throws while reading it, the error is wrapped in
+	 * an IllegalStateException that names the object id, and passed on.
+	 * WHY: Troubleshooting. A bare error from inside the game client doesn't say which object it was reading. With
+	 * the id in the message, safely() logs one line that can be looked up straight away.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the definition, or null when the game has none
+	 * THROWS: IllegalStateException, naming the object id, if the game can't read it.
+	 */
+	private ObjectComposition objectDefinition(int objectId)
+	{
+		try
+		{
+			return client.getObjectDefinition(objectId);
+		}
+		catch (RuntimeException e)
+		{
+			throw new IllegalStateException("Could not read the definition of object " + objectId, e);
+		}
+	}
+
+	/**
+	 * WHAT: Reads an item's name, such as "Yew logs", from the game.
+	 * FUNCTION: It calls client.getItemDefinition(itemId).getName(). If the game throws while reading it, the error
+	 * is wrapped in an IllegalStateException that names the item id, and passed on.
+	 * WHY: Nearly every effect needs the item's name (to pick the effect, or for the "+1 Yew logs" pop). Reading it
+	 * in one place means a bad id shows up in the log as "Could not read the name of item 1511" instead of a bare
+	 * error with no clue which item it was.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the item's name (the game gives "null" as text for an id with no item)
+	 * THROWS: IllegalStateException, naming the item id, if the game can't read it.
+	 */
+	private String itemName(int itemId)
+	{
+		try
+		{
+			return client.getItemDefinition(itemId).getName();
+		}
+		catch (RuntimeException e)
+		{
+			throw new IllegalStateException("Could not read the name of item " + itemId, e);
+		}
+	}
+
+	/**
+	 * WHAT: Finds the nearest object around you whose id passes a test.
+	 * FUNCTION: In order:
+	 * 1. It checks its inputs: reach can't be negative, and the test can't be null.
+	 * 2. If you're not in the world, it returns null.
+	 * 3. It goes through every tile within reach of you on your floor (a square, reach tiles each way).
+	 * 4. For each object on those tiles, it checks the object's id, and if that fails, the id it's
+	 *    currently showing as.
+	 * 5. Of the matches, it keeps the one closest to you. With a reach of 0 it only checks your own tile, which makes
+	 *    it cheap enough to run every tick.
+	 * WHY: Stars and Forestry objects are recognised exactly by id, not by name.
 	 * PRE: Client thread. reach is 0 (your tile) or more.
 	 * POST: Nothing changes.
 	 * RETURN: the object, or null when there isn't one in reach
-	 * THROWS: IllegalArgumentException if reach is below 0; NullPointerException if test is null.
+	 * THROWS: IllegalArgumentException if reach is below 0; NullPointerException if test is null;
+	 * IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private GameObject findObjectById(int reach, IntPredicate test)
 	{
-		if (reach < 0)
-		{
-			throw new IllegalArgumentException("Reach can't be below 0: " + reach);
-		}
-		java.util.Objects.requireNonNull(test, "test");
+		Checks.atLeast(reach, 0, "reach");
+		Checks.notNull(test, "test");
 		Player player = client.getLocalPlayer();
 		if (player == null || player.getLocalLocation() == null)
 		{
@@ -4975,7 +5250,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			for (int y = py - reach; y <= py + reach; y++)
 			{
-				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length || tiles[plane][x][y] == null)
+				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length
+					|| tiles[plane][x][y] == null)
 				{
 					continue;
 				}
@@ -4988,8 +5264,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 					boolean match = test.test(object.getId());
 					if (!match)
 					{
-						ObjectComposition def = client.getObjectDefinition(object.getId());
-						ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+						// Not a match by its own id: try the form it's showing right now.
+						ObjectComposition now = currentForm(object.getId());
 						match = now != null && test.test(now.getId());
 					}
 					int dist = Math.abs(x - px) + Math.abs(y - py);
@@ -5005,9 +5281,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The nearest creature within reach whose id passes a test.
-	 * FUNCTION: It checks every creature in your worldview, keeping the closest within reach tiles both ways.
-	 * WHY: Forestry's bushes, hives, traps and ritual circles are creatures, recognised exactly by id.
+	 * WHAT: Finds the nearest creature around you whose id passes a test.
+	 * FUNCTION: In order:
+	 * 1. It checks its inputs: reach can't be negative, and the test can't be null.
+	 * 2. If you're not in the world, it returns null.
+	 * 3. It goes through every creature in your world, skipping any with no location or the wrong id.
+	 * 4. Of those within reach tiles of you (in both directions), it keeps the closest.
+	 * WHY: Forestry's bushes, hives, traps and ritual circles, the Volcanic Mine boulder while it floats, and Zalcano
+	 * are all creatures, recognised exactly by id.
 	 * PRE: Client thread. reach is 0 (your tile) or more.
 	 * POST: Nothing changes.
 	 * RETURN: the creature, or null when there isn't one in reach
@@ -5015,11 +5296,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private NPC findNpcById(int reach, IntPredicate test)
 	{
-		if (reach < 0)
-		{
-			throw new IllegalArgumentException("Reach can't be below 0: " + reach);
-		}
-		java.util.Objects.requireNonNull(test, "test");
+		Checks.atLeast(reach, 0, "reach");
+		Checks.notNull(test, "test");
 		Player player = client.getLocalPlayer();
 		if (player == null || player.getLocalLocation() == null)
 		{
@@ -5047,9 +5325,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether a spot is within reach tiles of you, both ways.
-	 * FUNCTION: It compares scene tiles with yours.
-	 * WHY: A saved sapling or a pruned entling far away is someone else's.
+	 * WHAT: Tells you whether a spot is within some tiles of you.
+	 * FUNCTION: It compares the spot's tile with yours, across and up and down, and says yes if both are within reach.
+	 * If you're not in the world, the answer is no.
+	 * WHY: A saved sapling or a pruned entling far away belongs to someone else, so it shouldn't play your effect.
 	 * PRE: Client thread. p is not null.
 	 * POST: Nothing changes.
 	 * RETURN: true when it's in reach (false when you're not in the world)
@@ -5059,28 +5338,34 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		Player player = client.getLocalPlayer();
 		LocalPoint at = player == null ? null : player.getLocalLocation();
-		return at != null && Math.abs(p.getSceneX() - at.getSceneX()) <= reach && Math.abs(p.getSceneY() - at.getSceneY()) <= reach;
+		return at != null && Math.abs(p.getSceneX() - at.getSceneX()) <= reach
+			&& Math.abs(p.getSceneY() - at.getSceneY()) <= reach;
 	}
 
 	/**
-	 * WHAT: An object's width in tiles, from its definition.
-	 * FUNCTION: client.getObjectDefinition(id).getSizeX(), at least 1.
-	 * WHY: A 4x4 sapling's bloom ring is bigger than a 1x1's.
+	 * WHAT: Tells you how many tiles wide an object is.
+	 * FUNCTION: It reads the object's width from the game's definition. If there's no definition, or the width is under
+	 * 1, it uses 1, so the answer is always at least one tile.
+	 * WHY: A 4x4 sapling's bloom ring should be bigger than a 1x1's.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: 1 or more
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private int sizeOf(int objectId)
 	{
-		ObjectComposition def = client.getObjectDefinition(objectId);
+		ObjectComposition def = objectDefinition(objectId);
 		return def == null ? 1 : Math.max(1, def.getSizeX());
 	}
 
 	/**
-	 * WHAT: Whether new effects may play right now.
-	 * FUNCTION: Effects on, not paused, and props made.
-	 * WHY: Every star and Forestry effect checks this before playing.
+	 * WHAT: Tells you whether new effects are allowed to play right now.
+	 * FUNCTION: All four must be true:
+	 * - The plugin's main switch is on.
+	 * - You haven't paused it from the panel.
+	 * - The 3D props have been set up.
+	 * - The workplace effects have been set up.
+	 * WHY: Every star, Forestry, minigame and lucky-find effect checks this first, so pausing really pauses everything.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: true when effects may play
@@ -5092,9 +5377,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Points the overlay and props at your worldview.
-	 * FUNCTION: overlay.setView() and props.setView() with viewOf(you).
-	 * WHY: Particles are drawn in the worldview they were made for (the main world, or your boat).
+	 * WHAT: Points the drawing at the world you're in right now.
+	 * FUNCTION: It finds your world (the main world, or the boat you're on), and tells both the particle overlay and
+	 * the 3D props to use it, along with your current floor.
+	 * WHY: Particles are drawn in the world they were made for. Without this, effects made while you're on a boat could
+	 * be drawn in the wrong place.
 	 * PRE: Client thread; props is made.
 	 * POST: The overlay and props use your worldview.
 	 * RETURN: Nothing.
@@ -5108,21 +5395,25 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays a Shooting Stars moment for the panel's button.
-	 * FUNCTION: Each press plays the next of STAR_DEMOS one TILE_SIZE in front of you: the sparkle, the shrink, then
-	 * the crumble.
-	 * WHY: So you can see the star effects without finding a star.
-	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * WHAT: The panel's "Preview star" button.
+	 * FUNCTION: Each press plays the next star moment, one tile in front of you, going round in a loop:
+	 * 1. The sparkle (on a big size 9 star).
+	 * 2. The shrink (down to size 8).
+	 * 3. The crumble.
+	 * It does nothing if you're not logged in or effects are off.
+	 * WHY: So you can see the star effects without having to find a star.
+	 * PRE: Any thread; it hops over to the client thread itself.
 	 * POST: The effect plays.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely(), through onClientThread().
 	 */
 	void previewStar()
 	{
 		onClientThread("previewStar", () ->
 		{
 			Player player = client.getLocalPlayer();
-			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			if (client.getGameState() != GameState.LOGGED_IN || player == null
+				|| player.getLocalLocation() == null || !effectsOn())
 			{
 				return;
 			}
@@ -5149,21 +5440,24 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays a Forestry event for the panel's button.
-	 * FUNCTION: Each press plays the next of FORESTRY_DEMOS one TILE_SIZE in front of you. The roots demo also flies
-	 * a piece of anima-infused bark to you, as chopping them does.
-	 * WHY: So you can see every Forestry effect without waiting for each event to spawn.
-	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * WHAT: The panel's "Preview event" button for Forestry.
+	 * FUNCTION: Each press plays the next Forestry event in FORESTRY_DEMOS, going round in a loop. Most play one tile
+	 * in front of you; the rainbow and the ritual circle play on your own tile, because that's where you'd stand for
+	 * them. The roots demo also flies a piece of anima-infused bark to you, just like really chopping them. It does
+	 * nothing if you're not logged in or effects are off.
+	 * WHY: So you can see every Forestry effect without waiting for each event to show up.
+	 * PRE: Any thread; it hops over to the client thread itself.
 	 * POST: The effect plays.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely(), through onClientThread().
 	 */
 	void previewForestry()
 	{
 		onClientThread("previewForestry", () ->
 		{
 			Player player = client.getLocalPlayer();
-			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			if (client.getGameState() != GameState.LOGGED_IN || player == null
+				|| player.getLocalLocation() == null || !effectsOn())
 			{
 				return;
 			}
@@ -5173,12 +5467,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 			double x = at.getX() + face[0] * TILE_SIZE;
 			double y = at.getY() + face[1] * TILE_SIZE;
 			Workplaces.Forestry event = FORESTRY_DEMOS[Math.floorMod(forestryDemo++, FORESTRY_DEMOS.length)];
-			playForestry(event, event == Workplaces.Forestry.RAINBOW || event == Workplaces.Forestry.RITUAL ? at.getX() : x,
-				event == Workplaces.Forestry.RAINBOW || event == Workplaces.Forestry.RITUAL ? at.getY() : y, 1, WorkplaceEffects.ANIMA_GREEN);
+			// You stand on the rainbow and the ritual circle, so those two play on your own tile.
+			boolean underYou = event == Workplaces.Forestry.RAINBOW || event == Workplaces.Forestry.RITUAL;
+			playForestry(event, underYou ? at.getX() : x, underYou ? at.getY() : y, 1,
+				WorkplaceEffects.ANIMA_GREEN);
 			if (isRoots(event))
 			{
-				toss(ItemID.FORESTRY_CURRENCY, client.getItemDefinition(ItemID.FORESTRY_CURRENCY).getName(), 1, x, y,
-					WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.GLINT, true, client.getTickCount());
+				toss(ItemID.FORESTRY_CURRENCY, itemName(ItemID.FORESTRY_CURRENCY), 1, x, y,
+					WorkplaceEffects.ROOT_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.GLINT,
+					true, client.getTickCount());
 			}
 		});
 	}
@@ -5186,15 +5483,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Volcanic Mine, Zalcano, Mastering Mixology and the Hallowed Sepulchre -----------------
 
 	/**
-	 * WHAT: Mining XP at the Volcanic Mine boulder or a Zalcano rock.
-	 * FUNCTION: boulderNear() or a Zalcano rock within ZALCANO_ROCK_REACH; if found, lavaRock or tephraRock plays on
-	 * the face toward you (edge()) when that minigame's switch is on.
-	 * WHY: The boulder often gives XP with no fragment, and the basket or bag fallback then replayed your last
-	 * fragment or ore on every swing. Recognising the rock stops that and gives each its own look.
+	 * WHAT: Handles Mining XP at the Volcanic Mine boulder or a Zalcano rock.
+	 * FUNCTION: It tries the boulder first, then a Zalcano rock:
+	 * 1. Look for the boulder near you (as scenery or, while it floats, as a creature).
+	 * 2. If there's no boulder, look for a mineable Zalcano rock within ZALCANO_ROCK_REACH. For whichever is found, it
+	 *    works out the side facing you, starts the gentle in-between effect there, and (if that minigame's switch is
+	 *    on) plays its swing effect: lava for the boulder, sparks and chips for the Zalcano rock.
+	 * WHY: The boulder often gives XP with no fragment, and the basket or bag fallback then replayed your last fragment
+	 * or ore on every swing. Recognising the rock stops that, and gives each one its own look.
 	 * PRE: Client thread; you are logged in.
 	 * POST: Particles may be added.
 	 * RETURN: true when the XP came from one of these rocks
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean heavyRockXp()
 	{
@@ -5214,8 +5514,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		GameObject rock = findObjectById(ZALCANO_ROCK_REACH, Workplaces::isZalcanoRock);
 		if (rock != null && rock.getLocalLocation() != null)
 		{
-			double[] face = edge(rock.getLocalLocation().getX(), rock.getLocalLocation().getY(), 1, at.getX(), at.getY());
-			rememberAmbient(WorkplaceEffects.Ambient.TEPHRA, face[0], face[1], Workplaces.SMALLEST_STAR);
+			LocalPoint r = rock.getLocalLocation();
+			double[] face = edge(r.getX(), r.getY(), 1, at.getX(), at.getY());
+			rememberAmbient(WorkplaceEffects.Ambient.TEPHRA,
+				face[0], face[1], Workplaces.SMALLEST_STAR);
 			if (effectsOn() && config.zalcanoEffects())
 			{
 				useView();
@@ -5227,13 +5529,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: The Volcanic Mine boulder near you, as an object or a floating creature.
-	 * FUNCTION: findObjectById(VOLCANIC_REACH, isBoulderObject), then findNpcById(VOLCANIC_REACH, isBoulderNpc).
-	 * WHY: The boulder is an object while attached and a creature while it floats north.
+	 * WHAT: Finds the Volcanic Mine boulder near you, whichever form it's in.
+	 * FUNCTION: It looks for the boulder as scenery first. If that isn't found, it looks for it as a floating creature.
+	 * Both searches use VOLCANIC_REACH.
+	 * WHY: The boulder is scenery while it's attached, but a creature while it floats north, so both have
+	 * to be checked.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: its location, or null
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private LocalPoint boulderNear()
 	{
@@ -5247,21 +5551,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: An item arriving from a minigame station: a fragment, tephra, refined or imbued tephra, a Mixology paste
-	 * or potion, or loot from a Sepulchre coffin.
-	 * FUNCTION: Each kind is checked in turn. If it's one, its effect plays (when that minigame's switch is on) and
-	 * true is returned so it never waits to be matched to a skill:
-	 * - a fragment or tephra flies from the boulder or rock to you, and Mining XP is marked matched;
-	 * - refined tephra comes out of Zalcano's furnace like a smelted bar (smelt());
-	 * - imbued tephra flashes purple at the altar and flies to you;
-	 * - paste flies out of the mill, an unfinished potion out of the vessel, a finished one out of its machine;
-	 * - anything beside a Sepulchre coffin flies out of it with dust.
-	 * WHY: Left to the normal matching, fragments and tephra piled on the lava, potions played the plain Herblore
+	 * WHAT: Handles an item arriving from a minigame, so it flies out of the station that made it.
+	 * FUNCTION: It checks the item against each minigame in turn. The first that fits plays its effect (if that
+	 * minigame's setting is on) and returns true, so the item is never treated as normal skilling:
+	 * 1. A Volcanic Mine fragment or Zalcano tephra flies from the boulder or rock to you, and the Mining XP is marked
+	 *    as already shown with markMatched().
+	 * 2. Refined tephra comes out of Zalcano's furnace like a freshly smelted bar.
+	 * 3. Imbued tephra: a purple flash at the altar, then it flies to you.
+	 * 4. Mastering Mixology: handed to mixologyGain(), which has its own rules.
+	 * 5. Anything that arrives right beside a Sepulchre coffin flies out of it with a puff of dust.
+	 * If the item fits a kind but its station can't be found nearby, it isn't claimed, and normal matching gets a go.
+	 * Called from onItemContainerChanged() for each item that went up in count.
+	 * WHY: Left to normal matching, fragments and tephra piled up on the lava, potions played the plain Herblore
 	 * effect, and refined tephra, imbuing and coffins showed nothing.
-	 * PRE: Client thread. lost holds what left with it; count is how many arrived.
+	 * PRE: Client thread. lost holds what left your pack at the same time; count is how many arrived.
 	 * POST: Props, particles and pops may be added; matchedXp may be set.
-	 * RETURN: true when it was one of these
-	 * THROWS: Nothing.
+	 * RETURN: true when the item was claimed by a minigame
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean minigameGain(int itemId, int count, List<Integer> lost, int tick)
 	{
@@ -5298,7 +5604,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if (on && config.zalcanoEffects())
 			{
 				useView();
-				smelt(itemId, lost, furnace.getLocalLocation(), at, viewOf(player).getPlane(), seconds(), config.amount().getScale());
+				smelt(itemId, lost, furnace.getLocalLocation(), at, viewOf(player).getPlane(), seconds(),
+					config.amount().getScale());
 			}
 			return true;
 		}
@@ -5318,33 +5625,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			return true;
 		}
-		GameObject station = null;
-		Workplaces.Machine machine = null;
-		if (Workplaces.isPaste(itemId))
+		if (mixologyGain(itemId, count, on, tick))
 		{
-			station = findObjectById(STATION_REACH, id -> id == ObjectID.MM_LAB_MILL);
-		}
-		else if (Workplaces.isUnfinishedMix(itemId))
-		{
-			station = findObjectById(STATION_REACH, Workplaces::isVessel);
-		}
-		else if (Workplaces.isFinishedMix(itemId))
-		{
-			station = findObjectById(STATION_REACH, id -> Workplaces.machine(id) != null);
-			machine = station == null ? null : machineOf(station);
-		}
-		if (station != null && station.getLocalLocation() != null)
-		{
-			if (on && config.mixologyEffects())
-			{
-				LocalPoint s = station.getLocalLocation();
-				if (machine != null)
-				{
-					useView();
-					workplace.machine(machine, s.getX(), s.getY(), config.amount().getScale());
-				}
-				flyToYou(itemId, count, s, WorkplaceEffects.MACHINE_TOP, tick);
-			}
 			return true;
 		}
 		GameObject coffin = findObjectById(COFFIN_REACH, Workplaces::isCoffin);
@@ -5363,15 +5645,75 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: An item handed in at a minigame station with nothing back: paste into the Mixology hopper, a finished
-	 * potion onto the conveyor, or imbued tephra thrown at Zalcano.
-	 * FUNCTION: It finds the right target, sets depositTick, and with that minigame's switch on, toss() flies the
-	 * item there. Tephra thrown at Zalcano bursts on her as it lands, TOSS_LANDS seconds later.
-	 * WHY: These give no item, so they're spotted by what left your pack beside the right thing.
-	 * PRE: Client thread. count is how many left.
+	 * WHAT: Mastering Mixology: shows a paste or potion coming out of the station that made it.
+	 * FUNCTION: Mixology is a Herblore minigame in three steps, and each item that arrives comes from one station:
+	 * 1. Paste (Mox, Aga or Lye) comes out of the mill, where you grind herbs.
+	 * 2. An unfinished potion comes out of a mixing vessel, where you combine pastes.
+	 * 3. A finished potion comes out of one of the three machines (the retort, agitator or alembic). Only this step
+	 *    plays a machine effect: machineOf() says which machine it is, and WorkplaceEffects.machine() plays its look.
+	 * In every case the item then flies from the station to your hands.
+	 * If the item isn't a Mixology item, or its station isn't within STATION_REACH, it returns false and leaves the
+	 * item for the next check (the Sepulchre coffin, then normal skilling).
+	 * WHY: Without this, a finished potion played the plain Herblore effect, and paste appeared out of thin air. Kept
+	 * apart from minigameGain() so the Mixology rules can be read in one place.
+	 * PRE: Client thread. Called only from minigameGain(). on is effectsOn() for this tick.
+	 * POST: Props, particles and a pop may be added.
+	 * RETURN: true when the item came from a Mixology station near you (even if mixologyEffects is off)
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
+	 */
+	private boolean mixologyGain(int itemId, int count, boolean on, int tick)
+	{
+		GameObject station = null;
+		Workplaces.Machine machine = null;
+		if (Workplaces.isPaste(itemId))
+		{
+			station = findObjectById(STATION_REACH, id -> id == ObjectID.MM_LAB_MILL);
+		}
+		else if (Workplaces.isUnfinishedMix(itemId))
+		{
+			station = findObjectById(STATION_REACH, Workplaces::isVessel);
+		}
+		else if (Workplaces.isFinishedMix(itemId))
+		{
+			station = findObjectById(STATION_REACH, id -> Workplaces.machine(id) != null);
+			machine = station == null ? null : machineOf(station);
+		}
+		if (station == null || station.getLocalLocation() == null)
+		{
+			return false;
+		}
+		if (on && config.mixologyEffects())
+		{
+			LocalPoint s = station.getLocalLocation();
+			if (machine != null)
+			{
+				useView();
+				workplace.machine(machine, s.getX(), s.getY(), config.amount().getScale());
+			}
+			flyToYou(itemId, count, s, WorkplaceEffects.MACHINE_TOP, tick);
+		}
+		return true;
+	}
+
+	/**
+	 * WHAT: Spots an item handed in at a minigame with nothing given back.
+	 * FUNCTION: There are three such hand-ins:
+	 * - Mixology paste into the hopper.
+	 * - A finished Mixology potion onto the conveyor.
+	 * - Imbued tephra thrown at Zalcano.
+	 * In order:
+	 * 1. It finds where the item is going: Zalcano herself (within ZALCANO_REACH), or the hopper or conveyor (within
+	 *    STATION_REACH). Any other item isn't a hand-in.
+	 * 2. If the target isn't nearby, it isn't a hand-in either.
+	 * 3. It is, so depositTick is set, which stops anything else from claiming the item.
+	 * 4. With effects and that minigame's setting on, toss() flies the item from your hands to the target.
+	 * 5. For tephra, the hit on Zalcano is queued to play TOSS_LANDS seconds later, right as the throw lands.
+	 * Called from onItemContainerChanged() for each item that went down.
+	 * WHY: None of these give an item back, so they're spotted by what left your pack beside the right thing.
+	 * PRE: Client thread. count is how many left your pack.
 	 * POST: depositTick may be set; props, particles and a pop may be added or queued.
 	 * RETURN: true when it was one of these hand-ins
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean minigameHandIn(int itemId, int count, int tick)
 	{
@@ -5411,37 +5753,43 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		LocalPoint at = player.getLocalLocation();
 		double toZ = zalcano ? WorkplaceEffects.ZALCANO_CHEST : WorkplaceEffects.MACHINE_TOP;
-		toss(itemId, client.getItemDefinition(itemId).getName(), count, at.getX(), at.getY(), HAND_HEIGHT, into.getX(), into.getY(), toZ,
-			Particles.Kind.GLINT, false, tick);
+		toss(itemId, itemName(itemId), count, at.getX(), at.getY(), HAND_HEIGHT,
+			into.getX(), into.getY(), toZ, Particles.Kind.GLINT, false, tick);
 		if (zalcano)
 		{
 			double x = into.getX();
 			double y = into.getY();
-			later.add(new Later(seconds() + TOSS_LANDS, () -> workplace.zalcanoHit(x, y, config.amount().getScale())));
+			later.add(new Later(seconds() + TOSS_LANDS,
+				() -> workplace.zalcanoHit(x, y, config.amount().getScale())));
 		}
 		return true;
 	}
 
 	/**
-	 * WHAT: Flies an item from a station to you.
-	 * FUNCTION: toss() from (from, fromZ) to your hands, with a GLINT burst and a "+" pop.
-	 * WHY: Every minigame reward flight looks the same, so it's in one place.
+	 * WHAT: Flies an item from a minigame station to your hands.
+	 * FUNCTION: toss() throws the item from the station (starting fromZ above the ground) to your hands, with a glint
+	 * and a "+N" pop that has the item's name.
+	 * Called from minigameGain() and mixologyGain().
+	 * WHY: Every minigame reward flies the same way, so the code lives in one place.
 	 * PRE: Client thread; you are logged in. from is not null.
 	 * POST: Props, particles and a pop may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the item id, if the game can't read the item's name.
 	 */
 	private void flyToYou(int itemId, int count, LocalPoint from, double fromZ, int tick)
 	{
 		LocalPoint at = client.getLocalPlayer().getLocalLocation();
-		toss(itemId, client.getItemDefinition(itemId).getName(), count, from.getX(), from.getY(), fromZ, at.getX(), at.getY(),
-			HAND_HEIGHT, Particles.Kind.GLINT, true, tick);
+		toss(itemId, itemName(itemId), count, from.getX(), from.getY(), fromZ,
+			at.getX(), at.getY(), HAND_HEIGHT, Particles.Kind.GLINT, true, tick);
 	}
 
 	/**
-	 * WHAT: Marks a skill's XP drop near this tick as matched.
-	 * FUNCTION: If the skill's last XP came within MATCH_TICKS of tick, matchedXp records it.
-	 * WHY: An item handled here never goes through match(), so the bag fallback must be told it was shown.
+	 * WHAT: Marks a skill's latest XP drop as "already shown".
+	 * FUNCTION: If that skill gave you XP within MATCH_TICKS of this tick, it writes that XP drop's tick into
+	 * matchedXp. Called from workplaceXp() (the lava boulder and Zalcano rocks), minigameGain() and clueFind().
+	 * WHY: The log basket and bag fallback replay your last item for any XP drop nothing else showed. Items handled by
+	 * the minigame and lucky-find code skip normal matching, so without this note the XP would look unshown and your
+	 * last item would be replayed on top.
 	 * PRE: Client thread.
 	 * POST: matchedXp may be set.
 	 * RETURN: Nothing.
@@ -5457,13 +5805,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Which Mixology machine an object is, by its id or its current form.
-	 * FUNCTION: Workplaces.machine() on its id, then on its impostor's id.
-	 * WHY: The machines change form as they're loaded.
+	 * WHAT: Which Mixology machine an object is, even while it's loaded with a potion.
+	 * FUNCTION: In order:
+	 * 1. It checks the object's own id with Workplaces.machine().
+	 * 2. If that isn't a machine, it asks currentForm() what the object is showing as right now, and checks that id
+	 *    instead.
+	 * Called from mixologyGain() when a finished potion comes out.
+	 * WHY: Each machine changes form as you load it (empty, then one form per potion), and the first id alone can miss
+	 * the loaded forms.
 	 * PRE: Client thread. object is not null.
 	 * POST: Nothing changes.
-	 * RETURN: the machine, or null
-	 * THROWS: Nothing.
+	 * RETURN: the machine, or null when the object isn't one
+	 * THROWS: IllegalStateException, naming the object id, if the game can't read its definition.
 	 */
 	private Workplaces.Machine machineOf(GameObject object)
 	{
@@ -5472,27 +5825,35 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return machine;
 		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
-		ObjectComposition now = def != null && def.getImpostorIds() != null ? def.getImpostor() : null;
+		ObjectComposition now = currentForm(object.getId());
 		return now == null ? null : Workplaces.machine(now.getId());
 	}
 
 	/**
-	 * WHAT: Plays a minigame moment for the panel's button.
-	 * FUNCTION: Each press plays the next of MINIGAME_DEMOS one TILE_SIZE in front of you: the Volcanic Mine boulder,
-	 * a Zalcano rock, imbuing, a hit on Zalcano, each Mixology machine and a Sepulchre coffin.
-	 * WHY: So you can see these effects without going to each minigame.
-	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * WHAT: The panel's "Preview minigame" button.
+	 * FUNCTION: Each press plays the next minigame moment, one tile in front of you, going round in a loop:
+	 * 1. The Volcanic Mine boulder.
+	 * 2. A Zalcano rock.
+	 * 3. Imbuing tephra.
+	 * 4. A hit on Zalcano.
+	 * 5. The retort.
+	 * 6. The agitator.
+	 * 7. The alembic.
+	 * 8. A Sepulchre coffin.
+	 * It does nothing if you're not logged in or effects are off.
+	 * WHY: So you can see these effects without travelling to each minigame.
+	 * PRE: Any thread; it hops over to the client thread itself.
 	 * POST: The effect plays.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely(), through onClientThread().
 	 */
 	void previewMinigame()
 	{
 		onClientThread("previewMinigame", () ->
 		{
 			Player player = client.getLocalPlayer();
-			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			if (client.getGameState() != GameState.LOGGED_IN || player == null
+				|| player.getLocalLocation() == null || !effectsOn())
 			{
 				return;
 			}
@@ -5535,15 +5896,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// ---- Lucky finds and in-between effects ------------------------------------------------
 
 	/**
-	 * WHAT: Notices a nest falling from the tree you're chopping.
-	 * FUNCTION: The item must appear within NEST_REACH of you, within NEST_TICKS of your last Woodcutting XP, and be
-	 * a nest (Workplaces.isNest). Leaves fall from the tree you were chopping (or from above the nest if it isn't
-	 * known), and a clue nest also gets the clue flourish.
-	 * WHY: Nests drop on the ground with only a sound; this makes the surprise visible.
+	 * WHAT: Notices a bird nest falling out of the tree you're chopping.
+	 * FUNCTION: The game calls this for every item that appears on the ground. It only plays when all of
+	 * these are true:
+	 * - you got Woodcutting XP very recently (within NEST_TICKS);
+	 * - effects and birdNests are on;
+	 * - the item is a nest (Workplaces.isNest) and landed within NEST_REACH of you.
+	 * Then, in order:
+	 * 1. If the plugin knows which tree you were chopping, leaves shake down from that tree. If not, they fall from
+	 *    just above the nest.
+	 * 2. The nest lands with a little burst of leaves and glints.
+	 * 3. If it's a clue nest and clueFinds is on, the gold clue flourish plays around you as well.
+	 * WHY: Nests drop on the ground with only a sound, so they're easy to miss. This makes the surprise visible.
 	 * PRE: Client thread.
 	 * POST: Particles may be added.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
 	 */
 	@Subscribe
 	public void onItemSpawned(ItemSpawned event)
@@ -5554,22 +5922,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 			Tile tile = event.getTile();
 			Integer chopped = xpTick.get(Skill.WOODCUTTING);
 			int tick = client.getTickCount();
-			if (item == null || tile == null || tile.getLocalLocation() == null || chopped == null || tick - chopped > NEST_TICKS
-				|| !effectsOn() || !config.birdNests())
+			if (item == null || tile == null || tile.getLocalLocation() == null || chopped == null
+				|| tick - chopped > NEST_TICKS || !effectsOn() || !config.birdNests())
 			{
 				return;
 			}
-			String name = client.getItemDefinition(item.getId()).getName();
+			String name = itemName(item.getId());
 			LocalPoint p = tile.getLocalLocation();
 			if (!Workplaces.isNest(name) || !near(p, NEST_REACH))
 			{
 				return;
 			}
-			double[] tree = sourceActivity == Activity.WOODCUTTING && sourceSeen != null && tick - sourceTick <= SOURCE_TICKS
-				? sourceSeen : null;
+			double[] tree = sourceActivity == Activity.WOODCUTTING && sourceSeen != null
+				&& tick - sourceTick <= SOURCE_TICKS ? sourceSeen : null;
 			useView();
-			workplace.nestFall(tree != null ? tree[SEEN_MID_X] : p.getX(), tree != null ? tree[SEEN_MID_Y] : p.getY(), p.getX(), p.getY(),
-				config.amount().getScale());
+			workplace.nestFall(tree != null ? tree[SEEN_MID_X] : p.getX(),
+				tree != null ? tree[SEEN_MID_Y] : p.getY(), p.getX(), p.getY(), config.amount().getScale());
 			if (Workplaces.isClueFind(name) && config.clueFinds())
 			{
 				LocalPoint at = client.getLocalPlayer().getLocalLocation();
@@ -5579,13 +5947,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A clue found while skilling arrives in your pack.
-	 * FUNCTION: With clueFinds on, and while you're skilling (an XP drop within MATCH_TICKS, or you're mid-action),
-	 * the skill's XP is marked matched, the gold flourish plays at you and a pop names the clue.
-	 * WHY: A clue geode, bottle or scroll box is a moment worth noticing; left alone it landed on an ore pile.
+	 * WHAT: Celebrates a clue found while skilling arriving in your pack.
+	 * FUNCTION: In order:
+	 * 1. If clueFinds is off, effects are off, or you're not in the world, it doesn't claim the item.
+	 * 2. It checks you're actually skilling: either you got XP very recently, or you're in the middle of an action. If
+	 *    neither, the clue came from somewhere else (the bank, a trade) and it isn't claimed.
+	 * 3. The skill's XP is marked as already shown, so a bag can't replay an ore for it.
+	 * 4. The gold flourish plays around you.
+	 * 5. With item pops on, a "+1 Clue geode (hard)" style pop shows over you.
+	 * WHY: A clue geode, bottle or scroll box is a moment worth noticing, not just another item on your ore pile.
 	 * PRE: Client thread. count is how many arrived; name is the item's name.
 	 * POST: matchedXp may be set; particles and a pop may be added.
-	 * RETURN: true when it was shown here, so it isn't matched again
+	 * RETURN: true when it was shown here, so nothing else handles it again
 	 * THROWS: Nothing.
 	 */
 	private boolean clueFind(int itemId, String name, int count, int tick)
@@ -5617,22 +5990,26 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Celebrates a new pet. The game uses the same message for skilling and boss pets, so both count.
-	 * FUNCTION: A game message that Workplaces.isPetMessage() recognises plays petMoment at you, then again
-	 * PET_ENCORE_SECONDS later, with a PET_TEXT pop, when petMoments is on.
-	 * WHY: The game only says it in chat; the rarest drop in skilling deserves more.
+	 * WHAT: Listens to chat for the "you have a funny feeling..." pet message.
+	 * FUNCTION: For each chat line, it checks:
+	 * 1. It's a game message (not a player talking).
+	 * 2. Its text is a pet message (Workplaces.isPetMessage).
+	 * 3. Effects and petMoments are on.
+	 * If so, petMoment() plays the celebration.
+	 * WHY: The game only announces a pet in chat; there's no item or XP to spot it by. This works for every pet, from
+	 * skilling or anywhere else.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop may be added and an encore queued.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
 	 */
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
 	{
 		safely("onChatMessage", () ->
 		{
-			if (event.getType() != ChatMessageType.GAMEMESSAGE || !Workplaces.isPetMessage(event.getMessage()) || !effectsOn()
-				|| !config.petMoments())
+			if (event.getType() != ChatMessageType.GAMEMESSAGE
+				|| !Workplaces.isPetMessage(event.getMessage()) || !effectsOn() || !config.petMoments())
 			{
 				return;
 			}
@@ -5641,10 +6018,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays the pet moment at you, with an encore and a pop.
-	 * FUNCTION: petMoment() from WorkplaceEffects now and PET_ENCORE_SECONDS later (where you are then), and a
-	 * PET_TEXT pop over you if item pops are on.
-	 * WHY: Shared by the real pet message and the panel's preview.
+	 * WHAT: Plays the full pet celebration around you.
+	 * FUNCTION: In order:
+	 * 1. If you're not in the world, it stops.
+	 * 2. The rainbow-and-pink burst plays where you stand.
+	 * 3. A second burst (the "encore") is queued for PET_ENCORE_SECONDS later. It plays wherever you are by then, and
+	 *    only if effects are still on.
+	 * 4. With item pops on, a "New pet!" pop shows over you.
+	 * WHY: The real chat message and the panel's preview both use this, so they always match.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop may be added and an encore queued.
 	 * RETURN: Nothing.
@@ -5665,19 +6046,25 @@ public class ImmersiveSkillingPlugin extends Plugin
 			Player now = client.getLocalPlayer();
 			if (now != null && now.getLocalLocation() != null && effectsOn())
 			{
-				workplace.petMoment(now.getLocalLocation().getX(), now.getLocalLocation().getY(), config.amount().getScale());
+				workplace.petMoment(now.getLocalLocation().getX(), now.getLocalLocation().getY(),
+					config.amount().getScale());
 			}
 		}));
 		if (config.itemPops())
 		{
-			overlay.addPop(new EffectsOverlay.Pop(NO_ITEM, PET_TEXT, at.getX(), at.getY(), viewOf(player).getPlane(), seconds()));
+			overlay.addPop(new EffectsOverlay.Pop(NO_ITEM, PET_TEXT, at.getX(), at.getY(),
+				viewOf(player).getPlane(), seconds()));
 		}
 	}
 
 	/**
-	 * WHAT: Remembers the spot you're working, for the in-between effect.
-	 * FUNCTION: It stores the kind, the spot, the star's size and the time.
-	 * WHY: workplaceAmbient() keeps a gentle effect going there between XP drops.
+	 * WHAT: Remembers the spot you're working on, for the gentle in-between effect.
+	 * FUNCTION: It stores three things, plus the time right now:
+	 * - what kind of place it is (star, roots, boulder, Zalcano rock),
+	 * - where it is,
+	 * - the star's size (only used for stars).
+	 * workplaceAmbient() reads these every couple of ticks.
+	 * WHY: XP only comes every few ticks. Remembering the spot lets a small effect keep playing there in the gaps.
 	 * PRE: Client thread. kind is not null; tier is a star's size, or any value for other kinds.
 	 * POST: The spot is remembered.
 	 * RETURN: Nothing.
@@ -5685,7 +6072,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void rememberAmbient(WorkplaceEffects.Ambient kind, double x, double y, int tier)
 	{
-		ambientKind = java.util.Objects.requireNonNull(kind, "kind");
+		ambientKind = Checks.notNull(kind, "kind");
 		ambientX = x;
 		ambientY = y;
 		ambientTier = tier;
@@ -5693,11 +6080,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A gentle effect at the star, roots, boulder or Zalcano rock you're working, between XP drops.
-	 * FUNCTION: Every AMBIENT_EVERY_TICKS ticks, while you're mid-action within AMBIENT_REACH of the spot and within
-	 * AMBIENT_SECONDS of the last XP there, WorkplaceEffects.ambient() plays if that place's switch is on.
-	 * WHY: XP comes every few ticks; this keeps the spot alive in the gaps, the same way the skills' own in-between
-	 * effects do.
+	 * WHAT: Keeps a gentle effect going at the star, roots, boulder or Zalcano rock you're working, between XP drops.
+	 * FUNCTION: Called every tick, but most ticks it returns straight away. In order:
+	 * 1. It only runs every AMBIENT_EVERY_TICKS ticks, when a spot is remembered and effects are on.
+	 * 2. If it's been longer than AMBIENT_SECONDS since you last got XP there, or you walked more than AMBIENT_REACH
+	 *    tiles away, the spot is forgotten.
+	 * 3. If you're standing still (not mid-action), or that place's switch is off, it skips this time.
+	 * 4. Otherwise the gentle effect plays at the spot.
+	 * WHY: Without it, these spots looked frozen between swings. It's the same idea as the in-between effects the
+	 * skills already have.
 	 * PRE: Client thread; called every tick.
 	 * POST: Particles may be added; the spot may be forgotten.
 	 * RETURN: Nothing.
@@ -5724,10 +6115,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether a place's in-between effect is switched on.
-	 * FUNCTION: A star follows starSparkle, roots forestryEvents, the boulder volcanicMine and a Zalcano rock
-	 * zalcanoEffects.
-	 * WHY: Turning a place's effect off should quiet it completely, gaps included.
+	 * WHAT: Tells you whether a place's in-between effect is allowed to play.
+	 * FUNCTION: Each kind follows the switch for its main effect:
+	 * - A star follows starSparkle.
+	 * - Roots (plain or glowing) follow forestryEvents.
+	 * - The boulder follows volcanicMine.
+	 * - A Zalcano rock follows zalcanoEffects.
+	 * WHY: Turning a place's effect off should make it fully quiet, including the gaps.
 	 * PRE: kind is not null.
 	 * POST: Nothing changes.
 	 * RETURN: true when it may play
@@ -5735,7 +6129,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private boolean ambientOn(WorkplaceEffects.Ambient kind)
 	{
-		switch (java.util.Objects.requireNonNull(kind, "kind"))
+		switch (Checks.notNull(kind, "kind"))
 		{
 			case STAR:
 				return config.starSparkle();
@@ -5750,9 +6144,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Whether a spot is within some tiles of you, as the crow flies.
-	 * FUNCTION: The distance from you in local units, divided by TILE_SIZE, compared with reach.
-	 * WHY: Remembered spots are stored as numbers, not LocalPoints.
+	 * WHAT: Tells you whether a spot is within some tiles of you, measured in a straight line.
+	 * FUNCTION: It measures the straight-line distance from you to the spot, turns it into tiles (dividing by
+	 * TILE_SIZE) and compares that with reach. If you're not in the world, the answer is no.
+	 * WHY: Remembered spots (a star that's gone, the in-between spot) are stored as plain numbers, not as game
+	 * locations, so this works with those directly.
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: true when within reach (false when you're not in the world)
@@ -5766,20 +6162,25 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Plays a lucky find for the panel's button.
-	 * FUNCTION: Each press plays the next of LUCKY_DEMOS: a nest falling in front of you, a clue find, then a pet.
-	 * WHY: Nests, clues and pets are rare; this is the only easy way to see them.
-	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in or effects are off.
+	 * WHAT: The panel's "Preview lucky find" button.
+	 * FUNCTION: Each press plays the next lucky find, going round in a loop:
+	 * 1. A nest falling one tile in front of you.
+	 * 2. The gold clue flourish around you.
+	 * 3. The full pet celebration, encore and all.
+	 * It does nothing if you're not logged in or effects are off.
+	 * WHY: Nests, clues and pets are rare, so this is the only easy way to see what they look like.
+	 * PRE: Any thread; it hops over to the client thread itself.
 	 * POST: The effect plays.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely(), through onClientThread().
 	 */
 	void previewLucky()
 	{
 		onClientThread("previewLucky", () ->
 		{
 			Player player = client.getLocalPlayer();
-			if (client.getGameState() != GameState.LOGGED_IN || player == null || player.getLocalLocation() == null || !effectsOn())
+			if (client.getGameState() != GameState.LOGGED_IN || player == null
+				|| player.getLocalLocation() == null || !effectsOn())
 			{
 				return;
 			}
@@ -5859,10 +6260,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 					play(activity, ItemID.SAPPHIRE_RING, "Sapphire ring", Collections.emptyList(), null, 1);
 					break;
 				case PRAYER:
-					play(activity, ItemID.DRAGON_BONES, "Dragon bones", Collections.emptyList(), findObject("altar"), 1);
+					play(activity, ItemID.DRAGON_BONES, "Dragon bones", Collections.emptyList(),
+					findObject("altar"), 1);
 					break;
 				case ALCHING:
-					play(activity, ItemID.COINS, "Coins", Arrays.asList(ItemID.RUNE_PLATEBODY, ItemID.NATURERUNE), null, 39000);
+					play(activity, ItemID.COINS, "Coins", Arrays.asList(ItemID.RUNE_PLATEBODY, ItemID.NATURERUNE),
+					null, 39000);
 					break;
 				case FARMING:
 					play(activity, ItemID.POTATO, "Potato", Collections.emptyList(), null, 1);
@@ -5877,7 +6280,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 					agility(46);
 					break;
 				case SAILING:
-					play(activity, ItemID.SAILING_SMALL_SHIPWRECK_SALVAGE, "Small salvage", Collections.emptyList(), null, 1);
+					play(activity, ItemID.SAILING_SMALL_SHIPWRECK_SALVAGE, "Small salvage",
+					Collections.emptyList(), null, 1);
 					break;
 				case COOKING:
 					play(activity, ItemID.SHARK, "Shark", Collections.emptyList(), null, 1);
@@ -5888,7 +6292,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 					int[][] demos = {
 						{ItemID.STEEL_BAR, ItemID.IRON_ORE, ItemID.COAL},
 						{ItemID.PLANK_OAK, ItemID.OAK_LOGS},
-						{ItemID.XBOWS_CROSSBOW_BOLTS_ADAMANTITE_TIPPED_RUBY_ENCHANTED, ItemID.XBOWS_CROSSBOW_BOLTS_ADAMANTITE_TIPPED_RUBY},
+						{ItemID.XBOWS_CROSSBOW_BOLTS_ADAMANTITE_TIPPED_RUBY_ENCHANTED,
+						ItemID.XBOWS_CROSSBOW_BOLTS_ADAMANTITE_TIPPED_RUBY},
 						{ItemID.RING_OF_RECOIL, ItemID.SAPPHIRE_RING},
 						{ItemID.STRUNG_SAPPHIRE_AMULET, ItemID.UNSTRUNG_SAPPHIRE_AMULET}};
 					int[] demo = demos[spellDemo++ % demos.length];
@@ -5897,7 +6302,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					{
 						used.add(demo[i]);
 					}
-					play(activity, demo[0], client.getItemDefinition(demo[0]).getName(), used, null, demo.length == 3 ? 1 : demo[0]
+					play(activity, demo[0], itemName(demo[0]), used, null, demo.length == 3 ? 1 : demo[0]
 						== ItemID.XBOWS_CROSSBOW_BOLTS_ADAMANTITE_TIPPED_RUBY_ENCHANTED ? 10 : 1);
 				}
 					break;
@@ -5910,7 +6315,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Clears everything, for the panel's button.
-	 * FUNCTION: clientThread.invokeLater(this::clearAll).
+	 * FUNCTION: It hops to the client thread with onClientThread() and runs clearAll() there.
 	 * WHY: A quick way to tidy up, for a screenshot or when things get busy.
 	 * PRE: Any thread; it hops to the client thread.
 	 * POST: Everything is cleared.
@@ -5939,7 +6344,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Whether effects are paused.
-	 * FUNCTION: return paused;
+	 * FUNCTION: It answers whether effects are paused.
 	 * WHY: The panel shows Pause or Resume and "paused".
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -5953,7 +6358,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The activity showing right now.
-	 * FUNCTION: return status;
+	 * FUNCTION: It hands back the name of the activity showing right now.
 	 * WHY: The panel's "What's showing now" card shows it.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -5967,7 +6372,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: How many items are on the current pile.
-	 * FUNCTION: return statusCount;
+	 * FUNCTION: It hands back how many items are on the current pile.
 	 * WHY: The panel shows "Pile: 4 / 6" and fills its bar.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -5981,7 +6386,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: A tip for the panel, or "" if there isn't one.
-	 * FUNCTION: return hint;
+	 * FUNCTION: It hands back the tip for the panel, or "" when there isn't one.
 	 * WHY: Better to say why nothing shows than to show nothing.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -6018,7 +6423,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * PRE: Client thread.
 	 * POST: Nothing changes.
 	 * RETURN: true when you carry one
-	 * THROWS: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private boolean carriesBag(Skill skill)
 	{
@@ -6028,7 +6433,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		for (int id : lastInventory.keySet())
 		{
-			if (isBag(skill, client.getItemDefinition(id).getName()))
+			if (isBag(skill, itemName(id)))
 			{
 				return true;
 			}
@@ -6052,7 +6457,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return false;
 		}
-		String n = name.toLowerCase(java.util.Locale.ROOT);
+		String n = name.toLowerCase(Locale.ROOT);
 		switch (skill)
 		{
 			case WOODCUTTING:
@@ -6093,7 +6498,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: How many items the current pile can hold.
-	 * FUNCTION: return statusCap;
+	 * FUNCTION: It hands back how many items the current pile can hold.
 	 * WHY: The panel shows "Pile: 4 / 6" only for gathering.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -6109,8 +6514,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Clears every pile gently.
-	 * FUNCTION: props.dissolve() shrinks the PILE and BASKET groups away, then the piles are forgotten and the
-	 * panel refreshes.
+	 * FUNCTION: props.dissolve() shrinks the PILE and BASKET groups away, then the piles are forgotten and
+	 * the panel refreshes.
 	 * WHY: Used for banking and when a pile setting changes. Logging out and map loads use clearAll() instead,
 	 * which is instant.
 	 * PRE: Client thread.
@@ -6135,8 +6540,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Clears everything straight away.
-	 * FUNCTION: props.clear(null) and overlay.clear() remove everything at once, then the piles and status are
-	 * reset.
+	 * FUNCTION: props.clear(null) and overlay.clear() remove everything at once, then the piles and status are reset.
 	 * WHY: For logging out, hopping, a new area, turning effects off and the Clear props button.
 	 * PRE: Client thread.
 	 * POST: Nothing the plugin made is showing.

@@ -30,11 +30,11 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * WHAT: All the little specks the plugin draws: chips, sparks, dust, splashes, embers, bubbles, leaves, steam and
- * so on, plus single rings and glows. Each one is just a point with a speed, a size and a lifetime.
- *   1. burst() or single() makes it.
- *   2. update() moves it a bit every frame and lets gravity pull it down.
- *   3. The overlay draws it, then it's removed once its time is up.
+ * WHAT: All the little specks the plugin draws: chips, sparks, dust, splashes, embers, bubbles, leaves and steam.
+ * FUNCTION: Each particle is just a point with a speed, a size and a lifetime. Its life goes like this:
+ * 1. burst() makes a spray of them, or single() makes one still ring or glow.
+ * 2. update() moves it a bit every frame and lets gravity pull it down.
+ * 3. The overlay draws it, then it's removed once its time is up.
  * WHY: Particles are the cheap, lively part of every effect. They move by real seconds, so they look the same at
  * any frame rate.
  * PRE: x and y are local units (a tile is 128), z is height above the ground, time is in seconds. Only the
@@ -65,7 +65,8 @@ final class Particles
 	 */
 	enum Kind
 	{
-		CHIP, SPARK, DUST, DROPLET, EMBER, SHAVING, BUBBLE, GLINT, LEAF, MOTE, MAGIC, SOIL, STONE, FALLING_LEAF, RIPPLE, GLOW, STEAM, SMOKE
+		CHIP, SPARK, DUST, DROPLET, EMBER, SHAVING, BUBBLE, GLINT, LEAF, MOTE, MAGIC, SOIL, STONE, FALLING_LEAF, RIPPLE,
+			GLOW, STEAM, SMOKE
 	}
 
 	/**
@@ -93,7 +94,7 @@ final class Particles
 		// How long it lives, and how long it's been alive, in seconds.
 		final double life;
 		double age;
-		// The colour of a ripple or glow, as 0xRRGGBB.
+		// Its own colour as 0xRRGGBB: always used by a ripple or glow, and by a mote, glint or magic when tinted.
 		int rgb;
 		// True when a tinted burst gave this mote, glint or magic particle its own colour in rgb.
 		boolean tinted;
@@ -170,19 +171,21 @@ final class Particles
 
 	/**
 	 * WHAT: Moves every particle on by dt seconds and drops the ones whose time is up.
-	 *   1. Cap the step at a tenth of a second, so a frozen or minimised client doesn't fling everything away.
-	 *   2. Age it, and remove it if its life is over.
-	 *   3. Let gravity slow its rise (or speed its fall), then move it by its speed.
-	 *   4. If something falling hits the ground, stop it there and let it skid a little.
+	 * FUNCTION: In order:
+	 * 1. It caps the step at MAX_STEP (a tenth of a second), so a frozen or minimised client doesn't
+	 *    fling everything away.
+	 * 2. For each particle, it adds the step to its age, and removes it if its life is over.
+	 * 3. Gravity slows its rise (or speeds its fall), then it moves by its speed.
+	 * 4. If something falling hits the ground, it stops there and skids a little (SKID_KEEP).
 	 * WHY: Called once a frame, using real time, so motion is smooth at any frame rate.
 	 * PRE: Client thread. dt is 0 or more.
 	 * POST: Particles have moved and aged; dead ones are gone.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if dt is negative, NaN or infinite (the overlay guards this call).
 	 */
 	void update(double dt)
 	{
-		double step = Math.min(dt, MAX_STEP);
+		double step = Math.min(Checks.atLeast(dt, 0, "dt"), MAX_STEP);
 		Iterator<Particle> it = live.iterator();
 		while (it.hasNext())
 		{
@@ -237,10 +240,13 @@ final class Particles
 	 * PRE: Client thread. rgb is 0xRRGGBB, size is its radius in local units, life is in seconds.
 	 * POST: One particle is added, unless the cap is hit or it's a ripple with ground rings off.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if kind is null; IllegalArgumentException if size or life is not above 0.
 	 */
 	void single(Kind kind, double x, double y, double z, int rgb, float size, double life)
 	{
+		Checks.notNull(kind, "kind");
+		Checks.above(size, 0, "size");
+		Checks.above(life, 0, "life");
 		if (live.size() >= MAX_PARTICLES || (kind == Kind.RIPPLE && !rings))
 		{
 			return;
@@ -251,19 +257,25 @@ final class Particles
 	}
 
 	/**
-	 * WHAT: The same spray as burst(), but every new particle is drawn in one colour.
-	 * FUNCTION: It remembers how many particles were alive, runs burst(), then sets rgb and tinted on each one that
-	 * burst() just added to the end of the list.
-	 * WHY: Stars need golden glints, Forestry needs green anima and yellow pollen; the look and motion stay the same,
-	 * only the colour changes. The overlay tints MOTE, GLINT and MAGIC; other kinds keep their own colour.
+	 * WHAT: The same spray as the normal burst(), with the motes, glints and magic in it drawn in one chosen colour.
+	 * FUNCTION: In order:
+	 * 1. It refuses kinds that aren't sprays. RIPPLE and GLOW are single shapes made with single(), so asking for a
+	 *    "burst" of them is a bug.
+	 * 2. It notes how many particles are alive right now.
+	 * 3. It runs the normal burst(), which adds the new particles to the end of the list (up to MAX_PARTICLES).
+	 * 4. It walks just those new particles and gives each the colour, marking them as "tinted". The overlay then draws
+	 *    tinted MOTE, GLINT and MAGIC particles in that colour. Other kinds keep their own colour.
+	 * WHY: Stars need gold glints, Forestry needs green anima and yellow pollen, a pet needs every colour of the
+	 * rainbow. How each particle moves stays exactly the same; only the colour changes.
 	 * PRE: Client thread. rgb is 0xRRGGBB. n and amount are as for burst().
 	 * POST: New tinted particles are added, up to MAX_PARTICLES.
 	 * RETURN: Nothing.
-	 * THROWS: IllegalArgumentException if kind is null, RIPPLE or GLOW (those are single shapes made by single()).
+	 * THROWS: NullPointerException if kind is null; IllegalArgumentException if kind is RIPPLE or GLOW (those are
+	 * single shapes made by single()), or as for the plain burst().
 	 */
 	void burst(Kind kind, double x, double y, double z, int n, double amount, int rgb)
 	{
-		if (kind == null || kind == Kind.RIPPLE || kind == Kind.GLOW)
+		if (Checks.notNull(kind, "kind") == Kind.RIPPLE || kind == Kind.GLOW)
 		{
 			throw new IllegalArgumentException("A tinted burst needs a spray kind, not " + kind);
 		}
@@ -279,21 +291,24 @@ final class Particles
 
 	/**
 	 * WHAT: Throws a handful of particles out from one spot, like chips flying off a tree when your axe hits it.
-	 * Each kind of particle has its own five settings, and each setting is a range rather than one fixed number,
-	 * so no two particles look the same. "90 + random * 120" means "pick anything from 90 to 210".
-	 *   1. speed: how fast it flies outward.
-	 *   2. up: how fast it shoots upward.
-	 *   3. gravity: how hard it gets pulled back down (0 means it floats, like dust).
-	 *   4. life: how many seconds you see it.
-	 *   5. size: how big it's drawn.
+	 * FUNCTION: The count is n times amount. Each kind has its own five settings, and each is a range rather than
+	 * one number, so no two particles look the same ("90 + random * 120" means anything from 90 to 210):
+	 * 1. speed: how fast it flies outward.
+	 * 2. up: how fast it shoots upward.
+	 * 3. gravity: how hard it's pulled back down (0 means it floats, like dust).
+	 * 4. life: how many seconds you see it.
+	 * 5. size: how big it's drawn.
 	 * WHY: One call per chop or hammer strike gives a natural-looking spray, and every kind's tuning lives here.
 	 * PRE: Client thread. n is the count at Normal; amount is the Effect amount (0.5 Subtle, 1 Normal, 1.8 Lots).
 	 * POST: New particles are added, up to MAX_PARTICLES.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if kind is null; IllegalArgumentException if n is negative or amount is not above 0.
 	 */
 	void burst(Kind kind, double x, double y, double z, int n, double amount)
 	{
+		Checks.notNull(kind, "kind");
+		Checks.atLeast(n, 0, "n");
+		Checks.above(amount, 0, "amount");
 		int count = (int) Math.round(n * amount);
 		for (int i = 0; i < count && live.size() < MAX_PARTICLES; i++)
 		{
@@ -370,7 +385,7 @@ final class Particles
 					size = 3f;
 					break;
 				case MOTE:
-					// Soft light drifting slowly up, for Prayer.
+					// Soft light drifting slowly up: Prayer, and tinted for stars, Forestry, Mixology and pets.
 					speed = 6 + random.nextDouble() * 12;
 					up = 40 + random.nextDouble() * 35;
 					gravity = 0;
@@ -378,7 +393,7 @@ final class Particles
 					size = 3f;
 					break;
 				case MAGIC:
-					// A quick green flash outwards, for alching.
+					// A quick flash outwards: green for alching and other spells, tinted for the ritual and imbuing.
 					speed = 70 + random.nextDouble() * 90;
 					up = 40 + random.nextDouble() * 90;
 					gravity = 60;
@@ -410,7 +425,7 @@ final class Particles
 					size = 2.5f;
 					break;
 				case STEAM:
-					// Soft white puffs rising off hot food.
+					// Soft white puffs rising: off hot food, out of the Mixology machines, and more.
 					speed = 6 + random.nextDouble() * 10;
 					up = 45 + random.nextDouble() * 35;
 					gravity = 0;
