@@ -24,6 +24,7 @@
  */
 package com.immersiveskilling;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -406,6 +407,38 @@ public class ImmersiveSkillingTest
 		assertNull(PileLayout.freeTile(10, 10, 0, 1, (x, y) -> true));
 	}
 
+	/** How close a turned spot must be to the expected one, in local units. */
+	private static final double TURN_TOLERANCE = 1e-9;
+	/** An eighth of a turn, in the game's rotation units: a diagonal. */
+	private static final int EIGHTH_TURN = Units.QUARTER_TURN / 2;
+	/** One half, whose square root is how far a unit spot moves on each axis at a diagonal. */
+	private static final double HALF = 0.5;
+
+	/**
+	 * WHAT: Pile spots turn the same way as the game turns models (issue #23).
+	 * FUNCTION: Turns a spot one unit east by a quarter turn and by an eighth of a turn, and checks it went
+	 * clockwise seen from above, the way a model's orientation turns it; south turned a quarter turn faces west.
+	 * WHY: Spots that turned the other way left the logs on diagonal piles lying end to end.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError when a check fails.
+	 */
+	@Test
+	public void pileSpotsTurnLikeModels()
+	{
+		double[] quarter = PileLayout.turn(1, 0, Units.QUARTER_TURN);
+		assertEquals(0, quarter[0], TURN_TOLERANCE);
+		assertEquals(-1, quarter[1], TURN_TOLERANCE);
+		double[] eighth = PileLayout.turn(1, 0, EIGHTH_TURN);
+		assertEquals(Math.sqrt(HALF), eighth[0], TURN_TOLERANCE);
+		assertEquals(-Math.sqrt(HALF), eighth[1], TURN_TOLERANCE);
+		// South turned by a quarter turn faces west, matching the game's 0 south, 512 west.
+		double[] west = PileLayout.turn(0, -1, Units.QUARTER_TURN);
+		assertEquals(-1, west[0], TURN_TOLERANCE);
+		assertEquals(0, west[1], TURN_TOLERANCE);
+	}
+
 	@Test
 	public void onABoatThePileStaysOnYourTile()
 	{
@@ -597,6 +630,38 @@ public class ImmersiveSkillingTest
 		assertTrue(log.has(RareLog.Achievement.ALL_ROUNDER));
 		assertFalse(log.has(RareLog.Achievement.GILDED_HANDS));
 		assertEquals(5, RareLog.Achievement.GILDED_HANDS.progress(log.total(), log.skills()));
+	}
+
+	/**
+	 * WHAT: The panel's per-skill counts come most first, and times read as plain "ago" words.
+	 * FUNCTION: Records 2 Fishing, 3 Mining and 2 Agility, checks counts() is Mining, Agility, Fishing (ties by name),
+	 * then checks ago() for just now, a future time, minutes, hours and days.
+	 * WHY: The rare card's By skill rows and Latest golden items rely on both.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError when a check fails.
+	 */
+	@Test
+	public void rareLogCountsAndTimesReadWell()
+	{
+		RareLog log = new RareLog();
+		String[] skills =
+		{
+			"Fishing", "Mining", "Agility", "Mining", "Fishing", "Mining", "Agility"
+		};
+		for (String skill : skills)
+		{
+			log.record(skill, "x", 1);
+		}
+		assertEquals(Arrays.asList("Mining", "Agility", "Fishing"), new ArrayList<>(log.counts().keySet()));
+		assertEquals(Integer.valueOf(3), log.counts().get("Mining"));
+		long now = RareLog.DAY_MILLIS * 10;
+		assertEquals(RareLog.JUST_NOW, RareLog.ago(now - 1, now));
+		assertEquals(RareLog.JUST_NOW, RareLog.ago(now + RareLog.HOUR_MILLIS, now));
+		assertEquals("5m ago", RareLog.ago(now - 5 * RareLog.MINUTE_MILLIS, now));
+		assertEquals("3h ago", RareLog.ago(now - 3 * RareLog.HOUR_MILLIS, now));
+		assertEquals("2d ago", RareLog.ago(now - 2 * RareLog.DAY_MILLIS, now));
 	}
 
 	@Test

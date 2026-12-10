@@ -33,12 +33,13 @@ import java.util.function.BiPredicate;
  *    for ore and harvests, and basket() for fish.
  * 2. Where does the pile go? freeTile() and tileBeside() pick a tile, skipping walls and water. tileBeside() also
  *    skips tiles other piles already use.
- * Everything returns offsets in local units, and the plugin turns them to face your way.
+ * 3. Which way does the pile face? turn() rotates a spot by the pile's yaw, the same way the game turns models.
+ * Everything returns offsets in local units, and turn() faces them your way.
  * WHY: One shape for everything would make ore and potatoes look like logs, and a fixed spot behind you could drop
  * the pile inside a wall, a tree or the sea. Keeping the layout as plain maths makes it testable and lets each
  * skill pile up its own way.
- * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing the way
- * you were facing when the pile started. The plugin turns them to match later.
+ * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing behind
+ * you and +x to your left when the pile started. turn() faces them that way.
  * POST: Not applicable. The class holds no state.
  * RETURN: Not applicable.
  * THROWS: Not applicable; see each method. Bad arguments are refused through Checks.
@@ -167,6 +168,25 @@ final class PileLayout
 	}
 
 	/**
+	 * WHAT: Turns a spot in the pile to face the pile's way.
+	 * FUNCTION: Rotates (dx, dy) by yaw clockwise, seen from above, which is the way the game turns a model as its
+	 * orientation grows (0 faces south, 512 west, 1024 north).
+	 * WHY: The spots used to turn the other way. Piles started facing north, south, east or west looked right, but
+	 * a pile facing a diagonal had its spots and its logs a quarter turn apart, so logs lay end to end (issue #23).
+	 * PRE: yaw is in the game's rotation units (Units.FULL_TURN per turn).
+	 * POST: Nothing changes.
+	 * RETURN: {x, y} of the turned spot
+	 * THROWS: Nothing.
+	 */
+	static double[] turn(double dx, double dy, int yaw)
+	{
+		double angle = -yaw * Math.PI * 2 / Units.FULL_TURN;
+		double cos = Math.cos(angle);
+		double sin = Math.sin(angle);
+		return new double[]{dx * cos - dy * sin, dx * sin + dy * cos};
+	}
+
+	/**
 	 * WHAT: Where each item goes in a rounded heap.
 	 * FUNCTION: HEAP_COUNT says each ring holds 5, then 3, 2 and 1, and HEAP_RADIUS says how wide each ring is. The
 	 * loop finds which ring this item is in, pos * Math.PI * 2 / HEAP_COUNT[layer] spreads the items evenly around
@@ -238,9 +258,29 @@ final class PileLayout
 		// Left of the way you face is (-fy, fx); behind is (-fx, -fy).
 		int lx = -fy;
 		int ly = fx;
-		int[][] tries = {
-			{-fx + lx, -fy + ly}, {-fx - lx, -fy - ly}, {lx, ly}, {-lx, -ly}, {-fx, -fy}, {fx + lx, fy + ly},
-				{fx - lx, fy - ly}
+		int[][] tries =
+		{
+			{
+				-fx + lx, -fy + ly
+			},
+			{
+				-fx - lx, -fy - ly
+			},
+			{
+				lx, ly
+			},
+			{
+				-lx, -ly
+			},
+			{
+				-fx, -fy
+			},
+			{
+				fx + lx, fy + ly
+			},
+			{
+				fx - lx, fy - ly
+			}
 		};
 		for (int[] d : tries)
 		{

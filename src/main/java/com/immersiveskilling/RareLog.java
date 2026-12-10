@@ -54,6 +54,14 @@ final class RareLog
 	static final int SKILL_COUNT = 18;
 	/** How many of the latest rare moments are kept. */
 	static final int RECENT_KEPT = 5;
+	/** Milliseconds in a minute, for ago(). */
+	static final long MINUTE_MILLIS = 60_000L;
+	/** Milliseconds in an hour, for ago(). */
+	static final long HOUR_MILLIS = 60 * MINUTE_MILLIS;
+	/** Milliseconds in a day, for ago(). */
+	static final long DAY_MILLIS = 24 * HOUR_MILLIS;
+	/** What ago() says for anything under a minute old. */
+	static final String JUST_NOW = "just now";
 
 	/**
 	 * WHAT: The goals you can unlock with rare moments.
@@ -270,6 +278,57 @@ final class RareLog
 	synchronized int count(String skill)
 	{
 		return bySkill.getOrDefault(skill, 0);
+	}
+
+	/**
+	 * WHAT: Every skill with at least one rare moment, and how many, most first.
+	 * FUNCTION: It copies bySkill's entries into a list, sorts them by count (highest first, ties by name), and puts
+	 * them into a new LinkedHashMap so the order sticks.
+	 * WHY: The panel shows one label and value row per skill.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: a read-only copy, ordered most first
+	 * THROWS: Nothing.
+	 */
+	synchronized Map<String, Integer> counts()
+	{
+		List<Map.Entry<String, Integer>> sorted = new ArrayList<>(bySkill.entrySet());
+		sorted.sort(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()));
+		Map<String, Integer> out = new LinkedHashMap<>();
+		for (Map.Entry<String, Integer> e : sorted)
+		{
+			out.put(e.getKey(), e.getValue());
+		}
+		return Collections.unmodifiableMap(out);
+	}
+
+	/**
+	 * WHAT: How long ago a moment was, in a few plain words.
+	 * FUNCTION: Works out now - then, then picks the biggest unit that fits:
+	 * - under a minute (or a time in the future): JUST_NOW;
+	 * - under an hour: "5m ago"; under a day: "3h ago"; otherwise "2d ago".
+	 * WHY: The panel shows when each of your latest golden items happened.
+	 * PRE: then and now are milliseconds since 1970.
+	 * POST: Nothing changes.
+	 * RETURN: the text, such as "3h ago"
+	 * THROWS: Nothing.
+	 */
+	static String ago(long then, long now)
+	{
+		long gap = now - then;
+		if (gap < MINUTE_MILLIS)
+		{
+			return JUST_NOW;
+		}
+		if (gap < HOUR_MILLIS)
+		{
+			return gap / MINUTE_MILLIS + "m ago";
+		}
+		if (gap < DAY_MILLIS)
+		{
+			return gap / HOUR_MILLIS + "h ago";
+		}
+		return gap / DAY_MILLIS + "d ago";
 	}
 
 	/**

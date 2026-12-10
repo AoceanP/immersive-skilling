@@ -74,7 +74,8 @@ final class Workplaces
 	 * is size 1 and the last is size 9. When you mine out a layer, the game swaps the star for the entry just before
 	 * it in this list.
 	 */
-	private static final int[] STARS_BY_SIZE = {
+	private static final int[] STARS_BY_SIZE =
+	{
 		ObjectID.STAR_SIZE_ONE_STAR,
 		ObjectID.STAR_SIZE_TWO_STAR,
 		ObjectID.STAR_SIZE_THREE_STAR,
@@ -728,9 +729,11 @@ final class Workplaces
 	 * messages, which also covers the duplicate-pet line ("...would have been followed"), so a duplicate pet gets the
 	 * moment too. The second is the one you get when your pet goes into your backpack because one is already out.
 	 */
-	private static final String[] PET_WORDS = {
+	private static final String[] PET_WORDS =
+	{
 		"funny feeling like you",
-		"something weird sneaking into your backpack"};
+		"something weird sneaking into your backpack"
+	};
 
 	/**
 	 * WHAT: Tells you whether an item is a clue found while skilling.

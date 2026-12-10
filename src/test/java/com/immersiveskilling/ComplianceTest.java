@@ -146,9 +146,9 @@ public class ComplianceTest
 				&& !panel.contains("itemManager"));
 		// Every plugin method the panel calls must be safe from the Swing thread.
 		List<String> allowed = Arrays.asList("preview", "clearFromPanel", "setPaused", "isPaused", "getStatus",
-			"getStatusCount", "getStatusCap", "getHint", "previewRare", "getRareCount", "getRareLog", "previewDeposit",
-			"previewLevelUp", "previewDepletion", "previewFoundry", "previewImp", "previewStar", "previewForestry",
-			"previewMinigame", "previewLucky");
+			"getStatusCount", "getStatusCap", "getHint", "previewRare", "resetRareSession", "clearRareLog",
+			"getRareCount", "getRareLog", "previewDeposit", "previewLevelUp", "previewDepletion", "previewFoundry",
+			"previewImp", "previewStar", "previewForestry", "previewMinigame", "previewLucky");
 		Matcher m = Pattern.compile("plugin(?:::|\\.)(\\w+)").matcher(panel);
 		while (m.find())
 		{
@@ -157,7 +157,8 @@ public class ComplianceTest
 		String plugin = code(read(SOURCES.resolve("ImmersiveSkillingPlugin.java")));
 		for (String method : new String[]{"void preview(", "void clearFromPanel(", "void previewDeposit(",
 			"void previewLevelUp(", "void previewDepletion(", "void previewFoundry(", "void previewImp(",
-			"void previewStar(", "void previewForestry(", "void previewMinigame(", "void previewLucky("})
+			"void previewStar(", "void previewForestry(", "void previewMinigame(", "void previewLucky(",
+			"void clearRareLog("})
 		{
 			int at = plugin.indexOf(method);
 			assertTrue(method, at >= 0);

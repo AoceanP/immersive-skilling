@@ -44,11 +44,13 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.ScrollPaneConstants;
@@ -135,6 +137,12 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 * THROWS: Nothing.
 	 */
 	private static final Color SUBTLE_COLOUR = new Color(118, 118, 118);
+	/** The gap between two side-by-side buttons, in pixels. */
+	private static final int BUTTON_GAP = 4;
+	/** The gap between a row's label and its value, in pixels. */
+	private static final int ROW_GAP = 6;
+	/** The plugin's name, for the panel header and dialog titles. */
+	private static final String PLUGIN_TITLE = "Immersive Skilling";
 	/**
 	 * WHAT: The colour for "on": switches, "showing", and finished goals.
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -211,11 +219,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 		stack.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
 		// Header: title, what it is, and the switch for everything.
-		JPanel header = new JPanel(new BorderLayout(6, 0));
+		JPanel header = new JPanel(new BorderLayout(ROW_GAP, 0));
 		header.setOpaque(false);
 		JPanel titles = new JPanel(new GridLayout(2, 1));
 		titles.setOpaque(false);
-		titles.add(bold("Immersive Skilling", TEXT_COLOUR));
+		titles.add(bold(PLUGIN_TITLE, TEXT_COLOUR));
 		titles.add(small("Visual only. Only you can see it.", SUBTLE_COLOUR));
 		header.add(titles, BorderLayout.CENTER);
 		header.add(toggle("enabled", config::enabled), BorderLayout.EAST);
@@ -223,7 +231,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		// What's showing now.
 		statusCard.setBorder(BorderFactory.createEmptyBorder(7, 8, 8, 8));
-		JPanel statusTop = new JPanel(new BorderLayout(6, 0));
+		JPanel statusTop = new JPanel(new BorderLayout(ROW_GAP, 0));
 		statusTop.setOpaque(false);
 		statusTop.add(statusTitle, BorderLayout.CENTER);
 		statusState.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -235,7 +243,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		barHolder.setOpaque(false);
 		barHolder.add(statusBar, BorderLayout.CENTER);
 		statusCard.add(barHolder);
-		JPanel statusButtons = new JPanel(new GridLayout(1, 2, 4, 0));
+		JPanel statusButtons = new JPanel(new GridLayout(1, 2, BUTTON_GAP, 0));
 		statusButtons.setOpaque(false);
 		statusButtons.add(button("Clear props", "Remove every pile and prop now", plugin::clearFromPanel));
 		pauseButton = button("Pause", "Stop new effects for now", () -> plugin.setPaused(!plugin.isPaused()));
@@ -374,7 +382,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		fun.add(button("Preview imp", "An imp collects a pile in front of you", plugin::previewImp));
 		stack.add(fun);
 
-		JPanel feedback = new JPanel(new GridLayout(1, 2, 4, 0));
+		JPanel feedback = new JPanel(new GridLayout(1, 2, BUTTON_GAP, 0));
 		feedback.setOpaque(false);
 		feedback.add(button("Report bug", "Opens the plugin's GitHub page to report a bug",
 			() -> LinkBrowser.browse(bugLink())));
@@ -520,9 +528,14 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: The Rare moments card.
-	 * FUNCTION: For each Achievement it makes a row whose refresher shows "Done" in green or progress like "3 / 5".
-	 * One more refresher fills in the totals and the latest golden items from plugin.getRareLog(). foldWith() turns
-	 * it all into a card that shows "12 found" in its header.
+	 * FUNCTION: From top to bottom:
+	 * 1. the Rare moments switch and How rare;
+	 * 2. label and value rows for the total, this session and how many skills;
+	 * 3. "By skill": one row per skill with a rare moment, most first, rebuilt on each refresh;
+	 * 4. the goals, each showing "Done" in green or progress like "3 / 5";
+	 * 5. the latest golden items, each with how long ago it was (RareLog.ago());
+	 * 6. "Preview a rare one", then "Reset session" and "Clear log", which both ask you to confirm first.
+	 * foldWith() turns it all into a card that shows "12 found" in its header.
 	 * WHY: Gives the rare moments a home: something to look back on and goals to chase.
 	 * PRE: Swing thread.
 	 * POST: The card's refresher is registered.
@@ -531,21 +544,20 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private RoundPanel rareCard()
 	{
-		JLabel totals = small("", MUTED_COLOUR);
-		JLabel skills = small("", MUTED_COLOUR);
+		JLabel total = small("", TEXT_COLOUR);
+		JLabel session = small("", TEXT_COLOUR);
+		JLabel skillCount = small("", TEXT_COLOUR);
+		JPanel bySkill = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
+		bySkill.setOpaque(false);
 		JPanel goals = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 		goals.setOpaque(false);
 		List<Runnable> goalRefreshers = new ArrayList<>();
 		for (RareLog.Achievement a : RareLog.Achievement.values())
 		{
-			JPanel r = new JPanel(new BorderLayout(6, 0));
-			r.setOpaque(false);
 			JLabel name = small(a.getTitle(), SUBTLE_COLOUR);
 			name.setToolTipText(a.getDescription());
 			JLabel progress = small("", SUBTLE_COLOUR);
-			r.add(name, BorderLayout.CENTER);
-			r.add(progress, BorderLayout.EAST);
-			goals.add(r);
+			goals.add(pair(name, progress));
 			goalRefreshers.add(() ->
 			{
 				RareLog log = plugin.getRareLog();
@@ -555,36 +567,101 @@ class ImmersiveSkillingPanel extends PluginPanel
 				progress.setForeground(done ? GREEN_COLOUR : SUBTLE_COLOUR);
 			});
 		}
-		JLabel latestTitle = small("Latest golden items", TEXT_COLOUR);
 		JPanel latest = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
 		latest.setOpaque(false);
-		JLabel[] lines = new JLabel[RareLog.RECENT_KEPT];
-		for (int i = 0; i < lines.length; i++)
+		JLabel[] items = new JLabel[RareLog.RECENT_KEPT];
+		JLabel[] times = new JLabel[RareLog.RECENT_KEPT];
+		for (int i = 0; i < items.length; i++)
 		{
-			lines[i] = small("", MUTED_COLOUR);
-			latest.add(lines[i]);
+			items[i] = small("", MUTED_COLOUR);
+			times[i] = small("", SUBTLE_COLOUR);
+			latest.add(pair(items[i], times[i]));
 		}
 		refreshers.add(() ->
 		{
 			RareLog log = plugin.getRareLog();
-			totals.setText("Total " + log.total() + "   This session " + plugin.getRareCount());
-			skills.setText("Skills " + log.skills() + " / " + RareLog.SKILL_COUNT);
+			total.setText(String.valueOf(log.total()));
+			session.setText(String.valueOf(plugin.getRareCount()));
+			skillCount.setText(log.skills() + " / " + RareLog.SKILL_COUNT);
+			bySkill.removeAll();
+			Map<String, Integer> counts = log.counts();
+			if (counts.isEmpty())
+			{
+				bySkill.add(small("None yet", MUTED_COLOUR));
+			}
+			for (Map.Entry<String, Integer> e : counts.entrySet())
+			{
+				bySkill.add(pair(small(e.getKey(), MUTED_COLOUR), small(String.valueOf(e.getValue()), TEXT_COLOUR)));
+			}
+			bySkill.revalidate();
 			goalRefreshers.forEach(Runnable::run);
 			List<RareLog.Entry> recent = log.recent();
-			for (int i = 0; i < lines.length; i++)
+			long now = System.currentTimeMillis();
+			for (int i = 0; i < items.length; i++)
 			{
 				RareLog.Entry e = i < recent.size() ? recent.get(i) : null;
-				lines[i].setText(e == null
-					? (i == 0 ? "None yet. Keep skilling!" : "")
-					: e.item + " (" + e.skill + ")");
+				items[i].setText(e == null ? (i == 0 ? "None yet. Keep skilling!" : "") : e.item);
+				items[i].setToolTipText(e == null ? null : e.skill);
+				times[i].setText(e == null ? "" : RareLog.ago(e.time, now));
 			}
 		});
+		JPanel resets = new JPanel(new GridLayout(1, 2, BUTTON_GAP, 0));
+		resets.setOpaque(false);
+		resets.add(button("Reset session", "Sets this session's count back to 0; your log is kept",
+			() -> confirmThen("Set this session's rare count back to 0?", plugin::resetRareSession)));
+		resets.add(button("Clear log", "Wipes this account's rare log and achievements for good",
+			() -> confirmThen("Wipe this account's rare log and achievements? This can't be undone.",
+				plugin::clearRareLog)));
 		return foldWith("Rare moments", "Golden items, and goals",
 			() -> plugin.getRareLog().total() + " found",
 			row("Rare moments", "rareMoments", config::rareMoments),
 			segmented("How rare", "rareChance", ImmersiveSkillingConfig.RareChance.values(), config::rareChance),
-			totals, skills, small("Achievements", TEXT_COLOUR), goals, latestTitle, latest,
-			button("Preview a rare one", "Plays a rare moment for the last skill you did", plugin::previewRare));
+			pair(small("Total", MUTED_COLOUR), total),
+			pair(small("This session", MUTED_COLOUR), session),
+			pair(small("Skills", MUTED_COLOUR), skillCount),
+			small("By skill", TEXT_COLOUR), bySkill,
+			small("Achievements", TEXT_COLOUR), goals,
+			small("Latest golden items", TEXT_COLOUR), latest,
+			button("Preview a rare one", "Plays a rare moment for the last skill you did; it isn't logged",
+				plugin::previewRare),
+			resets);
+	}
+
+	/**
+	 * WHAT: A label on the left and a value on the right, on one row.
+	 * FUNCTION: A see-through BorderLayout panel with left in the middle and right at the east edge.
+	 * WHY: The rare card's totals, skills, goals and latest items all read as label and value rows.
+	 * PRE: Swing thread. left and right aren't null.
+	 * POST: Nothing changes.
+	 * RETURN: the row
+	 * THROWS: Nothing.
+	 */
+	private static JPanel pair(JLabel left, JLabel right)
+	{
+		JPanel r = new JPanel(new BorderLayout(ROW_GAP, 0));
+		r.setOpaque(false);
+		r.add(left, BorderLayout.CENTER);
+		r.add(right, BorderLayout.EAST);
+		return r;
+	}
+
+	/**
+	 * WHAT: Asks you to confirm before doing something that can't be taken back.
+	 * FUNCTION: Shows a Yes/No JOptionPane over the panel with the question, and runs action only on Yes.
+	 * WHY: The reset buttons wipe counts, so a stray click mustn't do it.
+	 * PRE: Swing thread. question and action aren't null.
+	 * POST: action has run if you said Yes.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void confirmThen(String question, Runnable action)
+	{
+		int answer = JOptionPane.showConfirmDialog(this, question, PLUGIN_TITLE, JOptionPane.YES_NO_OPTION,
+			JOptionPane.WARNING_MESSAGE);
+		if (answer == JOptionPane.YES_OPTION)
+		{
+			action.run();
+		}
 	}
 
 	/**
@@ -599,7 +676,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private RoundPanel metalCard()
 	{
-		JPanel previews = new JPanel(new GridLayout(1, 2, 4, 0));
+		JPanel previews = new JPanel(new GridLayout(1, 2, BUTTON_GAP, 0));
 		previews.setOpaque(false);
 		previews.add(button("Preview smelt", "Plays the furnace effect where you stand",
 			() -> plugin.preview(Activity.SMELTING)));
@@ -642,13 +719,13 @@ class ImmersiveSkillingPanel extends PluginPanel
 	private RoundPanel foldWith(String title, String what, Supplier<String> status, JComponent... body)
 	{
 		RoundPanel c = card();
-		JPanel head = new JPanel(new BorderLayout(6, 0));
+		JPanel head = new JPanel(new BorderLayout(ROW_GAP, 0));
 		head.setOpaque(false);
 		head.add(bold(title, TEXT_COLOUR), BorderLayout.CENTER);
 		JLabel count = small("", SUBTLE_COLOUR);
 		head.add(count, BorderLayout.EAST);
 		c.add(head);
-		JPanel sub = new JPanel(new BorderLayout(6, 0));
+		JPanel sub = new JPanel(new BorderLayout(ROW_GAP, 0));
 		sub.setOpaque(false);
 		sub.add(small(what, SUBTLE_COLOUR), BorderLayout.CENTER);
 		JLabel showHide = small("Show", ORANGE_COLOUR);
@@ -767,7 +844,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private JPanel row(String label, String key, BooleanSupplier value)
 	{
-		JPanel r = new JPanel(new BorderLayout(6, 0));
+		JPanel r = new JPanel(new BorderLayout(ROW_GAP, 0));
 		r.setOpaque(false);
 		r.add(small(label, MUTED_COLOUR), BorderLayout.CENTER);
 		r.add(toggle(key, value), BorderLayout.EAST);

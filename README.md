@@ -35,14 +35,15 @@ Each item you get also pops up with how many you got and its name, such as "+15 
 ## Where everything goes
 
 - **From where it really comes from:** logs come off the trunk of the tree you are chopping (on your side), ore off the face of the rock, catches out of the fishing spot itself, harvests out of the patch, bars out of the furnace's mouth.
+- **In time with your swings:** between items, chips, sparks, splashes and embers land on each chop, pickaxe hit or line cast, not on a fixed beat (unless an animation never loops).
 - **Ingredients go in first:** bars fly from you onto the anvil, the herb and vial into the potion, the logs under your knife, the gem under your chisel. Then the product appears. Smithing, Fletching, Herblore and Crafting each have an **Ingredients fly in** switch if you only want the product and the particles.
 - **Into your pack:** finished goods don't just vanish. The smithed item and the bar cool, then fly to you; fletched, crafted and Herblore items spin to a stop, then fly to you; runes hang in a ring over the altar, then stream to you one by one; alch coins bounce, then get swept up.
 
 ## Rare moments
 
-About 1 in 512 items or actions (or 1 in 128, or 1 in 1,024) is a **rare moment**: the item turns gold and a flourish of light plays, with a twist for each skill: a burst of leaves, a big splash, a fountain of sparks, the fire roaring up, light pouring onto the altar. A golden log, ore or catch stays golden in your pile until it clears. It's purely for fun: nothing in the game changes, and only you see it. **Preview a rare one** shows you one right away.
+About 1 in 512 items or actions (or 1 in 128, or 1 in 1,024) is a **rare moment**: the item turns gold and a flourish of light plays, with a twist for each skill: a burst of leaves, a big splash, a fountain of sparks, the fire roaring up, light pouring onto the altar. A golden log, ore or catch stays golden in your pile until it clears. It's purely for fun: nothing in the game changes, and only you see it. **Preview a rare one** shows you one right away, and a preview never counts toward your log.
 
-Each account keeps a **rare moments log** in the sidebar: your total, how many skills you've had one in, the latest golden items, and achievements to chase: First gleam, Lucky five, All-rounder (5 skills), Golden touch (25), Gilded hands (10 skills), Midas (100) and Gilded everything (every skill). Each new achievement pops up over you as you earn it.
+Each account keeps a **rare moments log** in the sidebar: your total and this session's count, how many skills you've had one in, how many you've had in each skill, the latest golden items with how long ago you found them, and achievements to chase: First gleam, Lucky five, All-rounder (5 skills), Golden touch (25), Gilded hands (10 skills), Midas (100) and Gilded everything (every skill). Each new achievement pops up over you as you earn it. **Reset session** sets this session's count back to 0, and **Clear log** wipes the account's log to start over. Both ask before they do anything.
 
 ## Piles
 
