@@ -30,13 +30,13 @@ import java.util.function.BiPredicate;
  * WHAT: Works out where items sit in a pile, and which tile the pile goes on.
  * FUNCTION: slot() hands each new item the next spot in its pile: stack() for logs, heap() for ore and harvests,
  * and basket() for fish. freeTile() and tileBeside() pick a tile for the pile itself, skipping walls, water and
- * tiles other piles already use. Everything returns offsets in local units, and the plugin turns them to face your
- * way.
+ * tiles other piles already use. turn() rotates a spot by the pile's yaw, the same way the game turns models.
+ * Everything returns offsets in local units, and turn() faces them your way.
  * WHY: Early on, one crisscross shape was used for everything, so ore and potatoes looked like logs, and a fixed
  * spot behind you could drop the pile inside a wall, a tree or the sea. Splitting the layout out into plain maths
  * keeps it testable and lets each skill pile up its own way.
- * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing the way
- * you were facing when the pile started. The plugin turns them to match later.
+ * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing behind
+ * you and +x to your left when the pile started. turn() faces them that way.
  * POST: Not applicable. The class holds no state.
  * RETURN: Not applicable.
  * THROWS: Nothing.
@@ -162,6 +162,28 @@ final class PileLayout
 		int dy = across ? offset : wobble;
 		int orientation = ((across ? Units.QUARTER_TURN : 0) + index * 53 % 41 - 20) & Units.TURN_MASK;
 		return new int[]{dx, dy, layer * LAYER_HEIGHT, orientation};
+	}
+
+	/**
+	 * WHAT: Turns a spot in the pile to face the pile's way.
+	 * FUNCTION: Rotates (dx, dy) by yaw clockwise, seen from above, which is the way the game turns a model as its
+	 * orientation grows (0 faces south, 512 west, 1024 north).
+	 * WHY: The spots used to turn the other way. Piles started facing north, south, east or west looked right, but
+	 * a pile facing a diagonal had its spots and its logs a quarter turn apart, so logs lay end to end (issue #23).
+	 * PRE: yaw is in the game's rotation units (Units.FULL_TURN per turn).
+	 * POST: Nothing changes.
+	 * RETURN: {x, y} of the turned spot
+	 * THROWS: Nothing.
+	 */
+	static double[] turn(double dx, double dy, int yaw)
+	{
+		double angle = -yaw * Math.PI * 2 / Units.FULL_TURN;
+		double cos = Math.cos(angle);
+		double sin = Math.sin(angle);
+		return new double[]
+		{
+			dx * cos - dy * sin, dx * sin + dy * cos
+		};
 	}
 
 	/**

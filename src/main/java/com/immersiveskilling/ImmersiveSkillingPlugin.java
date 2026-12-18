@@ -54,6 +54,8 @@ import net.runelite.api.Player;
 import net.runelite.api.Scene;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
+import net.runelite.api.TileObject;
+import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
@@ -121,7 +123,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.6.2";
+	static final String PLUGIN_VERSION = "1.8.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -137,6 +139,39 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int FAR_TILES = 20;
 	/** Ambient sparks and chips keep going this long (seconds) after the last item. */
 	static final double AMBIENT_SECONDS = 6;
+	/** In-between effects play at this share of the Effect amount, so they never outshine a real item. */
+	static final double AMBIENT_SCALE = 0.5;
+	/**
+	 * While a swing was seen this recently (seconds), in-between effects follow your swings; after that they fall back
+	 * to every other tick, for skilling animations that never loop.
+	 */
+	static final double SWING_GRACE_SECONDS = 1.8;
+	/** Woodcutting drops a leaf every this many beats. */
+	static final int LEAF_EVERY_BEATS = 3;
+	/** Fishing makes a ripple every this many beats. */
+	static final int RIPPLE_EVERY_BEATS = 2;
+	/**
+	 * What getAnimation() gives when you're standing still. Used to tell "you're mid-swing" from "you stopped", so the
+	 * in-between effects pause the moment you stop working.
+	 */
+	static final int NOT_ANIMATING = -1;
+	/** How far around you the object you're working is looked for, in tiles each way. */
+	static final int WORK_REACH = 2;
+	/** How much nearer, in local units, an object in front of you counts than one beside you. */
+	static final double FACING_BONUS = 48;
+	/** A wall resource, such as a Motherlode Mine vein, counts as one tile wide. */
+	static final int WALL_SIZE = 1;
+	/** The action that marks a resource as mined; only mining looks at wall objects. */
+	static final String MINE_ACTION = "mine";
+	/** The right-click actions of a Hunter trap you can collect from. */
+	static final String[] TRAP_ACTIONS =
+	{
+		"check", "dismantle", "reset"
+	};
+	/** The trap you were working counts for your catch for this many ticks after it was last seen. */
+	static final int TRAP_MEMORY_TICKS = 2;
+	/** In-between effects fall back to every this many ticks when no swing is seen. */
+	static final int FALLBACK_TICKS = 2;
 	/** One tile, in the game's local units. */
 	private static final int TILE_SIZE = Units.TILE_SIZE;
 	/** Height of your hands, where items leave from and fly back into your pack. */
@@ -202,6 +237,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private double targetX;
 	private double targetY;
 	private LocalPoint lastStandPoint;
+	// Swing tracking for the in-between effects: the animation and frame last seen, when the last swing landed, and
+	// how many swings (or fallback beats) there have been, for the every-few-beats extras.
+	private int swingAnimation = NOT_ANIMATING;
+	private int swingFrame;
+	private double lastSwingTime = Double.NEGATIVE_INFINITY;
+	private int beats;
+	// The Hunter trap you were working, and the tick it was last seen, so your catch lands on that one (issue #28).
+	private LocalPoint lastTrapAt;
+	private int lastTrapTick;
 	// Minigame hand-ins: the tick of the last one, and how many props flew this tick.
 	private int depositTick = -100;
 	private int tossTick = -1;
@@ -236,6 +280,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// Rare moments: the dice, the next preview forced rare, and how many you've seen this session.
 	private final Random random = new Random();
 	private volatile boolean forceRare;
+	// True while the rare moment playing now came from the preview button, so it isn't logged or counted.
+	private boolean rareIsPreview;
 	private volatile int rareCount;
 	// The rare moments log for the account you're on, and which account it belongs to.
 	private volatile RareLog rareLog = new RareLog();
@@ -517,7 +563,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Forgets everything the plugin had noticed.
 	 * FUNCTION: It empties every remembered thing: lastInventory, XP and levels, the resource you were at, waiting
-	 * items, piles and the panel's status.
+	 * items, piles, the panel's status, the swing tracking and the Hunter trap you were working.
 	 * WHY: After logging out or hopping worlds, nothing from before is still true, and an old inventory would make
 	 * everything look newly gained.
 	 * PRE: Client thread.
@@ -528,6 +574,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void resetState()
 	{
 		lastInventory = null;
+		swingAnimation = NOT_ANIMATING;
+		lastSwingTime = Double.NEGATIVE_INFINITY;
+		lastTrapAt = null;
 		lastXp.clear();
 		lastLevel.clear();
 		sourceSeen = null;
@@ -850,7 +899,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: It drops old pending items and gear swaps and runs match(true). Then, for each pile, if you're more
 	 * than WALK_AWAY_TILES away, on another floor, or it faded, it's cleared, and impCollect() runs first if the
 	 * imp is on. After that: labelPiles(), watchSource(), syncRareLog(), copying groundRings into the particles,
-	 * bagFallback(), herbSackFallback() and ambient().
+	 * bagFallback(), herbSackFallback(), ambient() and rememberTrap().
 	 * WHY: Some things can't be done the moment an event arrives: they need a moment to settle, or they're about
 	 * where you are now rather than what just happened.
 	 * PRE: Client thread.
@@ -913,13 +962,43 @@ public class ImmersiveSkillingPlugin extends Plugin
 			bagFallback(player, tick);
 			herbSackFallback(player, tick);
 			ambient(player, tick);
+			rememberTrap(player, at, tick);
 		});
+	}
+
+	/**
+	 * WHAT: Remembers the Hunter trap you're working, while you're still working it.
+	 * FUNCTION: While the plugin is on, not paused, a Hunter switch is on and you're animating, workObject() looks
+	 * for a trap with one of TRAP_ACTIONS beside you, preferring the one you face, and its spot and the tick are
+	 * kept in lastTrapAt and lastTrapTick.
+	 * WHY: Once you collect a trap it stops offering "Check", so looking for one when the catch arrives found the
+	 * trap next to it instead (issue #28). The trap seen while you were still collecting is the right one.
+	 * PRE: Client thread; called every tick. at is where you stand, or null.
+	 * POST: lastTrapAt and lastTrapTick may change.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void rememberTrap(Player player, LocalPoint at, int tick)
+	{
+		if (at == null || player.getAnimation() == NOT_ANIMATING || !config.enabled() || paused
+			|| !(config.huntCatch() || config.huntPuffs()))
+		{
+			return;
+		}
+		GameObject trap = workObject(at, TRAP_ACTIONS);
+		if (trap != null && trap.getLocalLocation() != null)
+		{
+			lastTrapAt = trap.getLocalLocation();
+			lastTrapTick = tick;
+		}
 	}
 
 	/**
 	 * WHAT: Plays effects when your item went into a bag.
 	 * FUNCTION: For Woodcutting, Fishing and Mining it checks each new XP drop once (checkedXp). It skips it if an
 	 * item was matchedXp, it was a hand-in, you're atTempoross(), or player.getAnimation() == -1 (you stopped).
+	 * Woodcutting and Mining XP are also skipped when nothing you could chop or mine is beside you, such as a
+	 * Forestry hand-in or Motherlode Mine ore reaching the sack while you fix a strut.
 	 * With no remembered item it sets a hint. For trees and rocks, itemHere() picks the right item for where you
 	 * are, and fishHere() picks the fish for the spot you're fishing (none for a trawling net). Then play() runs
 	 * with that item, or with -1 for effects only.
@@ -949,6 +1028,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 			// still land in your inventory and are matched the normal way.
 			boolean tempoross = skill == Skill.FISHING && atTempoross();
 			if (xp.equals(matchedXp.get(skill)) || handedIn || tempoross || (player.getAnimation() == -1 && !trawling))
+			{
+				continue;
+			}
+			// Forestry hand-ins, like pheasant eggs to the forester, give Woodcutting XP with no log (issue #24), and
+			// Motherlode Mine ore reaching the sack gives Mining XP while you might be fixing a strut (issue #26).
+			// Only a tree, roots, rock or vein right beside you can have dropped something into a bag.
+			Activity gathering = skill == Skill.WOODCUTTING ? Activity.WOODCUTTING
+				: skill == Skill.MINING ? Activity.MINING : null;
+			if (gathering != null && resourceAt(player.getLocalLocation(), actionsFor(gathering)) == null)
 			{
 				continue;
 			}
@@ -1094,12 +1182,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Runs due jobs and moves every prop, once a frame.
-	 * FUNCTION: It collects every Later whose time has come, runs them, then props.update(now) moves every prop.
+	 * WHAT: Runs due jobs, moves every prop and watches for swings, once a frame.
+	 * FUNCTION: It collects every Later whose time has come, runs them, then props.update(now) moves every prop, and
+	 * swingWatch() checks whether a swing just landed.
 	 * WHY: Props move every frame, not every tick, so they glide smoothly. Running jobs here means a delayed effect
 	 * (such as the imp's second puff) starts on the right frame.
 	 * PRE: Client thread.
-	 * POST: Due jobs have run and props are in their new positions.
+	 * POST: Due jobs have run, props are in their new positions, and swing particles may be added.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -1124,6 +1213,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				}
 				run.forEach(Runnable::run);
 				props.update(now);
+				swingWatch();
 			}
 		});
 	}
@@ -1350,7 +1440,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Where an effect comes from: the furnace, fire, altar, or who you robbed.
 	 * FUNCTION: A switch on the activity: the furnace or anvil already found, findObject("fire", "brazier"),
 	 * findRange(), or findObject("altar"). For Hunter and Thieving it uses player.getInteracting() (who you're
-	 * catching or pickpocketing), or a trap or stall beside you, and gives null if you're not in the world.
+	 * catching or pickpocketing), or a trap or stall beside you, and gives null if you're not in the world. For a
+	 * trap it first uses lastTrapAt, the trap you were collecting from, if rememberTrap() saw it in the last
+	 * TRAP_MEMORY_TICKS ticks and it's still within WORK_REACH tiles of you.
 	 * WHY: The log should land on the fire you're using and loot should fly from the person you robbed, not from
 	 * some fixed spot in front of you.
 	 * PRE: Client thread.
@@ -1384,7 +1476,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 					// Butterflies and implings are caught with a net in your hand.
 					return target.getLocalLocation();
 				}
-				GameObject trap = player == null ? null : workObject(player.getLocalLocation(), "check", "dismantle", "reset");
+				// The trap you were collecting from, seen before it changed (issue #28); otherwise the one beside you.
+				LocalPoint here = player == null ? null : player.getLocalLocation();
+				if (lastTrapAt != null && here != null && client.getTickCount() - lastTrapTick <= TRAP_MEMORY_TICKS
+					&& here.distanceTo(lastTrapAt) <= WORK_REACH * TILE_SIZE * Math.sqrt(2))
+				{
+					return lastTrapAt;
+				}
+				GameObject trap = player == null ? null : workObject(player.getLocalLocation(), TRAP_ACTIONS);
 				return trap != null ? trap.getLocalLocation() : findObject("trap", "snare", "net");
 			}
 			case THIEVING:
@@ -1882,9 +1981,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Adds an item to its resource's pile.
 	 * FUNCTION: pileKey() finds this resource's pile, or newPile() starts one. The shape is BASKET for fish, STACK
-	 * for logs and HEAP for everything else, and PileLayout.slot() gives the next spot. cos and sin of pile.yaw
-	 * turn that spot to face the pile's way. If the pile is full, the item lands on top and sinks in (it expires).
-	 * props.nudgePile() makes the others hop, and props.launch(..., true, ...) throws the item on with a bounce.
+	 * for logs and HEAP for everything else, and PileLayout.slot() gives the next spot. PileLayout.turn() turns
+	 * that spot to face the pile's way, the same way the item's model turns. If the pile is full, the item lands
+	 * on top and sinks in (it expires). props.nudgePile() makes the others hop, and props.launch(..., true, ...)
+	 * throws the item on with a bounce.
 	 * WHY: Each resource keeps its own pile, and watching it grow is the most satisfying part of gathering.
 	 * PRE: Client thread. (fromX, fromY, fromZ) is where the item starts; (midX, midY) and size describe the
 	 * resource (size 0 when there isn't one); peak is how high it arcs; now is the time in seconds.
@@ -1918,11 +2018,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 		boolean full = pile.count >= cap;
 		// A full pile still takes the new item: it lands on top, then sinks in.
 		int[] slot = PileLayout.slot(shape, full ? cap - 1 : pile.count, cap);
-		double angle = pile.yaw * Math.PI * 2 / Units.FULL_TURN;
-		double cos = Math.cos(angle);
-		double sin = Math.sin(angle);
-		double toX = pile.x + (slot[0] * cos - slot[1] * sin) * pile.spread;
-		double toY = pile.y + (slot[0] * sin + slot[1] * cos) * pile.spread;
+		double[] turned = PileLayout.turn(slot[0], slot[1], pile.yaw);
+		double toX = pile.x + turned[0] * pile.spread;
+		double toY = pile.y + turned[1] * pile.spread;
 		double toZ = slot[2] + (full ? PileLayout.LAYER_HEIGHT : 0);
 		int orientation = (slot[3] + pile.yaw) & Units.TURN_MASK;
 		// Everything already on this pile hops as the new item lands.
@@ -2189,7 +2287,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			case WOODCUTTING:
 				return new String[]{"chop", "cut"};
 			case MINING:
-				return new String[]{"mine"};
+				return new String[]{MINE_ACTION};
 			case FARMING:
 				return new String[]{"harvest", "pick", "dig"};
 			default:
@@ -2199,10 +2297,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The resource next to you: its near side, middle, size and name.
-	 * FUNCTION: workObject() finds the object, and foundName saves its name (from getImpostor() if it changes
-	 * form). edge() finds the side facing you.
+	 * FUNCTION: workObject() finds the best object and, for mining only, workWall() the best wall object; the wall
+	 * wins when it scores lower (workScore()), as a WALL_SIZE resource. foundName saves its name (from
+	 * getImpostor() if it changes form), and edge() finds the side facing you.
 	 * WHY: Shared by source(), the watch kept while you work, and the bag and herb sack checks. The name is what
-	 * lets a basket replay the right tree's logs.
+	 * lets a basket replay the right tree's logs. Motherlode Mine veins are wall objects, so without walls the
+	 * rockfall beside a vein was picked instead (issue #25).
 	 * PRE: Client thread. actions may be null.
 	 * POST: foundName holds the resource's name when one is found.
 	 * RETURN: {x, y, middle x, middle y, size}, or null when there isn't one
@@ -2211,19 +2311,25 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private double[] resourceAt(LocalPoint at, String[] actions)
 	{
 		GameObject object = actions == null ? null : workObject(at, actions);
-		if (object == null || object.getLocalLocation() == null)
+		// Only mining looks at walls: doors say "Pick-lock", which would pass for a patch's "Pick".
+		WallObject wall = actions == null || !Arrays.asList(actions).contains(MINE_ACTION) ? null
+			: workWall(at, actions);
+		boolean useWall = wall != null
+			&& (object == null || workScore(wall.getLocalLocation(), at) < workScore(object.getLocalLocation(), at));
+		TileObject found = useWall ? wall : object;
+		if (found == null || found.getLocalLocation() == null)
 		{
 			return null;
 		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
+		ObjectComposition def = client.getObjectDefinition(found.getId());
 		if (def != null && def.getImpostorIds() != null)
 		{
 			def = def.getImpostor();
 		}
 		foundName = def == null || def.getName() == null ? null : def.getName().toLowerCase(java.util.Locale.ROOT);
-		double cx = object.getLocalLocation().getX();
-		double cy = object.getLocalLocation().getY();
-		int size = Math.max(1, Math.max(object.sizeX(), object.sizeY()));
+		double cx = found.getLocalLocation().getX();
+		double cy = found.getLocalLocation().getY();
+		int size = useWall ? WALL_SIZE : Math.max(1, Math.max(object.sizeX(), object.sizeY()));
 		double[] e = edge(cx, cy, size, at.getX(), at.getY());
 		return new double[]{e[0], e[1], cx, cy, size};
 	}
@@ -2380,8 +2486,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The object you're working on, preferring the one you face.
-	 * FUNCTION: It checks a 5 by 5 square around you for objects with a matching action. Each is scored by distance
-	 * minus a bonus for being in front of you, (dx * fx + dy * fy) / d * 48, and the lowest score wins.
+	 * FUNCTION: It checks a 5 by 5 square around you (WORK_REACH each way) for objects with a matching action. Each
+	 * is scored by workScore() and the lowest score wins.
 	 * WHY: Finds the tree, rock, patch, trap or stall you're working. When there are several, the one you're facing
 	 * is almost always the right one.
 	 * PRE: Client thread. actions are lower case starts.
@@ -2401,14 +2507,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 		int plane = wv.getPlane();
 		int px = at.getSceneX();
 		int py = at.getSceneY();
-		double angle = player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
-		double fx = -Math.sin(angle);
-		double fy = -Math.cos(angle);
 		GameObject best = null;
 		double bestScore = Double.MAX_VALUE;
-		for (int x = px - 2; x <= px + 2; x++)
+		for (int x = px - WORK_REACH; x <= px + WORK_REACH; x++)
 		{
-			for (int y = py - 2; y <= py + 2; y++)
+			for (int y = py - WORK_REACH; y <= py + WORK_REACH; y++)
 			{
 				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length || tiles[plane][x][y] == null)
 				{
@@ -2429,11 +2532,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					{
 						continue;
 					}
-					double dx = object.getLocalLocation().getX() - at.getX();
-					double dy = object.getLocalLocation().getY() - at.getY();
-					double d = Math.hypot(dx, dy);
-					// Nearest wins; one in front of you beats one behind.
-					double score = d - (d > 0 ? (dx * fx + dy * fy) / d * 48 : 0);
+					double score = workScore(object.getLocalLocation(), at);
 					if (score < bestScore)
 					{
 						bestScore = score;
@@ -2443,6 +2542,84 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 		}
 		return best;
+	}
+
+	/**
+	 * WHAT: The wall object you're working on, such as a Motherlode Mine vein, preferring the one you face.
+	 * FUNCTION: Like workObject(), but for each tile's wall object in the 5 by 5 square around you (WORK_REACH each
+	 * way).
+	 * WHY: Some resources are walls, not objects, and workObject() never sees them (issue #25).
+	 * PRE: Client thread. actions are lower case starts.
+	 * POST: Nothing changes.
+	 * RETURN: the wall object, or null when there isn't one
+	 * THROWS: Nothing.
+	 */
+	private WallObject workWall(LocalPoint at, String... actions)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || at == null)
+		{
+			return null;
+		}
+		WorldView wv = viewOf(player);
+		Tile[][][] tiles = wv.getScene().getTiles();
+		int plane = wv.getPlane();
+		int px = at.getSceneX();
+		int py = at.getSceneY();
+		WallObject best = null;
+		double bestScore = Double.MAX_VALUE;
+		for (int x = px - WORK_REACH; x <= px + WORK_REACH; x++)
+		{
+			for (int y = py - WORK_REACH; y <= py + WORK_REACH; y++)
+			{
+				if (x < 0 || y < 0 || x >= tiles[plane].length || y >= tiles[plane][x].length
+					|| tiles[plane][x][y] == null)
+				{
+					continue;
+				}
+				WallObject wall = tiles[plane][x][y].getWallObject();
+				if (wall == null || wall.getLocalLocation() == null)
+				{
+					continue;
+				}
+				ObjectComposition def = client.getObjectDefinition(wall.getId());
+				if (def != null && def.getImpostorIds() != null)
+				{
+					def = def.getImpostor();
+				}
+				if (def == null || !hasAction(def.getActions(), actions))
+				{
+					continue;
+				}
+				double score = workScore(wall.getLocalLocation(), at);
+				if (score < bestScore)
+				{
+					bestScore = score;
+					best = wall;
+				}
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * WHAT: How good a pick an object is for the one you're working on; lower is better.
+	 * FUNCTION: Its distance from you minus a bonus for being in front of you: (dx * fx + dy * fy) / d *
+	 * FACING_BONUS, where (fx, fy) is the way you face, from facing().
+	 * WHY: Nearest wins, and one in front of you beats one behind. Shared by workObject() and workWall() so objects
+	 * and walls are judged the same way.
+	 * PRE: Client thread; neither point is null.
+	 * POST: Nothing changes.
+	 * RETURN: the score, in local units
+	 * THROWS: Nothing.
+	 */
+	private double workScore(LocalPoint objectAt, LocalPoint at)
+	{
+		double[] face = facing();
+		double dx = objectAt.getX() - at.getX();
+		double dy = objectAt.getY() - at.getY();
+		double d = Math.hypot(dx, dy);
+		return d - (d > 0 ? (dx * face[0] + dy * face[1]) / d * FACING_BONUS : 0);
 	}
 
 	/**
@@ -3893,28 +4070,31 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Rolls for a rare moment.
-	 * FUNCTION: forceRare (from the preview) or random.nextInt(odds) == 0. forceRare is reset after.
+	 * FUNCTION: Two ways to get one:
+	 * - the preview button set forceRare: that's always rare, and rareIsPreview marks it so it isn't logged;
+	 * - otherwise, with Rare moments on, random.nextInt(odds) == 0.
 	 * WHY: Rare moments are a tiny lottery on each item or action; the preview button needs one on demand.
 	 * PRE: Client thread.
-	 * POST: The forced flag is cleared.
+	 * POST: The forced flag is cleared; rareIsPreview says whether this roll was the preview.
 	 * RETURN: true for a rare moment
 	 * THROWS: Nothing.
 	 */
 	private boolean rollRare()
 	{
-		boolean rare = forceRare || (config.rareMoments() && random.nextInt(config.rareChance().getOdds()) == 0);
+		rareIsPreview = forceRare;
 		forceRare = false;
-		return rare;
+		return rareIsPreview || (config.rareMoments() && random.nextInt(config.rareChance().getOdds()) == 0);
 	}
 
 	/**
 	 * WHAT: The golden flourish for a rare moment, and logging it.
 	 * FUNCTION: A gold GLOW, two rings and a shower of GLINT, plus a twist per skill, like extra FALLING_LEAF for
-	 * Woodcutting or SPARK for Mining. A "Rare moment!" pop shows, rareLog.record() logs it, the log is saved with
-	 * setRSProfileConfiguration(), and a pop shows for any goal it unlocked.
+	 * Woodcutting or SPARK for Mining. A "Rare moment!" pop shows when item pops are on. A real one is then logged
+	 * by rareLog.record(), saved with setRSProfileConfiguration() and counted for this session, with a pop for any
+	 * goal it unlocked; a preview (rareIsPreview) looks the same but is never logged or counted.
 	 * WHY: A 1 in 512 moment should feel special and be remembered.
 	 * PRE: Client thread. itemName is what turned gold; at is where you stand.
-	 * POST: Particles and pops are added; the log is updated and saved.
+	 * POST: Particles and pops are added; for a real one the log is updated and saved; rareIsPreview is cleared.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -3983,6 +4163,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (config.itemPops())
 		{
 			overlay.addPop(new EffectsOverlay.Pop(-1, "Rare moment!", at.getX(), at.getY(), plane, now + 0.05));
+		}
+		if (rareIsPreview)
+		{
+			// Only a look at the effect: it mustn't fill the log or the session count.
+			rareIsPreview = false;
+			return;
 		}
 		rareCount++;
 		List<RareLog.Achievement> unlocked = rareLog.record(activity.skillName(), itemName, System.currentTimeMillis());
@@ -4055,7 +4241,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: forceRare = true, then preview() of your last activity, or Woodcutting.
 	 * WHY: So you can see what a rare moment looks like without waiting for a 1 in 512.
 	 * PRE: Any thread.
-	 * POST: The preview plays as a rare moment, and it counts in the log like a real one.
+	 * POST: The preview plays as a rare moment, but it isn't logged or counted.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -4064,6 +4250,49 @@ public class ImmersiveSkillingPlugin extends Plugin
 		forceRare = true;
 		Activity last = lastActivity;
 		preview(last != null ? last : Activity.WOODCUTTING);
+	}
+
+	/**
+	 * WHAT: Sets this session's rare count back to 0.
+	 * FUNCTION: On the client thread, where the count goes up, it zeroes rareCount and refreshes the panel. The saved
+	 * log isn't touched.
+	 * WHY: The panel's "Reset session" button, for starting a fresh count (issue #22).
+	 * PRE: Any thread.
+	 * POST: The session count is 0.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; errors are caught by onClientThread().
+	 */
+	void resetRareSession()
+	{
+		onClientThread("resetRareSession", () ->
+		{
+			rareCount = 0;
+			refreshPanel();
+		});
+	}
+
+	/**
+	 * WHAT: Wipes this account's saved rare log.
+	 * FUNCTION: On the client thread it swaps in an empty RareLog, removes the saved copy from your RuneLite profile
+	 * with unsetRSProfileConfiguration() if an account is loaded, zeroes the session count and refreshes the panel.
+	 * WHY: The panel's "Clear log" button, so a log filled by mistake can be started over (issue #22).
+	 * PRE: Any thread; the panel has already asked you to confirm.
+	 * POST: The log, its goals and the session count are empty, for this account only.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; errors are caught by onClientThread().
+	 */
+	void clearRareLog()
+	{
+		onClientThread("clearRareLog", () ->
+		{
+			rareLog = new RareLog();
+			rareCount = 0;
+			if (rareProfile != null)
+			{
+				configManager.unsetRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY);
+			}
+			refreshPanel();
+		});
 	}
 
 	/**
@@ -4110,10 +4339,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Small effects in between items while you keep working.
-	 * FUNCTION: Every other tick, while you're still working on the same spot within AMBIENT_SECONDS of your last
-	 * item, it plays a small version (amount * 0.5) of the last activity's particles, like a few CHIP for
-	 * Woodcutting.
+	 * WHAT: Small effects in between items while you keep working, as a fallback beat.
+	 * FUNCTION: Normally swingWatch() plays these in time with your swings. This is the backup for animations that
+	 * never loop: if no swing was seen in the last SWING_GRACE_SECONDS, then every other tick, while ambientReady()
+	 * says you're still at it, ambientBurst() plays one beat.
 	 * WHY: Items only arrive every few ticks; without this, the gaps between them felt dead.
 	 * PRE: Client thread; called every tick.
 	 * POST: Particles may be added.
@@ -4122,17 +4351,87 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void ambient(Player player, int tick)
 	{
-		if (lastActivity == null || paused || !config.enabled() || tick % 2 != 0)
+		if (tick % FALLBACK_TICKS != 0 || seconds() - lastSwingTime < SWING_GRACE_SECONDS || !ambientReady(player))
 		{
 			return;
 		}
-		double now = seconds();
-		if (now - lastActivityTime > AMBIENT_SECONDS || player.getAnimation() == -1
-			|| lastStandPoint == null || player.getLocalLocation().distanceTo(lastStandPoint) > TILE_SIZE)
+		ambientBurst(player);
+	}
+
+	/**
+	 * WHAT: Spots the moment a swing lands, once a frame.
+	 * FUNCTION: Skilling animations loop, and each loop is one chop, pickaxe hit or line cast:
+	 * 1. it reads your animation and its frame;
+	 * 2. if the animation changed (or stopped), it just remembers the new one, since a fresh start isn't a hit yet;
+	 * 3. if the frame went backwards, the loop started again, so a swing just landed: when ambientReady() agrees,
+	 *    ambientBurst() plays one beat and lastSwingTime is noted, which makes ambient() hold off.
+	 * WHY: Chips flying off on the exact swing feel far more real than chips on a fixed beat.
+	 * PRE: Client thread, once a frame.
+	 * POST: Particles may be added; the swing tracking is updated.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void swingWatch()
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null)
 		{
+			swingAnimation = NOT_ANIMATING;
 			return;
 		}
-		double amount = config.amount().getScale() * 0.5;
+		int animation = player.getAnimation();
+		int frame = player.getAnimationFrame();
+		boolean looped = animation != NOT_ANIMATING && animation == swingAnimation && frame < swingFrame;
+		swingAnimation = animation;
+		swingFrame = frame;
+		if (looped && ambientReady(player))
+		{
+			lastSwingTime = seconds();
+			ambientBurst(player);
+		}
+	}
+
+	/**
+	 * WHAT: Whether you're still working the same spot, so in-between effects may play.
+	 * FUNCTION: All of these must hold:
+	 * - there's a last activity, the plugin is on and not paused;
+	 * - your last item came within AMBIENT_SECONDS;
+	 * - you're animating, and still within a tile of where you stood for that item.
+	 * WHY: Shared by the swing-timed and the fallback beat, so both stop the moment you walk away or stop.
+	 * PRE: Client thread. player isn't null.
+	 * POST: Nothing changes.
+	 * RETURN: true when an in-between effect may play
+	 * THROWS: Nothing.
+	 */
+	private boolean ambientReady(Player player)
+	{
+		if (lastActivity == null || paused || !config.enabled() || lastStandPoint == null)
+		{
+			return false;
+		}
+		LocalPoint at = player.getLocalLocation();
+		return seconds() - lastActivityTime <= AMBIENT_SECONDS && player.getAnimation() != NOT_ANIMATING
+			&& at != null && at.distanceTo(lastStandPoint) <= TILE_SIZE;
+	}
+
+	/**
+	 * WHAT: One beat of in-between effects for the last activity.
+	 * FUNCTION: It plays a small version (AMBIENT_SCALE of the Effect amount) of the last activity's particles:
+	 * - Woodcutting: a few CHIP, and a FALLING_LEAF every LEAF_EVERY_BEATS beats;
+	 * - Fishing: DROPLET, and a RIPPLE every RIPPLE_EVERY_BEATS beats;
+	 * - Mining: SPARK, DUST and STONE;
+	 * - Firemaking and Smelting: EMBER; Smithing: SPARK; Fletching: SHAVING at your hands.
+	 * Each only plays when its own switch is on.
+	 * WHY: Kept apart so the swing-timed and fallback beats play exactly the same thing.
+	 * PRE: Client thread. player isn't null.
+	 * POST: Particles may be added; the beat count goes up.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void ambientBurst(Player player)
+	{
+		beats++;
+		double amount = config.amount().getScale() * AMBIENT_SCALE;
 		Particles particles = overlay.getParticles();
 		switch (lastActivity)
 		{
@@ -4140,7 +4439,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.woodChips())
 				{
 					particles.burst(Particles.Kind.CHIP, targetX, targetY, 70, 5, amount);
-					if (tick % 6 == 0)
+					if (beats % LEAF_EVERY_BEATS == 0)
 					{
 						particles.burst(Particles.Kind.FALLING_LEAF, targetX, targetY, 230, 1, 1);
 					}
@@ -4150,7 +4449,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.splashes())
 				{
 					particles.burst(Particles.Kind.DROPLET, targetX, targetY, 0, 4, amount);
-					if (tick % 4 == 0)
+					if (beats % RIPPLE_EVERY_BEATS == 0)
 					{
 						particles.single(Particles.Kind.RIPPLE, targetX, targetY, 0, 0xDCF0FF, 60, 1.2);
 					}
@@ -4202,7 +4501,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Plays any activity's effect for the panel's Preview buttons.
 	 * FUNCTION: A switch picks a sample item for each activity, like ItemID.YEW_LOGS for Woodcutting, and calls
 	 * play() with it. Some samples include what was used, so ingredients fly too. Agility calls agility(46), and
-	 * Spellcasting cycles through five spells with spellDemo.
+	 * Spellcasting cycles through five spells with spellDemo. forceRare is cleared at the end, so a preview that never
+	 * rolls can't make the next real item rare.
 	 * WHY: So you can see and tune every effect without going out to train each skill.
 	 * PRE: Any thread; it hops to the client thread. Does nothing when you're not logged in.
 	 * POST: The effect plays.
@@ -4215,6 +4515,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			if (client.getGameState() != GameState.LOGGED_IN)
 			{
+				forceRare = false;
 				return;
 			}
 			switch (activity)
@@ -4296,6 +4597,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 					play(activity, ItemID.UNSTRUNG_YEW_LONGBOW, "Yew longbow (u)", Collections.emptyList(), null, 1);
 					break;
 			}
+			// A preview that didn't reach rollRare() mustn't leave the next real item forced rare.
+			forceRare = false;
 		});
 	}
 
