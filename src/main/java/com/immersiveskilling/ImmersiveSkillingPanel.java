@@ -303,7 +303,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Superheat", "superheatMelt", config::superheatMelt),
 			row("Plank Make", "plankMake", config::plankMake),
 			row("String Jewellery", "stringJewellery", config::stringJewellery),
-			button("Preview a spell", "Plays Superheat, Plank Make, enchanted bolts, an enchanted ring and String Jewellery in turn",
+			button("Preview a spell",
+			"Plays Superheat, Plank Make, enchanted bolts, an enchanted ring and String Jewellery in turn",
 				() -> plugin.preview(Activity.SPELLCASTING))));
 		stack.add(skillCard("Farming", "Harvests pile up beside you", Activity.FARMING,
 			row("Harvest pile", "harvestPile", config::harvestPile),
@@ -321,10 +322,34 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Salvage haul", "salvageHaul", config::salvageHaul),
 			row("Spray", "seaSpray", config::seaSpray),
 			row("Cargo delivery", "cargoFlight", config::cargoFlight)));
-		stack.add(fold("Minigames", "Hand-ins, sack, Foundry",
+		stack.add(fold("Shooting Stars", "Sparkle, shrink, crumble",
+			row("Star sparkle", "starSparkle", config::starSparkle),
+			row("Star shrinks", "starShrink", config::starShrink),
+			row("Star crumbles", "starCrumble", config::starCrumble),
+			button("Preview star", "Each press plays the next: sparkle, shrink, crumble",
+				plugin::previewStar)));
+		stack.add(fold("Forestry", "Events, rewards, moments",
+			row("Event effects", "forestryEvents", config::forestryEvents),
+			row("Rewards and hand-ins", "forestryRewards", config::forestryRewards),
+			row("Event moments", "forestryMoments", config::forestryMoments),
+			button("Preview event", "Each press plays the next Forestry event in front of you",
+				plugin::previewForestry)));
+		stack.add(fold("Lucky finds", "Nests, clues, pets",
+			row("Bird nests", "birdNests", config::birdNests),
+			row("Clue finds", "clueFinds", config::clueFinds),
+			row("Pet moments", "petMoments", config::petMoments),
+			button("Preview lucky find", "Each press plays the next: a nest, a clue, a pet",
+				plugin::previewLucky)));
+		stack.add(fold("Minigames", "Hand-ins, sack, Foundry, VM, Zalcano",
 			row("Hand-ins", "depositFlight", config::depositFlight),
 			row("Sack haul", "sackHaul", config::sackHaul),
 			row("Giants' Foundry", "foundryWork", config::foundryWork),
+			row("Volcanic Mine", "volcanicMine", config::volcanicMine),
+			row("Zalcano", "zalcanoEffects", config::zalcanoEffects),
+			row("Mastering Mixology", "mixologyEffects", config::mixologyEffects),
+			row("Sepulchre coffins", "sepulchreLoot", config::sepulchreLoot),
+			button("Preview minigame", "Each press plays the next: boulder, Zalcano, Mixology machines, coffin",
+				plugin::previewMinigame),
 			button("Preview Foundry", "Plays a trip hammer strike in front of you", plugin::previewFoundry),
 			button("Preview at your feet", "Plays a pay-dirt hand-in where you stand", plugin::previewDeposit)));
 
@@ -335,8 +360,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 		// Pile settings first, together, then the effects themselves.
 		general.add(segmented("Pile size", "pileSize", ImmersiveSkillingConfig.PileSize.values(), config::pileSize));
 		general.add(row("Piles for made items", "productionPiles", config::productionPiles));
-		general.add(segmented("Clear piles when", "clearWhen", ImmersiveSkillingConfig.ClearWhen.values(), config::clearWhen));
-		general.add(segmented("Piles fade after", "pileFade", ImmersiveSkillingConfig.PileFade.values(), config::pileFade));
+		general.add(segmented("Clear piles when", "clearWhen", ImmersiveSkillingConfig.ClearWhen.values(),
+			config::clearWhen));
+		general.add(segmented("Piles fade after", "pileFade", ImmersiveSkillingConfig.PileFade.values(),
+			config::pileFade));
 		general.add(row("Pile count on hover", "pileHover", config::pileHover));
 		general.add(row("Item pops", "itemPops", config::itemPops));
 		general.add(segmented("Pop size", "popSize", ImmersiveSkillingConfig.PopSize.values(), config::popSize));
@@ -493,7 +520,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 	private RoundPanel skillCard(String title, String what, Activity activity, JComponent... rows)
 	{
 		JComponent[] body = Arrays.copyOf(rows, rows.length + 1);
-		body[rows.length] = button("Preview at your feet", "Plays the effect where you stand, as if you'd just made one",
+		body[rows.length] = button("Preview at your feet",
+			"Plays the effect where you stand, as if you'd just made one",
 			() -> plugin.preview(activity));
 		return fold(title, what, body);
 	}
@@ -638,8 +666,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: The Smithing card, with two previews.
-	 * FUNCTION: It puts "Preview smelt" and "Preview smith" side by side in a two-column GridLayout, under the
-	 * Smithing switches.
+	 * FUNCTION: It puts "Preview smelt" and "Preview smith" side by side in a two-column GridLayout, under
+	 * the Smithing switches.
 	 * WHY: Smithing covers two different effects, so it gets two Preview buttons instead of one.
 	 * PRE: Swing thread.
 	 * POST: Nothing changes.
@@ -650,8 +678,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	{
 		JPanel previews = new JPanel(new GridLayout(1, 2, BUTTON_GAP, 0));
 		previews.setOpaque(false);
-		previews.add(button("Preview smelt", "Plays the furnace effect where you stand", () -> plugin.preview(Activity.SMELTING)));
-		previews.add(button("Preview smith", "Plays the anvil effect where you stand", () -> plugin.preview(Activity.SMITHING)));
+		previews.add(button("Preview smelt", "Plays the furnace effect where you stand",
+			() -> plugin.preview(Activity.SMELTING)));
+		previews.add(button("Preview smith", "Plays the anvil effect where you stand",
+			() -> plugin.preview(Activity.SMITHING)));
 		return fold("Smithing", "Red-hot bars and items cool",
 			row("Hot metal", "hotMetal", config::hotMetal),
 			row("Ingredients fly in", "smithIngredients", config::smithIngredients),
@@ -661,7 +691,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A folding card that shows how many switches are on.
-	 * FUNCTION: return foldWith(title, what, null, body); null means "show the switch count".
+	 * FUNCTION: It builds the fold with no fixed subtitle, so the fold shows how many switches are on.
 	 * WHY: Most cards want the switch count; this is the short way to ask for it.
 	 * PRE: Swing thread.
 	 * POST: Nothing changes.
@@ -722,8 +752,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			/**
 			 * WHAT: Opens or closes the card when you click its header.
-			 * FUNCTION: inner.setVisible(!inner.isVisible()) flips it, and showHide switches between "Show" and
-			 * "Hide".
+			 * FUNCTION: inner.setVisible(!inner.isVisible()) flips it, and showHide switches between "Show" and "Hide".
 			 * WHY: The fold toggle. The text switches between Show and Hide to match.
 			 * PRE: Swing thread.
 			 * POST: The body is shown or hidden and the panel is laid out again.
@@ -942,8 +971,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A rounded button that runs an action when clicked.
-	 * FUNCTION: A RoundLabel styled as a button. On hover it turns HOVER_COLOUR and back to SLOT_COLOUR when the mouse leaves. On
-	 * release it runs onClick, but only for a left click that's still on the button.
+	 * FUNCTION: A RoundLabel styled as a button. On hover it turns HOVER_COLOUR and back to SLOT_COLOUR when the mouse
+	 * leaves. On release it runs onClick, but only for a left click that's still on the button.
 	 * WHY: Swing's own buttons don't match RuneLite's dark look, so the panel draws its own.
 	 * PRE: Swing thread. onClick runs on the Swing thread.
 	 * POST: Nothing changes.
@@ -963,7 +992,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		{
 			/**
 			 * WHAT: Lightens the button under the mouse.
-			 * FUNCTION: b.setBackground(HOVER_COLOUR);
+			 * FUNCTION: It lights the slot up in HOVER_COLOUR.
 			 * WHY: Shows that it can be clicked.
 			 * PRE: None.
 			 * POST: The background is lighter.
@@ -978,7 +1007,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 			/**
 			 * WHAT: Puts the button's colour back.
-			 * FUNCTION: b.setBackground(SLOT_COLOUR);
+			 * FUNCTION: It puts the slot back to SLOT_COLOUR.
 			 * WHY: Ends the hover highlight.
 			 * PRE: None.
 			 * POST: The background is back to normal.
@@ -1077,7 +1106,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: The size to show.
-		 * FUNCTION: return getPreferredSize();
+		 * FUNCTION: It answers with the panel's own preferred size.
 		 * WHY: Part of Swing's Scrollable contract.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1092,7 +1121,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: How far one wheel click scrolls.
-		 * FUNCTION: return 16; one mouse-wheel click scrolls 16 pixels.
+		 * FUNCTION: One mouse-wheel click scrolls 16 pixels.
 		 * WHY: Swing's default of 1 pixel makes scrolling painfully slow.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1107,7 +1136,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: How far a page scroll moves.
-		 * FUNCTION: return visible.height; a page scroll moves one screenful.
+		 * FUNCTION: A page scroll moves one screenful.
 		 * WHY: Clicking the scroll bar's track should page through.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1122,7 +1151,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Says the cards always fill the width.
-		 * FUNCTION: return true; keeps it the sidebar's width.
+		 * FUNCTION: It answers yes, so the panel always fits the sidebar's width.
 		 * WHY: So nothing ever needs a sideways scroll bar.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1137,7 +1166,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Says the cards keep their own height.
-		 * FUNCTION: return false; lets it be taller than the sidebar, so it scrolls.
+		 * FUNCTION: It answers no, so the panel can be taller than the sidebar and scroll.
 		 * WHY: So the panel scrolls up and down instead of squashing the cards.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1153,8 +1182,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A panel with rounded corners and an optional outline.
-	 * FUNCTION: paintComponent() fills a RoundRectangle2D in its background colour, plus an outline when outline
-	 * isn't null.
+	 * FUNCTION: paintComponent() fills a RoundRectangle2D in its background colour, plus an outline when
+	 * outline isn't null.
 	 * WHY: Cards and selector bars look softer with rounded corners, and the status card outlines itself green
 	 * while effects are playing and orange while paused.
 	 * PRE: Not applicable.
@@ -1220,7 +1249,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 			{
 				g2.setStroke(new BasicStroke(1.5f));
 				g2.setColor(outline);
-				g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, getWidth() - 1.5f, getHeight() - 1.5f, radius, radius));
+				g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, getWidth() - 1.5f, getHeight() - 1.5f,
+					radius, radius));
 			}
 			g2.dispose();
 		}
@@ -1321,7 +1351,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Whether the switch is on.
-		 * FUNCTION: return on;
+		 * FUNCTION: It answers whether the switch is on.
 		 * WHY: Cards count their switches that are on.
 		 * PRE: None.
 		 * POST: Nothing changes.
@@ -1335,7 +1365,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 		/**
 		 * WHAT: Paints the switch.
-		 * FUNCTION: It fills a rounded track, GREEN_COLOUR or OFF_COLOUR, then a white circle at w - h + 2 (on) or 2 (off).
+		 * FUNCTION: It fills a rounded track, GREEN_COLOUR or OFF_COLOUR, then a white circle at w - h + 2 (on)
+		 * or 2 (off).
 		 * WHY: Custom painting is how the switch is drawn.
 		 * PRE: Swing thread.
 		 * POST: The switch is painted.

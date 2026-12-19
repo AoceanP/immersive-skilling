@@ -28,13 +28,12 @@ package com.immersiveskilling;
  * WHAT: Recolours models to look red-hot, or turns them gold for a rare moment.
  * FUNCTION: The game stores each colour as one 16-bit number with three parts packed inside: hue (which colour),
  * saturation (how strong) and lightness (how bright). hue(), saturation() and lightness() pull those parts out
- * using HUE_SHIFT and the masks, heat() and gold() change them, and pack() squeezes them back into one number the
- * game understands.
+ * using HUE_SHIFT and the masks, heat() and gold() change them, and pack() squeezes them back into one number
+ * the game understands.
  * WHY: Smelted bars and smithed items come out of the furnace or off the anvil glowing and then cool over a few
  * seconds, and a rare item turns gold. The game does not give us those colours, so we make them ourselves. The game
- * stores each face colour of a model as a 16-bit number in HSL: 6 bits of hue (which colour), 3 bits of saturation
- * (how strong) and 7 bits of lightness (how bright). This class unpacks those parts, changes them and packs them
- * back.
+ * stores each face colour of a model as a 16-bit number in HSL: 6 bits of hue (which colour), 3 bits of saturation (how
+ * strong) and 7 bits of lightness (how bright). This class unpacks those parts, changes them and packs them back.
  * PRE: Every colour passed in is one of the game's packed HSL shorts.
  * POST: Not applicable. The class holds no state.
  * RETURN: Not applicable.
@@ -117,18 +116,24 @@ final class HeatColor
 
 	/**
 	 * WHAT: Packs hue, saturation and lightness back into one game colour.
-	 * FUNCTION: Each part is masked to its size, shifted into its slot with << HUE_SHIFT and << SATURATION_SHIFT,
-	 * and the three are joined with | into one number.
+	 * FUNCTION: In order:
+	 * 1. It checks each part is inside its range, so a bad colour is reported instead of quietly wrapping round.
+	 * 2. It moves each part into its slot (hue at the top, then saturation, then lightness).
+	 * 3. It joins the three into one number, the way the game stores a colour.
 	 * WHY: After changing the parts, the model needs the colour back in the game's own format.
-	 * PRE: hue is 0..63, saturation 0..7 and lightness 0..127. Anything outside is cut down to fit by masking off
-	 * the extra bits.
+	 * PRE: hue is 0..63, saturation 0..7 and lightness 0..127.
 	 * POST: Nothing changes.
 	 * RETURN: the packed colour
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if a part is outside its range (hue 0..63, saturation 0..7, lightness 0..127).
 	 */
 	static short pack(int hue, int saturation, int lightness)
 	{
-		return (short) (((hue & HUE_MASK) << HUE_SHIFT) | ((saturation & SATURATION_MASK) << SATURATION_SHIFT) | (lightness & LIGHTNESS_MASK));
+		Checks.inRange(hue, 0, HUE_MASK, "hue");
+		Checks.inRange(saturation, 0, SATURATION_MASK, "saturation");
+		Checks.inRange(lightness, 0, LIGHTNESS_MASK, "lightness");
+		return (short) (((hue & HUE_MASK) << HUE_SHIFT)
+			| ((saturation & SATURATION_MASK) << SATURATION_SHIFT)
+			| (lightness & LIGHTNESS_MASK));
 	}
 
 	/**
@@ -161,17 +166,17 @@ final class HeatColor
 	 * PRE: heat is 0..1; anything outside is clamped.
 	 * POST: Nothing changes.
 	 * RETURN: the heated colour
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if heat is NaN or infinite.
 	 */
 	static short heat(short color, double heat)
 	{
-		double h = Motion.clamp(heat);
+		double h = Motion.clamp(Checks.finite(heat, "heat"));
 		int c = color & 0xFFFF;
 		int hue = hue(c);
 		int sat = saturation(c);
 		int light = lightness(c);
 		int hotLight = Math.max(HOT_MIN_LIGHTNESS, Math.min(LIGHTNESS_MASK, light + 30));
-		// Hue blends the short way round to orange, without passing through blue.
+		// A straight blend of the hue number towards orange. It suits metals, which start near orange anyway.
 		int newHue = (int) Math.round(hue + (HOT_HUE - hue) * h);
 		int newSat = (int) Math.round(sat + (HOT_SATURATION - sat) * h);
 		int newLight = (int) Math.round(light + (hotLight - light) * h);

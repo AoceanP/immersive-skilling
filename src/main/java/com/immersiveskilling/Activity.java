@@ -78,8 +78,7 @@ enum Activity
 		".*\\b(ring|necklace|amulet|bracelet)\\b.*");
 
 	/**
-	 * WHAT: Fish whose names don't start with "raw" or contain "fish": eels, minnows and the aerial fishing
-	 * catches.
+	 * WHAT: Fish whose names don't start with "raw" or contain "fish": eels, minnows and the aerial fishing catches.
 	 * WHY: Most catches are "Raw something", but these are the exceptions, and without this list they would get no
 	 * basket at all.
 	 * PRE: Not applicable.
@@ -112,7 +111,7 @@ enum Activity
 
 	/**
 	 * WHAT: The activity's name as people read it.
-	 * FUNCTION: return displayName; hands back the name, like "Smelting".
+	 * FUNCTION: It hands back the name shown in the panel, like "Smelting".
 	 * WHY: Shown in the panel's "What's showing now" card.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -128,8 +127,8 @@ enum Activity
 	 * WHAT: The real skill an activity belongs to.
 	 * FUNCTION: SMELTING counts as "Smithing", ALCHING and SPELLCASTING count as "Magic", and everything else
 	 * returns its own displayName.
-	 * WHY: Rare moments and the rare log are counted per skill, so "Smelting" and "Smithing" must add to the same
-	 * count.
+	 * WHY: Rare moments and the rare log are counted per skill, so "Smelting" and "Smithing" must add to
+	 * the same count.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the skill's name
@@ -144,9 +143,9 @@ enum Activity
 	 * WHAT: Works out which activity gave you an item.
 	 * FUNCTION: It lowercases the item's name and switches on the skill. Woodcutting wants a name with "log",
 	 * " bark", " root" or one of WOOD_EXTRAS; Fishing wants "raw ", "fish", "leaping" or one of OTHER_CATCHES.
-	 * Mining just returns MINING, because anything with Mining XP was mined. Smithing is SMELTING for a bar near a furnace, and
-	 * SMITHING near an anvil. Farming returns null for "bucket" and empty pots, and Cooking returns null if
-	 * isBurnt(itemName).
+	 * Mining just returns MINING, because anything with Mining XP was mined. Smithing is SMELTING for a bar near a
+	 * furnace, and SMITHING near an anvil. Farming returns null for "bucket" and empty pots, and Cooking returns
+	 * null if isBurnt(itemName).
 	 * WHY: XP alone isn't enough, because Smithing covers both the furnace and the anvil. An item alone isn't
 	 * either, because logs can come from a bank or a trade. Together they tell us what really happened.
 	 * PRE: skill is the skill that gained XP this tick, or null. itemName may be null. nearFurnace and nearAnvil
@@ -167,14 +166,16 @@ enum Activity
 			case WOODCUTTING:
 				// Gauntlet trees give bark and Wintertodt gives roots, not logs.
 				// A Sulliuscep gives caps, and sometimes fungus or a mushroom (issue #21).
-				return name.contains("log") || name.endsWith(" bark") || name.endsWith(" root") || WOOD_EXTRAS.contains(name)
+				return name.contains("log") || name.endsWith(" bark") || name.endsWith(" root")
+					|| WOOD_EXTRAS.contains(name)
 					? WOODCUTTING : null;
 			case FISHING:
-				return name.startsWith("raw ") || name.contains("fish") || name.contains("leaping") || OTHER_CATCHES.contains(name)
+				return name.startsWith("raw ") || name.contains("fish") || name.contains("leaping")
+				|| OTHER_CATCHES.contains(name)
 					? FISHING : null;
 			case MINING:
 				// Whatever arrives with Mining XP was mined: ore, gems, essence, Sunstone (issue #17)
-				// and finds added after this was written. Superheat is told apart before this.
+				// and any newer finds. Superheat was already told apart before this switch.
 				return MINING;
 			case SMITHING:
 				if (name.endsWith(" bar") && nearFurnace)
@@ -238,7 +239,8 @@ enum Activity
 				return logs[i];
 			}
 		}
-		return n.equals("tree") || n.equals("dead tree") || n.equals("evergreen tree") || n.equals("evergreen") ? ItemID.LOGS : -1;
+		return n.equals("tree") || n.equals("dead tree") || n.equals("evergreen tree")
+			|| n.equals("evergreen") ? ItemID.LOGS : -1;
 	}
 
 	/**
@@ -346,8 +348,7 @@ enum Activity
 	/**
 	 * WHAT: Where a minigame hand-in goes.
 	 * FUNCTION: A chain of name checks: "pay-dirt" goes to "hopper", ore and coal to "conveyor belt", bars to
-	 * "crucible", runes to "deposit pool", guardian stones to "great guardian", and harpoonfish to "ammunition
-	 * crate".
+	 * "crucible", runes to "deposit pool", guardian stones to "great guardian", and harpoonfish to "ammunition crate".
 	 * WHY: These hand-ins give no item and often no XP, so the only clue is what left your inventory while you were
 	 * standing beside the right object. The plugin then looks for an object (or creature) with this name.
 	 * PRE: itemName may be null.
@@ -387,10 +388,10 @@ enum Activity
 
 	/**
 	 * WHAT: Whether an item comes out of the Motherlode sack.
-	 * FUNCTION: It returns true for names ending in " ore", plus "coal", "golden nugget" and anything starting with
-	 * "uncut ".
-	 * WHY: Collecting from the sack gives no XP, so the haul is recognised by what arrives while you're beside the
-	 * sack.
+	 * FUNCTION: It returns true for names ending in " ore", plus "coal", "golden nugget" and anything starting
+	 * with "uncut ".
+	 * WHY: Collecting from the sack gives no XP, so the haul is recognised by what arrives while you're
+	 * beside the sack.
 	 * PRE: itemName may be null.
 	 * POST: Nothing changes.
 	 * RETURN: true for something the sack gives
@@ -403,17 +404,17 @@ enum Activity
 			return false;
 		}
 		String name = itemName.toLowerCase(Locale.ROOT);
-		return name.endsWith(" ore") || name.equals("coal") || name.equals("golden nugget") || name.startsWith("uncut ");
+		return name.endsWith(" ore") || name.equals("coal") || name.equals("golden nugget")
+			|| name.startsWith("uncut ");
 	}
 
 	/**
 	 * WHAT: Which item-changing spell you just cast.
 	 * FUNCTION: Coins return null, since alching has its own effect. Then, for each lost item: a bar from ore is
-	 * "superheat", a plank from logs is "plank", and "bolts (e)" from bolts is "bolts". Jewellery that JEWELLERY_PATTERN
-	 * matches is "string" when it ends in " (u)", and "enchant" otherwise.
+	 * "superheat", a plank from logs is "plank", and "bolts (e)" from bolts is "bolts". Jewellery that
+	 * JEWELLERY_PATTERN matches is "string" when it ends in " (u)", and "enchant" otherwise.
 	 * WHY: These spells swap one item for another, and some also give other skills' XP (Superheat gives Smithing,
-	 * String Jewellery gives Crafting). Spotting the spell first stops them being mistaken for smelting or
-	 * crafting.
+	 * String Jewellery gives Crafting). Spotting the spell first stops them being mistaken for smelting or crafting.
 	 * PRE: gained is the arrived item's name; lost holds the names of what left. Either may be null.
 	 * POST: Nothing changes.
 	 * RETURN: "superheat", "plank", "bolts", "string" or "enchant", or null for anything else
@@ -457,8 +458,8 @@ enum Activity
 	 * WHAT: The colour of the gem in an item's name.
 	 * FUNCTION: gems and colours are matching lists, and the first gem name found in the text picks its colour.
 	 * 0x9EC8FF, a soft blue, is used when no gem is named.
-	 * WHY: A ruby bolt should flash red and a sapphire ring blue. Every enchant glowing the same colour would look
-	 * flat.
+	 * WHY: A ruby bolt should flash red and a sapphire ring blue. Every enchant glowing the same colour
+	 * would look flat.
 	 * PRE: names is any text holding the item names, or null.
 	 * POST: Nothing changes.
 	 * RETURN: the gem's colour as 0xRRGGBB, or a soft blue when no gem is named
@@ -467,8 +468,10 @@ enum Activity
 	static int gemColor(String names)
 	{
 		String n = names == null ? "" : names.toLowerCase(Locale.ROOT);
-		String[] gems = {"sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte", "opal", "jade", "topaz", "pearl"};
-		int[] colours = {0x4A78FF, 0x3CDC78, 0xFF3C50, 0xDCF0FF, 0xC060FF, 0xB4B4C8, 0xFFB040, 0xF0E0FF, 0x60D080, 0xFF7840, 0xF5F0E6};
+		String[] gems = {"sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte", "opal", "jade",
+			"topaz", "pearl"};
+		int[] colours = {0x4A78FF, 0x3CDC78, 0xFF3C50, 0xDCF0FF, 0xC060FF, 0xB4B4C8, 0xFFB040, 0xF0E0FF, 0x60D080,
+			0xFF7840, 0xF5F0E6};
 		for (int i = 0; i < gems.length; i++)
 		{
 			if (n.contains(gems[i]))

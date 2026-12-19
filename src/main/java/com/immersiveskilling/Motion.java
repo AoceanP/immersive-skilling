@@ -43,8 +43,7 @@ final class Motion
 	/**
 	 * WHAT: A private constructor, so nobody makes a Motion object.
 	 * FUNCTION: It's empty on purpose. Motion only has static helpers, so it never needs to be created.
-	 * WHY: Motion is just a bag of static helper methods. There is nothing to hold, so creating one would be a
-	 * mistake.
+	 * WHY: Motion is just a bag of static helper methods. There is nothing to hold, so creating one would be a mistake.
 	 * PRE: None.
 	 * POST: Nothing changes; this is never called.
 	 * RETURN: Nothing.
@@ -154,8 +153,7 @@ final class Motion
 
 	/**
 	 * WHAT: Finds the point a fraction of the way from a to b.
-	 * FUNCTION: a + (b - a) * u starts at a and moves the fraction u of the way to b, so u = 0.5 lands exactly
-	 * halfway.
+	 * FUNCTION: a + (b - a) * u starts at a and moves the fraction u of the way to b, so u = 0.5 lands exactly halfway.
 	 * WHY: This is how every position along a path is worked out: start point, end point, and how far along we are
 	 * (usually after one of the easing curves above has shaped the progress).
 	 * PRE: None. u is normally 0..1, but it is not clamped, so the caller decides.

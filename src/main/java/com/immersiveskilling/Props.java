@@ -69,10 +69,18 @@ final class Props
 	 */
 	static final int HEAT_STEPS = 8;
 
+	/** The heatStep that asks itemModel() for a gold model instead of a hot one, for a rare moment. */
+	static final int GOLD_STEP = -1;
+
+	/** A growing or shrinking prop is drawn at one of this many sizes, so each item needs few cached models. */
+	static final int SIZE_STEPS = 8;
+
+	/** The smallest scale a shrinking prop is drawn at (128 is normal size), so its model never collapses. */
+	static final int SMALLEST_SCALE = 16;
+
 	/**
 	 * WHAT: What a prop belongs to: a PILE, a BASKET, or FLOATING (just passing through).
-	 * FUNCTION: nudge() and dissolve() act on a whole group at once, and a clearing pile's props switch to
-	 * FLOATING.
+	 * FUNCTION: nudge() and dissolve() act on a whole group at once, and a clearing pile's props switch to FLOATING.
 	 * WHY: Whole groups can be nudged, cleared or dissolved at once, and a pile's props become FLOATING as they
 	 * shrink away so a new pile can start straight away.
 	 * PRE: Not applicable.
@@ -180,7 +188,7 @@ final class Props
 
 	/**
 	 * WHAT: Sets which worldview new props go in: the main world, or your boat.
-	 * FUNCTION: this.view = view; every launch() after this uses that worldview.
+	 * FUNCTION: It stores the worldview; every launch() after this uses it.
 	 * WHY: On a Sailing boat, props must live in the boat's worldview so they sail along with you instead of being
 	 * left in the sea.
 	 * PRE: view is a worldview id.
@@ -195,7 +203,7 @@ final class Props
 
 	/**
 	 * WHAT: The worldview new props go in.
-	 * FUNCTION: return view; hands it back.
+	 * FUNCTION: It hands back the worldview set by setView().
 	 * WHY: Used to check whether the view has changed, such as after boarding a boat.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -209,7 +217,7 @@ final class Props
 
 	/**
 	 * WHAT: Makes the next props golden, for a rare moment.
-	 * FUNCTION: this.golden = golden; launch() copies it onto each new prop.
+	 * FUNCTION: It stores the setting; launch() copies it onto each new prop.
 	 * WHY: The plugin turns this on just before playing a rare moment's effect and off right after, so only that
 	 * item turns gold.
 	 * PRE: Client thread.
@@ -246,7 +254,7 @@ final class Props
 
 	/**
 	 * WHAT: How many props exist right now.
-	 * FUNCTION: return props.size();
+	 * FUNCTION: It counts every prop that exists, in any group.
 	 * WHY: Used by tests to check effects add and clean up their props.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -267,14 +275,18 @@ final class Props
 	 * HeatColor.heat(). data.scale() resizes it unless it's NORMAL_SCALE, and data.light() finishes it.
 	 * WHY: Making a model is slow and the same ones are used again and again (every log on a pile), so they are
 	 * built once and reused.
-	 * PRE: Client thread. scale is 128 for normal size. heatStep is 0 for normal, 1..HEAT_STEPS for hot, or -1 for
-	 * gold.
+	 * PRE: Client thread. scale is 128 for normal size. heatStep is 0 for normal, 1..HEAT_STEPS for hot, or
+	 * GOLD_STEP (-1) for gold.
 	 * POST: The model may be added to the cache.
 	 * RETURN: the model, or null if the item has no model
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if scale is below 1 or heatStep is outside GOLD_STEP..HEAT_STEPS. Errors while
+	 * building the model are caught and logged with the item id, and give null.
 	 */
 	Model itemModel(int itemId, int scale, int heatStep)
 	{
+		// Checked before the try, so a bad argument is reported as a bug instead of quietly giving no model.
+		Checks.atLeast(scale, 1, "scale");
+		Checks.inRange(heatStep, GOLD_STEP, HEAT_STEPS, "heatStep");
 		try
 		{
 			String key = itemId + ":" + scale + ":" + heatStep;
@@ -333,7 +345,7 @@ final class Props
 		catch (RuntimeException e)
 		{
 			// Model data that can't be read means no prop, never a crash.
-			LOG.debug("Could not build a model in itemModel", e);
+			LOG.debug("Could not build the model for item {} (scale {}, heat step {})", itemId, scale, heatStep, e);
 			return null;
 		}
 	}
@@ -347,7 +359,7 @@ final class Props
 	 * PRE: Client thread.
 	 * POST: The model may be added to the cache.
 	 * RETURN: the model, or null when it can't be loaded
-	 * THROWS: Nothing.
+	 * THROWS: Nothing; errors while building the model are caught and logged with the creature id, and give null.
 	 */
 	Model npcModel(int npcId)
 	{
@@ -400,7 +412,7 @@ final class Props
 		catch (RuntimeException e)
 		{
 			// Model data that can't be read means no prop, never a crash.
-			LOG.debug("Could not build a model in npcModel", e);
+			LOG.debug("Could not build the model for creature {}", npcId, e);
 			return null;
 		}
 	}
@@ -418,11 +430,15 @@ final class Props
 	 * seconds; a start in the future makes the prop wait unseen until then.
 	 * POST: A new object is in the world.
 	 * RETURN: the prop, so the caller can add spin, sizing or more flights, or null if there was no model
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if group is null; IllegalArgumentException if duration is negative or not a real
+	 * number, or now isn't a real number.
 	 */
 	Prop launch(Model model, Group group, int plane, double fromX, double fromY, double fromZ, double toX, double toY,
 		double toZ, double peak, double duration, boolean bounce, int orientation, double now)
 	{
+		Checks.notNull(group, "group");
+		Checks.atLeast(duration, 0, "duration");
+		Checks.finite(now, "now");
 		if (model == null)
 		{
 			return null;
@@ -451,16 +467,20 @@ final class Props
 
 	/**
 	 * WHAT: Makes a prop cool down from red-hot.
-	 * FUNCTION: It stores the hot models and when cooling starts and how long it takes; update() steps through
-	 * them.
+	 * FUNCTION: It stores the hot models and when cooling starts and how long it takes; update() steps through them.
 	 * WHY: Smelted bars and smithed items come out glowing and fade back to their normal colour.
 	 * PRE: models has HEAT_STEPS + 1 entries, from normal (0) to fully hot. start and duration are in seconds.
 	 * POST: The prop will swap models as it cools.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if p or models is null; IllegalArgumentException if models has fewer than
+	 * HEAT_STEPS + 1 entries, start isn't a real number, or duration is not above 0.
 	 */
 	static void cool(Prop p, Model[] models, double start, double duration)
 	{
+		Checks.notNull(p, "p");
+		Checks.atLeast(Checks.notNull(models, "models").length, HEAT_STEPS + 1, "models.length");
+		Checks.finite(start, "start");
+		Checks.above(duration, 0, "duration");
 		p.heatModels = models;
 		p.coolStart = start;
 		p.coolDuration = duration;
@@ -475,10 +495,14 @@ final class Props
 	 * PRE: at is when the flight starts, in seconds, after the current one ends. Heights are above the ground.
 	 * POST: The prop will fly there at that time.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if p is null; IllegalArgumentException if at isn't a real number, or duration is
+	 * negative or not a real number.
 	 */
 	static void then(Prop p, double at, double x, double y, double z, double peak, double duration)
 	{
+		Checks.notNull(p, "p");
+		Checks.finite(at, "at");
+		Checks.atLeast(duration, 0, "duration");
 		p.legs.addLast(new double[]{at, x, y, z, peak, Math.max(0.001, duration)});
 	}
 
@@ -576,18 +600,23 @@ final class Props
 
 	/**
 	 * WHAT: Sets a prop up to grow in and shrink away.
-	 * FUNCTION: It stores the item, its scale, and how long to grow in and shrink out; update() uses size() to
-	 * apply them.
+	 * FUNCTION: It stores the item, its scale, and how long to grow in and shrink out; update() uses size()
+	 * to apply them.
 	 * WHY: Items popping into existence at full size looked abrupt. Growing in with a little overshoot and
 	 * shrinking out is much softer.
-	 * PRE: itemId is the item shown; scale is its normal size (128 is 1x). growIn and shrinkOut are in seconds, 0
-	 * for none.
+	 * PRE: itemId is the item shown; scale is its normal size (128 is 1x). growIn and shrinkOut are in seconds,
+	 * 0 for none.
 	 * POST: update() will size the prop over time.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: NullPointerException if p is null; IllegalArgumentException if scale is below 1, or growIn or shrinkOut
+	 * is negative or not a real number.
 	 */
 	static void resize(Prop p, int itemId, int scale, double growIn, double shrinkOut)
 	{
+		Checks.notNull(p, "p");
+		Checks.atLeast(scale, 1, "scale");
+		Checks.atLeast(growIn, 0, "growIn");
+		Checks.atLeast(shrinkOut, 0, "shrinkOut");
 		p.itemId = itemId;
 		p.scale = scale;
 		p.growIn = growIn;
@@ -631,10 +660,12 @@ final class Props
 	 * PRE: Client thread. now is the current time in seconds.
 	 * POST: Props are moved or removed.
 	 * RETURN: Nothing.
-	 * THROWS: Nothing.
+	 * THROWS: IllegalArgumentException if now isn't a real number. A prop that fails while moving is logged with its
+	 * item id and removed, so one bad prop never stops the rest.
 	 */
 	void update(double now)
 	{
+		Checks.finite(now, "now");
 		Iterator<Prop> it = props.iterator();
 		while (it.hasNext())
 		{
@@ -728,12 +759,15 @@ final class Props
 				}
 				if (p.itemId > 0 && p.heatModels == null)
 				{
-					// Ten sizes at most per item, so the model cache stays small.
-					int step = (int) Math.round(size(now - p.start, p.expires - now, p.growIn, p.shrinkOut) * 8);
+					// At most SIZE_STEPS sizes per item, so the model cache stays small.
+					int step = (int) Math.round(size(now - p.start, p.expires - now, p.growIn,
+						p.shrinkOut) * SIZE_STEPS);
 					if (step != p.shownSize)
 					{
 						p.shownSize = step;
-						Model m = step <= 0 ? null : itemModel(p.itemId, Math.max(16, p.scale * step / 8), p.golden ? -1 : 0);
+						Model m = step <= 0 ? null
+							: itemModel(p.itemId, Math.max(SMALLEST_SCALE, p.scale * step / SIZE_STEPS),
+							p.golden ? GOLD_STEP : 0);
 						if (m != null)
 						{
 							p.object.setModel(m);
@@ -753,7 +787,7 @@ final class Props
 			catch (RuntimeException e)
 			{
 				// A prop that can't be moved is taken out, so it never gets stuck or breaks the others.
-				LOG.debug("Removed a prop after an error", e);
+				LOG.debug("Removed the prop for item {} after an error", p.itemId, e);
 				p.object.setActive(false);
 				it.remove();
 			}
@@ -762,10 +796,10 @@ final class Props
 
 	/**
 	 * WHAT: Puts a prop at a spot and height.
-	 * FUNCTION: setLocation() puts the object on the ground at that spot. Then setZ(tileHeight - heightAboveGround)
-	 * lifts it, because in the game up is a negative number.
-	 * WHY: setLocation() drops an object onto the ground, so we then lift it by the height we want. In the game, up
-	 * is a negative number, which is why the height is subtracted.
+	 * FUNCTION: In order:
+	 * 1. setLocation() puts the object on the ground at that spot.
+	 * 2. setZ() lifts it: the ground height there (from Perspective.getTileHeight()) minus heightAboveGround.
+	 * WHY: The height is subtracted because in the game up is a negative number.
 	 * PRE: Client thread. (x, y) are local units; heightAboveGround is in local units.
 	 * POST: The prop is at that spot.
 	 * RETURN: Nothing.
