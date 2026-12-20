@@ -30,7 +30,7 @@ Purely visual effects that make skilling feel alive. Everything is drawn on your
 | **Lucky finds** | Leaves shower from the tree when a bird nest drops, a gold flourish plays when a clue geode, bottle, nest or scroll box turns up while you skill, and rainbow light bursts around you (twice) when you get a pet. Each has its own switch. |
 | **Minigames** | Pay-dirt drops into the Motherlode hopper and ore flies out of the sack to you. Ore lands on the Blast Furnace belt and bars come hot out of the dispenser. Harpoonfish go into Tempoross crates. At Wintertodt the roots pile up, kindling is whittled and roots land in the brazier. In Giants' Foundry bars drop into the crucible and the trip hammer, grindstone and polishing wheel throw sparks as you work. In Guardians of the Rift fragments pile up as you mine, runes go into the deposit pool and guardian stones fly to the Great Guardian. At the Volcanic Mine lava embers fly off the boulder and fragments fly to you. At Zalcano tephra flies to you, comes out of the furnace red-hot, flashes purple at the altar and bursts on Zalcano when it hits. In Mastering Mixology paste comes out of the mill and goes into the hopper, each machine gives its own steam, bubbles or crystal glints, and potions slide onto the conveyor. In the Hallowed Sepulchre coffin loot flies out with a puff of dust. |
 
-Each item you get also pops up with how many you got and its name, such as "+15 Arrow shaft". Pops can be Normal, Large or Huge, and can rise where the item lands or over your head. Items that appear grow in with a little overshoot, spin and slow to a stop, then shrink away.
+Each item you get also pops up with how many you got and its name, such as "+15 Arrow shaft". Pop size is a slider from 50% to 200%, pops can show the icon, the text or both (with both off, item pops are hidden), and they can rise where the item lands or over your head. Items that appear grow in with a little overshoot, spin and slow to a stop, then shrink away.
 
 ## Where everything goes
 
@@ -74,7 +74,7 @@ Cooking effects are off by default, so they don't double up with the Immersive C
 
 - **What's showing now**, with how full the pile is, plus **Clear props** and **Pause**.
 - **A card per skill**, folded to one line that shows how many of its effects are on. **Show** opens its switches and a **Preview** button that plays it at your feet.
-- **General options:** pile size, when piles clear (Walk away, Bank or Logout), item pops with their size and place, how many particles (Subtle, Normal or Lots), and ground rings (the circles that spread on the ground or water; turn off to hide them).
+- **General options:** pile size, when piles clear (Walk away, Bank or Logout), item pops with their size (a 50% to 200% slider), place and whether they show the icon, the text or both, how many particles (Subtle, Normal or Lots), and ground rings (the circles that spread on the ground or water; turn off to hide them).
 - **Report bug** and **Suggest** buttons.
 
 Every option is also in RuneLite's normal settings for the plugin.

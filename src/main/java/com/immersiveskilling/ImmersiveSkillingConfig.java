@@ -28,6 +28,7 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Range;
 
 /**
  * WHAT: Every setting the plugin has.
@@ -56,6 +57,39 @@ public interface ImmersiveSkillingConfig extends Config
 	 * THROWS: Nothing.
 	 */
 	String CONFIG_GROUP = "immersiveskilling";
+
+	/**
+	 * WHAT: The smallest pop size the slider allows, in percent.
+	 * FUNCTION: @Range and the panel's slider stop here.
+	 * WHY: Issue #29 asked for smaller pops; below half size the text can't be read.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	int POP_SCALE_MIN = 50;
+
+	/**
+	 * WHAT: The normal pop size, in percent.
+	 * FUNCTION: The default for popScale, and what the old Normal size moves to.
+	 * WHY: 100% draws pops exactly as they looked before the slider.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	int POP_SCALE_NORMAL = 100;
+
+	/**
+	 * WHAT: The biggest pop size the slider allows, in percent.
+	 * FUNCTION: @Range and the panel's slider stop here.
+	 * WHY: It matches the old Huge size (2.0), so no one's saved size is cut short.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	int POP_SCALE_MAX = 200;
 
 	/**
 	 * WHAT: How many items a pile can hold, from 1 to 10.
@@ -295,10 +329,10 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How big item pops are.
+	 * WHAT: The old pop sizes, from before the Pop size slider.
 	 * FUNCTION: Each value has its label and a scale: 1.0, 1.5 or 2.0.
-	 * WHY: Issue #16: people play at very different zoom levels and screen sizes. Three fixed steps keep the
-	 * RuneScape font crisp, which a free slider wouldn't.
+	 * WHY: Issue #16 added these three sizes; issue #29 replaced them with a slider. They stay so a saved size can
+	 * be read once and moved onto the slider at the same scale.
 	 * PRE: Not applicable.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
@@ -2143,25 +2177,73 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How big item pops are: Normal, Large or Huge.
-	 * FUNCTION: RuneLite calls this to read what you picked. return PopSize.NORMAL; is the default for anyone who
-	 * never changed it.
-	 * WHY: Issue #16: pops can be hard to read at some zoom levels.
+	 * WHAT: How big pops are, from 50% to 200% of the normal size.
+	 * FUNCTION: RuneLite calls this to read what you picked. return POP_SCALE_NORMAL; (100%) is the default for
+	 * anyone who never changed it. @Range keeps it between POP_SCALE_MIN and POP_SCALE_MAX.
+	 * WHY: Issue #29: Normal was too big for some, and a slider gives more control than fixed steps.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice, in percent
+	 * THROWS: Nothing.
+	 */
+	@Range(min = POP_SCALE_MIN, max = POP_SCALE_MAX)
+	// Written out in full: this package has its own Units class.
+	@net.runelite.client.config.Units(net.runelite.client.config.Units.PERCENT)
+	@ConfigItem(
+		keyName = "popScale",
+		name = "Pop size",
+		description = "How big pops are, from 50% to 200% of the normal size",
+		section = generalSection,
+		position = 22
+	)
+	default int popScale()
+	{
+		return POP_SCALE_NORMAL;
+	}
+
+	/**
+	 * WHAT: Whether item pops show the item's icon.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it.
+	 * WHY: Issue #29: some want text-only pops.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
 	@ConfigItem(
-		keyName = "popSize",
-		name = "Pop size",
-		description = "How big item pops are",
+		keyName = "popIcon",
+		name = "Pop icon",
+		description = "Item pops show the item's icon",
 		section = generalSection,
-		position = 22
+		position = 24
 	)
-	default PopSize popSize()
+	default boolean popIcon()
 	{
-		return PopSize.NORMAL;
+		return true;
+	}
+
+	/**
+	 * WHAT: Whether item pops show their text, such as "+15 Oak logs".
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
+	 * changed it. With Pop icon off too, item pops show nothing. Pops that never have an icon, like level-ups and
+	 * Agility XP, always show their text.
+	 * WHY: Issue #29: some want icon-only pops.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(
+		keyName = "popText",
+		name = "Pop text",
+		description = "Item pops show how many you got and the name. Level-up and XP pops always show their text",
+		section = generalSection,
+		position = 25
+	)
+	default boolean popText()
+	{
+		return true;
 	}
 
 	/**

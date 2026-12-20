@@ -45,7 +45,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -53,6 +55,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSlider;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
@@ -141,6 +144,26 @@ class ImmersiveSkillingPanel extends PluginPanel
 	private static final int BUTTON_GAP = 4;
 	/** The gap between a row's label and its value, in pixels. */
 	private static final int ROW_GAP = 6;
+	/**
+	 * WHAT: How far a percent slider moves per step.
+	 * FUNCTION: The slider snaps to multiples of this.
+	 * WHY: Sizes land on round numbers like 75% or 120%.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	private static final int SLIDER_STEP = 5;
+	/**
+	 * WHAT: The gap between a control's label and the control under it, in pixels.
+	 * FUNCTION: Used by the button rows and the slider.
+	 * WHY: Keeps every labelled control spaced the same.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	private static final int LABEL_GAP = 3;
 	/** The plugin's name, for the panel header and dialog titles. */
 	private static final String PLUGIN_TITLE = "Immersive Skilling";
 	/**
@@ -366,8 +389,11 @@ class ImmersiveSkillingPanel extends PluginPanel
 			config::pileFade));
 		general.add(row("Pile count on hover", "pileHover", config::pileHover));
 		general.add(row("Item pops", "itemPops", config::itemPops));
-		general.add(segmented("Pop size", "popSize", ImmersiveSkillingConfig.PopSize.values(), config::popSize));
+		general.add(slider("Pop size", "popScale", ImmersiveSkillingConfig.POP_SCALE_MIN,
+			ImmersiveSkillingConfig.POP_SCALE_MAX, config::popScale));
 		general.add(segmented("Pops appear", "popPlace", ImmersiveSkillingConfig.PopPlace.values(), config::popPlace));
+		general.add(row("Pop icon", "popIcon", config::popIcon));
+		general.add(row("Pop text", "popText", config::popText));
 		general.add(segmented("Effect amount", "amount", ImmersiveSkillingConfig.Amount.values(), config::amount));
 		general.add(row("Ground rings", "groundRings", config::groundRings));
 		general.add(row("Level-up moments", "levelUpMoments", config::levelUpMoments));
@@ -902,7 +928,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private <E extends Enum<E>> JPanel segmented(String label, String key, E[] options, Supplier<E> value)
 	{
-		JPanel wrap = new JPanel(new BorderLayout(0, 3));
+		JPanel wrap = new JPanel(new BorderLayout(0, LABEL_GAP));
 		wrap.setOpaque(false);
 		wrap.add(small(label, MUTED_COLOUR), BorderLayout.NORTH);
 		RoundPanel bar = new RoundPanel(new GridLayout(1, options.length, 2, 0), SLOT_COLOUR, BAR_ROUND);
@@ -942,6 +968,69 @@ class ImmersiveSkillingPanel extends PluginPanel
 			});
 			bar.add(cell);
 		}
+		wrap.add(bar, BorderLayout.CENTER);
+		return wrap;
+	}
+
+	/**
+	 * WHAT: A slider for a percent setting, with the value shown beside its label.
+	 * FUNCTION: A JSlider from min to max that snaps to SLIDER_STEP. While you drag, the label shows the new percent;
+	 * when you let go, configManager.setConfiguration() saves it and refresh() redraws the panel. Its refresher moves
+	 * the slider to the saved value (clamped to min..max). syncing stops that move from saving anything, so a value
+	 * set on RuneLite's settings screen, like 77%, is shown and never rewritten by the panel.
+	 * WHY: Issue #29 asked for a pop size slider instead of fixed sizes.
+	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
+	 * POST: The slider registers its refresher.
+	 * RETURN: the slider with its label
+	 * THROWS: Nothing.
+	 */
+	private JPanel slider(String label, String key, int min, int max, IntSupplier value)
+	{
+		JPanel wrap = new JPanel(new BorderLayout(0, LABEL_GAP));
+		wrap.setOpaque(false);
+		JPanel top = new JPanel(new BorderLayout(ROW_GAP, 0));
+		top.setOpaque(false);
+		top.add(small(label, MUTED_COLOUR), BorderLayout.CENTER);
+		JLabel shown = small("", ORANGE_COLOUR);
+		top.add(shown, BorderLayout.EAST);
+		wrap.add(top, BorderLayout.NORTH);
+		// JSlider throws on a start value outside min..max, which a hand-edited settings file could hold.
+		JSlider bar = new JSlider(min, max, Math.max(min, Math.min(max, value.getAsInt())));
+		AtomicBoolean syncing = new AtomicBoolean();
+		bar.setOpaque(false);
+		bar.setMinorTickSpacing(SLIDER_STEP);
+		bar.setSnapToTicks(true);
+		bar.setToolTipText("Drag to change the size");
+		bar.addChangeListener(e -> guarded(key, () ->
+		{
+			if (syncing.get())
+			{
+				return;
+			}
+			shown.setText(bar.getValue() + "%");
+			if (!bar.getValueIsAdjusting() && bar.getValue() != value.getAsInt())
+			{
+				configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, bar.getValue());
+				refresh();
+			}
+		}));
+		refreshers.add(() ->
+		{
+			if (!bar.getValueIsAdjusting())
+			{
+				int saved = Math.max(min, Math.min(max, value.getAsInt()));
+				syncing.set(true);
+				try
+				{
+					bar.setValue(saved);
+				}
+				finally
+				{
+					syncing.set(false);
+				}
+				shown.setText(saved + "%");
+			}
+		});
 		wrap.add(bar, BorderLayout.CENTER);
 		return wrap;
 	}

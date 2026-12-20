@@ -125,7 +125,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.9.0";
+	static final String PLUGIN_VERSION = "1.10.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -646,6 +646,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * 2. It builds the panel and its sidebar button, and shows the button if showPanel is on.
 	 * 3. resetState() clears the slate.
 	 * 4. It loads the last log, fish and ore from the settings, so bags work right after logging in.
+	 * movePopSize() runs first, under safely(), so an old Normal, Large or Huge pop size is on the slider before the
+	 * panel is built, and a settings failure there costs only the move.
 	 * WHY: RuneLite calls this when the plugin is turned on or the client starts.
 	 * PRE: Called by RuneLite.
 	 * POST: The plugin is running and listening to game events.
@@ -655,6 +657,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		safely("movePopSize", this::movePopSize);
 		props = new Props(client);
 		overlay.clear();
 		workplace = new WorkplaceEffects(overlay.getParticles());
@@ -676,6 +679,65 @@ public class ImmersiveSkillingPlugin extends Plugin
 		lastItem.put(Skill.WOODCUTTING, config.lastWoodcutting());
 		lastItem.put(Skill.FISHING, config.lastFishing());
 		lastItem.put(Skill.MINING, config.lastMining());
+	}
+
+	/**
+	 * WHAT: Moves the old pop size onto the Pop size slider, once.
+	 * FUNCTION: If the old popSize key is still saved and the slider is still at 100%, it saves the matching percent
+	 * to popScale. Either way it then clears popSize so this never runs again.
+	 * WHY: Issue #29 replaced Normal, Large and Huge with a slider. Without this, anyone on Large or Huge would find
+	 * their pops back at normal size after updating. popSize is no longer a setting, so RuneLite never saves a
+	 * default for it again; it's read here straight from the saved settings. RuneLite has already saved popScale's
+	 * 100% default before startUp() runs, so 100% means the slider was never used. Skipping any other value keeps a
+	 * downgrade and re-update from undoing a size picked on the slider.
+	 * PRE: configManager is set.
+	 * POST: popSize is cleared and popScale holds the size you had.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void movePopSize()
+	{
+		String group = ImmersiveSkillingConfig.CONFIG_GROUP;
+		String oldSize = configManager.getConfiguration(group, OLD_POP_SIZE_KEY);
+		if (oldSize == null)
+		{
+			return;
+		}
+		// Only a slider still at its 100% default is moved, so a size picked on the slider is never undone.
+		if (config.popScale() == ImmersiveSkillingConfig.POP_SCALE_NORMAL)
+		{
+			configManager.setConfiguration(group, POP_SCALE_KEY, popScaleFrom(oldSize));
+		}
+		configManager.unsetConfiguration(group, OLD_POP_SIZE_KEY);
+	}
+
+	/**
+	 * WHAT: The slider percent that matches an old saved pop size.
+	 * FUNCTION: It reads oldSize as a PopSize name and turns its scale into a percent: Normal 100, Large 150,
+	 * Huge 200. Anything it can't read gives POP_SCALE_NORMAL.
+	 * WHY: Issue #29: the move must keep each player's size, and a damaged value shouldn't stop the plugin.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the percent, POP_SCALE_MIN to POP_SCALE_MAX
+	 * THROWS: Nothing; a bad value gives the normal size.
+	 */
+	static int popScaleFrom(String oldSize)
+	{
+		if (oldSize == null)
+		{
+			return ImmersiveSkillingConfig.POP_SCALE_NORMAL;
+		}
+		try
+		{
+			double scale = ImmersiveSkillingConfig.PopSize.valueOf(oldSize.trim()).getScale();
+			return (int) Math.round(scale * ImmersiveSkillingConfig.POP_SCALE_NORMAL);
+		}
+		catch (IllegalArgumentException e)
+		{
+			// A damaged saved size falls back to normal, and is logged so a broken save can be traced.
+			LOG.debug("Skipped a damaged pop size: {}", oldSize, e);
+			return ImmersiveSkillingConfig.POP_SCALE_NORMAL;
+		}
 	}
 
 	/**
@@ -4463,6 +4525,28 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/** The account setting the rare moments log is saved under. */
 	static final String RARE_LOG_KEY = "rareLog";
+
+	/**
+	 * WHAT: The key the old Normal, Large or Huge pop size was saved under.
+	 * FUNCTION: movePopSize() reads it once, then clears it.
+	 * WHY: Issue #29 replaced it with a slider. It's no longer a setting, so it's read by this raw key.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	static final String OLD_POP_SIZE_KEY = "popSize";
+
+	/**
+	 * WHAT: The key the Pop size slider is saved under.
+	 * FUNCTION: movePopSize() writes the moved size here.
+	 * WHY: It must match keyName on ImmersiveSkillingConfig.popScale().
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	static final String POP_SCALE_KEY = "popScale";
 
 	/**
 	 * WHAT: Loads the rare log when you switch accounts.

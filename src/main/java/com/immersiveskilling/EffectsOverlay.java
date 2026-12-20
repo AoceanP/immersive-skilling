@@ -473,6 +473,17 @@ class EffectsOverlay extends Overlay
 	static final int GREEN_SHIFT = 8;
 	/** Doubling a radius gives a width. */
 	static final int HALVES = 2;
+
+	/**
+	 * WHAT: How far an item pop's icon moves left when text sits beside it, in pixels.
+	 * FUNCTION: drawPop() shifts the icon by this to make room for the text.
+	 * WHY: An icon on its own is centred; with text it moves over so the pair reads as one.
+	 * PRE: Not applicable.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	static final int POP_ICON_SHIFT = 10;
 	/** An untinted mote's soft halo: warm cream, and how strong it is. */
 	static final int MOTE_HALO_RGB = 0xFFF0BE;
 	static final double MOTE_HALO_ALPHA = 150 / (double) CHANNEL_MAX;
@@ -720,7 +731,9 @@ class EffectsOverlay extends Overlay
 	 *    Pop size setting).
 	 * 2. It picks where: over your head if "Pops appear" is "Over you", otherwise POP_HEIGHT above where
 	 *    the item landed.
-	 * 3. It fades the pop in, gives it a little bounce, then draws the icon and the text at that size.
+	 * 3. It fades the pop in, gives it a little bounce, then draws the icon and the text at that size. "Pop icon" and
+	 *    "Pop text" can hide either part (issue #29); with both off, item pops show nothing. Pops that never have an
+	 *    icon (level-ups, Agility XP, achievements) always show their text.
 	 * WHY: Pops tell you at a glance what you just got and how many. Size and place are settings because people
 	 * play at very different zoom levels.
 	 * PRE: Client thread, while rendering. age is 0..1 through the pop's life.
@@ -730,8 +743,15 @@ class EffectsOverlay extends Overlay
 	 */
 	private void drawPop(Graphics2D g, Pop pop, double age)
 	{
+		boolean itemPop = pop.itemId > 0;
+		BufferedImage icon = itemPop && config.popIcon() ? itemManager.getImage(pop.itemId) : null;
+		boolean showText = showsPopText(itemPop, config.popText());
+		if (icon == null && !showText)
+		{
+			return;
+		}
 		double rise = Motion.smooth(age) * POP_RISE;
-		double size = config.popSize().getScale();
+		double size = popScaleFactor(config.popScale());
 		// Issue #16: pops can rise over your head instead of where the item landed.
 		Player you = client.getLocalPlayer();
 		boolean overYou = config.popPlace() == ImmersiveSkillingConfig.PopPlace.OVER_YOU && you != null
@@ -750,19 +770,55 @@ class EffectsOverlay extends Overlay
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
 		g.translate(at.getX(), at.getY() - pop.lane * LANE_PIXELS * size);
 		g.scale(scale * size, scale * size);
-		BufferedImage icon = pop.itemId > 0 ? itemManager.getImage(pop.itemId) : null;
 		int textX = 4;
 		if (icon != null)
 		{
-			g.drawImage(icon, -icon.getWidth() / 2 - 10, -icon.getHeight() / 2, null);
+			// An icon on its own sits centred; with text beside it, it moves left to make room.
+			int iconX = showText ? -icon.getWidth() / HALVES - POP_ICON_SHIFT : -icon.getWidth() / HALVES;
+			g.drawImage(icon, iconX, -icon.getHeight() / 2, null);
 			textX = icon.getWidth() / 2 - 6;
 		}
-		g.setFont(FontManager.getRunescapeBoldFont());
-		g.setColor(Color.BLACK);
-		g.drawString(pop.text, textX + 1, 5);
-		g.setColor(Color.WHITE);
-		g.drawString(pop.text, textX, 4);
+		if (showText)
+		{
+			g.setFont(FontManager.getRunescapeBoldFont());
+			g.setColor(Color.BLACK);
+			g.drawString(pop.text, textX + 1, 5);
+			g.setColor(Color.WHITE);
+			g.drawString(pop.text, textX, 4);
+		}
 		g.setTransform(t);
 		g.setComposite(old);
+	}
+
+	/**
+	 * WHAT: Turns the Pop size percent into the scale pops are drawn at.
+	 * FUNCTION: It clamps percent between POP_SCALE_MIN and POP_SCALE_MAX, then divides by 100.
+	 * WHY: Issue #29: the slider is saved as a whole percent. Clamping keeps a hand-edited settings file from
+	 * drawing pops tiny or huge.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: 0.5 to 2.0
+	 * THROWS: Nothing.
+	 */
+	static double popScaleFactor(int percent)
+	{
+		int clamped = Math.max(ImmersiveSkillingConfig.POP_SCALE_MIN,
+			Math.min(ImmersiveSkillingConfig.POP_SCALE_MAX, percent));
+		return clamped / (double) ImmersiveSkillingConfig.POP_SCALE_NORMAL;
+	}
+
+	/**
+	 * WHAT: Whether a pop draws its text.
+	 * FUNCTION: It's true when "Pop text" is on, or when the pop has no icon.
+	 * WHY: Issue #29 lets you hide the text, but level-ups, Agility XP and achievement pops are text only, so hiding
+	 * their text would hide them completely.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: true to draw the text
+	 * THROWS: Nothing.
+	 */
+	static boolean showsPopText(boolean hasIcon, boolean textOn)
+	{
+		return textOn || !hasIcon;
 	}
 }

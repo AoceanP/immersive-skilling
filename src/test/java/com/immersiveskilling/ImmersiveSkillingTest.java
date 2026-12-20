@@ -1053,15 +1053,81 @@ public class ImmersiveSkillingTest
 		assertEquals("other effects still play", 1, p.getLive().size());
 	}
 
+	/**
+	 * WHAT: Checks every newer option starts with the plugin looking as it always has.
+	 * FUNCTION: It reads each option's default from a bare config.
+	 * WHY: Updating should never change how the plugin looks until you change a setting.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError if a default changed the look.
+	 */
 	@Test
 	public void newOptionsKeepTodaysLookByDefault()
 	{
 		ImmersiveSkillingConfig c = new ImmersiveSkillingConfig() { };
 		assertTrue(c.groundRings() && c.smithIngredients() && c.fletchIngredients() && c.herbIngredients()
 			&& c.craftIngredients() && c.cleanedHerbs());
-		assertEquals(ImmersiveSkillingConfig.PopSize.NORMAL, c.popSize());
-		assertEquals(1.0, c.popSize().getScale(), 0);
 		assertEquals(ImmersiveSkillingConfig.PopPlace.ITEM, c.popPlace());
 		assertFalse("the imp is off until you turn it on", c.impCollector());
+		assertEquals("pops stay their normal size", 100, c.popScale());
+		assertTrue("pops keep their icon and text", c.popIcon() && c.popText());
+	}
+
+	/**
+	 * WHAT: Checks the old Normal, Large and Huge sizes move onto the slider at the same size.
+	 * FUNCTION: It feeds each saved name, plus a damaged one and a missing one, to popScaleFrom().
+	 * WHY: Issue #29: nobody's pops should change size when they update.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError if a size moves wrong.
+	 */
+	@Test
+	public void oldPopSizesMoveOntoTheSlider()
+	{
+		assertEquals(100, ImmersiveSkillingPlugin.popScaleFrom("NORMAL"));
+		assertEquals(150, ImmersiveSkillingPlugin.popScaleFrom("LARGE"));
+		assertEquals(200, ImmersiveSkillingPlugin.popScaleFrom("HUGE"));
+		assertEquals("a damaged value falls back to normal", 100, ImmersiveSkillingPlugin.popScaleFrom("Gigantic"));
+		assertEquals("a missing value falls back to normal", 100, ImmersiveSkillingPlugin.popScaleFrom(null));
+	}
+
+	/**
+	 * WHAT: Checks the slider percent turns into the right drawing scale and stays in range.
+	 * FUNCTION: It checks 50%, 75%, 100% and 200%, then values past each end.
+	 * WHY: Issue #29: a hand-edited settings file shouldn't draw pops tiny or huge.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError if a scale is wrong.
+	 */
+	@Test
+	public void popSizeSliderScalesAndClamps()
+	{
+		assertEquals(0.5, EffectsOverlay.popScaleFactor(50), 1e-9);
+		assertEquals(0.75, EffectsOverlay.popScaleFactor(75), 1e-9);
+		assertEquals(1.0, EffectsOverlay.popScaleFactor(100), 1e-9);
+		assertEquals(2.0, EffectsOverlay.popScaleFactor(200), 1e-9);
+		assertEquals("too small is held at 50%", 0.5, EffectsOverlay.popScaleFactor(5), 1e-9);
+		assertEquals("too big is held at 200%", 2.0, EffectsOverlay.popScaleFactor(900), 1e-9);
+	}
+
+	/**
+	 * WHAT: Checks "Pop text" hides item pop text but never empties a text-only pop.
+	 * FUNCTION: It tries each mix of has-icon and text-on with showsPopText().
+	 * WHY: Issue #29: level-ups and Agility XP pops have no icon, so hiding their text would hide them.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: Nothing.
+	 * THROWS: AssertionError if text shows or hides wrongly.
+	 */
+	@Test
+	public void popTextCanBeHiddenButTextOnlyPopsStay()
+	{
+		assertTrue(EffectsOverlay.showsPopText(true, true));
+		assertFalse("icon-only item pop", EffectsOverlay.showsPopText(true, false));
+		assertTrue("a level-up pop keeps its text", EffectsOverlay.showsPopText(false, false));
+		assertTrue(EffectsOverlay.showsPopText(false, true));
 	}
 }
