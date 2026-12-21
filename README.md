@@ -83,6 +83,21 @@ Every option is also in RuneLite's normal settings for the plugin.
 
 Immersive Skilling only adds visuals for things the game already told you: the XP you gained and the item that arrived in your inventory. It doesn't change your character, other players or NPCs, doesn't show anything you couldn't already see, and doesn't automate anything.
 
+## More plugins
+
+All free on the Plugin Hub. Click a name to see it, or search for it in RuneLite's Plugin Hub.
+
+| Plugin | What it does |
+|---|---|
+| [Immersive Drops](https://runelite.net/plugin-hub/show/immersive-drops) | A celebration around you for valuable drops, pets and new collection log slots. |
+| [Immersive World](https://runelite.net/plugin-hub/show/immersive-world) | The ground reacts to you, rain changes by region, and the world comes alive. |
+| [Immersive Pets](https://runelite.net/plugin-hub/show/immersive-pets) | Your pet celebrates level ups, gasps at drops, cheers at bosses and naps when you're AFK. |
+| [Immersive Diaries](https://runelite.net/plugin-hub/show/immersive-diaries) | A burst in each region's style when you finish an Achievement Diary task or tier. |
+| [Immersive Questing](https://runelite.net/plugin-hub/show/immersive-questing) | A golden ceremony when you finish a quest, with your rewards floating down to you. |
+| [Immersive Hitsplats](https://runelite.net/plugin-hub/show/immersive-hitsplats) | Poison bubbles, burn embers and max hit sparks around hitsplats, plus +HP and +Prayer pops. |
+| [Combat & XP Tracker](https://runelite.net/plugin-hub/show/combat-xp-tracker) | Your whole combat session in one panel: kills, loot, profit, luck and Slayer. |
+| [Grindset](https://runelite.net/plugin-hub/show/grindset) | XP/hr, profit per hour and time to level for every skilling method you grind. |
+
 ## Support
 
 These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on Ko-fi. Prefer crypto? Add me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
