@@ -24,20 +24,19 @@
  */
 package com.immersiveskilling;
 
-import java.util.function.BiPredicate;
+import com.immersiveskilling.kit.core.Checks;
+import com.immersiveskilling.kit.core.GameUnits;
 
 /**
- * WHAT: Works out where items sit in a pile, and which tile the pile goes on.
+ * WHAT: Works out where items sit in a loose pile.
  * FUNCTION: It answers two questions:
  * 1. Where does the next item go? slot() hands each new item the next spot in its pile: stack() for logs, heap()
  *    for ore and harvests, and basket() for fish.
- * 2. Where does the pile go? freeTile() and tileBeside() pick a tile, skipping walls and water. tileBeside() also
- *    skips tiles other piles already use.
- * 3. Which way does the pile face? turn() rotates a spot by the pile's yaw, the same way the game turns models.
- * Everything returns offsets in local units, and turn() faces them your way.
- * WHY: One shape for everything would make ore and potatoes look like logs, and a fixed spot behind you could drop
- * the pile inside a wall, a tree or the sea. Keeping the layout as plain maths makes it testable and lets each
- * skill pile up its own way.
+ * 2. Which way does the pile face? turn() rotates a spot by the pile's yaw, the same way the game turns models.
+ * Everything returns offsets in local units, and turn() faces them your way. Where the pile itself goes is up to
+ * SpotFinder, and Packing fits these spots to the size of the item.
+ * WHY: One shape for everything would make ore and potatoes look like logs. Keeping the layout as plain maths makes
+ * it testable and lets each skill pile up its own way.
  * PRE: All offsets are in the game's local units (128 per tile) around the pile's centre, with +y pointing behind
  * you and +x to your left when the pile started. turn() faces them that way.
  * POST: Not applicable. The class holds no state.
@@ -49,6 +48,8 @@ final class PileLayout
 	/** Spacing between items in a row, and height of one layer, in local units. */
 	static final int ITEM_SPACING = 26;
 	static final int LAYER_HEIGHT = 14;
+	/** How much higher each layer of a heap is. */
+	static final int HEAP_LAYER_HEIGHT = 11;
 
 	/**
 	 * WHAT: The three kinds of pile: STACK for logs, HEAP for ore and harvests, BASKET for fish.
@@ -163,7 +164,7 @@ final class PileLayout
 		int wobble = index * 37 % 9 - 4;
 		int dx = across ? wobble : offset;
 		int dy = across ? offset : wobble;
-		int orientation = ((across ? Units.QUARTER_TURN : 0) + index * 53 % 41 - 20) & Units.TURN_MASK;
+		int orientation = ((across ? GameUnits.QUARTER_TURN : 0) + index * 53 % 41 - 20) & GameUnits.TURN_MASK;
 		return new int[]{dx, dy, layer * LAYER_HEIGHT, orientation};
 	}
 
@@ -173,14 +174,14 @@ final class PileLayout
 	 * orientation grows (0 faces south, 512 west, 1024 north).
 	 * WHY: The spots used to turn the other way. Piles started facing north, south, east or west looked right, but
 	 * a pile facing a diagonal had its spots and its logs a quarter turn apart, so logs lay end to end (issue #23).
-	 * PRE: yaw is in the game's rotation units (Units.FULL_TURN per turn).
+	 * PRE: yaw is in the game's rotation units (GameUnits.FULL_TURN per turn).
 	 * POST: Nothing changes.
 	 * RETURN: {x, y} of the turned spot
 	 * THROWS: Nothing.
 	 */
 	static double[] turn(double dx, double dy, int yaw)
 	{
-		double angle = -yaw * Math.PI * 2 / Units.FULL_TURN;
+		double angle = -yaw * Math.PI * 2 / GameUnits.FULL_TURN;
 		double cos = Math.cos(angle);
 		double sin = Math.sin(angle);
 		return new double[]
@@ -215,8 +216,9 @@ final class PileLayout
 		int r = HEAP_RADIUS[layer];
 		int dx = (int) Math.round(Math.cos(angle) * r);
 		int dy = (int) Math.round(Math.sin(angle) * r);
-		int height = Math.min(layer, HEAP_COUNT.length - 1) * 11 + Math.max(0, pos - (HEAP_COUNT[layer] - 1)) * 11;
-		return new int[]{dx, dy, height, index * 733 & Units.TURN_MASK};
+		int height = Math.min(layer, HEAP_COUNT.length - 1) * HEAP_LAYER_HEIGHT
+			+ Math.max(0, pos - (HEAP_COUNT[layer] - 1)) * HEAP_LAYER_HEIGHT;
+		return Spots.tile(dx, dy, height, index * 733 & GameUnits.TURN_MASK);
 	}
 
 	/**
@@ -237,117 +239,7 @@ final class PileLayout
 		double r = index == 0 ? 0 : 9 + (index % 3) * 3;
 		return new int[]{(int) Math.round(Math.cos(angle) * r), (int) Math.round(Math.sin(angle) * r),
 			22 + index / 3 * 6,
-			index * 733 & Units.TURN_MASK};
-	}
-
-	/**
-	 * WHAT: Picks a free tile beside and behind you for a new pile.
-	 * FUNCTION: lx = -fy and ly = fx is "your left". The tries list checks behind-left first, then behind-right, left,
-	 * right, straight behind and the two front corners. It skips your own tile and the one in front of you (dx == fx &&
-	 * dy == fy), and returns the first tile where blocked.test(...) is false, meaning you could walk on it.
-	 * WHY: A pile inside a wall, a tree or the sea looked broken. Behind and to the side of you is always out of the
-	 * way of what you're doing and never blocks your view of the work.
-	 * PRE: (px, py) is your scene tile. (fx, fy) is the way you face, each -1, 0 or 1 and not both 0. blocked answers
-	 * "can this tile NOT be walked on?" and should say true for tiles off the map.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} of the chosen tile, or null if every tile around you is blocked
-	 * THROWS: NullPointerException if blocked is null; IllegalArgumentException if fx or fy is outside -1..1.
-	 */
-	static int[] freeTile(int px, int py, int fx, int fy, BiPredicate<Integer, Integer> blocked)
-	{
-		Checks.notNull(blocked, "blocked");
-		Checks.inRange(fx, -1, 1, "fx");
-		Checks.inRange(fy, -1, 1, "fy");
-		// Left of the way you face is (-fy, fx); behind is (-fx, -fy).
-		int lx = -fy;
-		int ly = fx;
-		int[][] tries =
-		{
-			{
-				-fx + lx, -fy + ly
-			},
-			{
-				-fx - lx, -fy - ly
-			},
-			{
-				lx, ly
-			},
-			{
-				-lx, -ly
-			},
-			{
-				-fx, -fy
-			},
-			{
-				fx + lx, fy + ly
-			},
-			{
-				fx - lx, fy - ly
-			}
-		};
-		for (int[] d : tries)
-		{
-			int dx = Integer.signum(d[0]);
-			int dy = Integer.signum(d[1]);
-			if ((dx == 0 && dy == 0) || (dx == fx && dy == fy))
-			{
-				// Never on you, and never on the tile you're working on.
-				continue;
-			}
-			if (!blocked.test(px + dx, py + dy))
-			{
-				return new int[]{px + dx, py + dy};
-			}
-		}
-		return null;
-	}
-
-	/**
-	 * WHAT: Picks the free tile right beside a resource that's closest to you.
-	 * FUNCTION: half is half the resource's width, and the loops look at every tile in a small square around it.
-	 * onResource skips tiles under the resource, !beside skips tiles not touching it, and it also skips your tile,
-	 * taken tiles and blocked tiles. Of what's left, the one with the smallest distance to you wins.
-	 * WHY: Each resource keeps its own pile right where it grew, so moving between trees gives each tree its own
-	 * stack instead of everything you gather landing in one pile behind you.
-	 * PRE: (midX, midY) is the resource's middle in local units (a tile is 128). size is its width in tiles (1 or
-	 * more). (px, py) is your scene tile. blocked says whether a tile can't be walked on (water, walls, off the
-	 * map). taken holds tiles other piles already use, as key(x, y).
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} of the scene tile, or null if every tile around the resource is blocked or taken
-	 * THROWS: NullPointerException if blocked or taken is null.
-	 */
-	static int[] tileBeside(double midX, double midY, int size, int px, int py, BiPredicate<Integer, Integer> blocked,
-		java.util.Set<Long> taken)
-	{
-		Checks.notNull(blocked, "blocked");
-		Checks.notNull(taken, "taken");
-		double half = Math.max(1, size) * (double) Units.HALF_TILE;
-		int cx = (int) Math.floor(midX / Units.TILE_SIZE);
-		int cy = (int) Math.floor(midY / Units.TILE_SIZE);
-		int reach = Math.max(1, size) / 2 + 2;
-		int[] best = null;
-		long bestDistance = Long.MAX_VALUE;
-		for (int x = cx - reach; x <= cx + reach; x++)
-		{
-			for (int y = cy - reach; y <= cy + reach; y++)
-			{
-				double ax = Math.abs(x * Units.TILE_SIZE + Units.HALF_TILE - midX);
-				double ay = Math.abs(y * Units.TILE_SIZE + Units.HALF_TILE - midY);
-				boolean onResource = ax < half && ay < half;
-				boolean beside = ax < half + Units.TILE_SIZE && ay < half + Units.TILE_SIZE;
-				if (onResource || !beside || (x == px && y == py) || taken.contains(key(x, y)) || blocked.test(x, y))
-				{
-					continue;
-				}
-				long distance = (long) (x - px) * (x - px) + (long) (y - py) * (y - py);
-				if (distance < bestDistance)
-				{
-					bestDistance = distance;
-					best = new int[]{x, y};
-				}
-			}
-		}
-		return best;
+			index * 733 & GameUnits.TURN_MASK};
 	}
 
 	/**

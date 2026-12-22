@@ -24,17 +24,22 @@
  */
 package com.immersiveskilling;
 
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import com.immersiveskilling.kit.core.GameUnits;
+import com.immersiveskilling.kit.core.HeatColor;
+import com.immersiveskilling.kit.core.Motion;
+import com.immersiveskilling.kit.props.PropModels;
+import com.immersiveskilling.kit.props.Props;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import net.runelite.api.Skill;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
@@ -195,18 +200,6 @@ public class ImmersiveSkillingTest
 	}
 
 	@Test
-	public void propsGrowInAndShrinkAway()
-	{
-		// Starts small, overshoots a little, settles at full size, then shrinks to nothing.
-		assertEquals(0.3, Props.size(0, 10, 0.2, 0.25), 1e-9);
-		assertTrue(Props.size(0.14, 10, 0.2, 0.25) > 1.05);
-		assertEquals(1.0, Props.size(0.5, 10, 0.2, 0.25), 1e-9);
-		assertEquals(0.5, Props.size(0.5, 0.125, 0.2, 0.25), 1e-9);
-		assertEquals(0.0, Props.size(0.5, 0, 0.2, 0.25), 1e-9);
-		assertEquals("No resize asked, no change", 1.0, Props.size(0, 0, 0, 0), 1e-9);
-	}
-
-	@Test
 	public void gemsAndJewelleryShine()
 	{
 		assertTrue(ImmersiveSkillingPlugin.isShiny("Sapphire"));
@@ -310,9 +303,9 @@ public class ImmersiveSkillingTest
 	{
 		short steel = HeatColor.pack(40, 1, 45);
 		int last = Integer.MAX_VALUE;
-		for (int step = Props.HEAT_STEPS; step >= 0; step--)
+		for (int step = PropModels.HEAT_STEPS; step >= 0; step--)
 		{
-			int light = HeatColor.lightness(HeatColor.heat(steel, step / (double) Props.HEAT_STEPS));
+			int light = HeatColor.lightness(HeatColor.heat(steel, step / (double) PropModels.HEAT_STEPS));
 			assertTrue(light <= last);
 			last = light;
 		}
@@ -392,25 +385,10 @@ public class ImmersiveSkillingTest
 		}
 	}
 
-	@Test
-	public void pilesGoOnAFreeTileBesideYou()
-	{
-		// Facing north (0, 1): behind-left is (-1, -1) from you.
-		assertArrayEquals(new int[]{9, 9}, PileLayout.freeTile(10, 10, 0, 1, (x, y) -> false));
-		// That tile is a wall: try behind-right instead.
-		assertArrayEquals(new int[]{11, 9}, PileLayout.freeTile(10, 10, 0, 1, (x, y) -> x == 9 && y == 9));
-		// Never the tile you're working on, and nothing at all when you're boxed in.
-		Set<String> tried = new HashSet<>();
-		PileLayout.freeTile(10, 10, 0, 1, (x, y) -> tried.add(x + "," + y) || true);
-		assertFalse(tried.contains("10,11"));
-		assertFalse(tried.contains("10,10"));
-		assertNull(PileLayout.freeTile(10, 10, 0, 1, (x, y) -> true));
-	}
-
 	/** How close a turned spot must be to the expected one, in local units. */
 	private static final double TURN_TOLERANCE = 1e-9;
 	/** An eighth of a turn, in the game's rotation units: a diagonal. */
-	private static final int EIGHTH_TURN = Units.QUARTER_TURN / 2;
+	private static final int EIGHTH_TURN = GameUnits.QUARTER_TURN / 2;
 	/** One half, whose square root is how far a unit spot moves on each axis at a diagonal. */
 	private static final double HALF = 0.5;
 
@@ -427,78 +405,16 @@ public class ImmersiveSkillingTest
 	@Test
 	public void pileSpotsTurnLikeModels()
 	{
-		double[] quarter = PileLayout.turn(1, 0, Units.QUARTER_TURN);
+		double[] quarter = PileLayout.turn(1, 0, GameUnits.QUARTER_TURN);
 		assertEquals(0, quarter[0], TURN_TOLERANCE);
 		assertEquals(-1, quarter[1], TURN_TOLERANCE);
 		double[] eighth = PileLayout.turn(1, 0, EIGHTH_TURN);
 		assertEquals(Math.sqrt(HALF), eighth[0], TURN_TOLERANCE);
 		assertEquals(-Math.sqrt(HALF), eighth[1], TURN_TOLERANCE);
 		// South turned by a quarter turn faces west, matching the game's 0 south, 512 west.
-		double[] west = PileLayout.turn(0, -1, Units.QUARTER_TURN);
+		double[] west = PileLayout.turn(0, -1, GameUnits.QUARTER_TURN);
 		assertEquals(-1, west[0], TURN_TOLERANCE);
 		assertEquals(0, west[1], TURN_TOLERANCE);
-	}
-
-	@Test
-	public void onABoatThePileStaysOnYourTile()
-	{
-		// Issue #2: on a raft the tile behind you is the sea. Every slot of every full pile, turned
-		// any way, must stay inside your own tile (64 units from its middle).
-		for (PileLayout.Shape shape : PileLayout.Shape.values())
-		{
-			for (int i = 0; i < 12; i++)
-			{
-				int[] s = PileLayout.slot(shape, Math.min(i, 9), 10);
-				double reach = Math.hypot(s[0],
-					s[1]) * ImmersiveSkillingPlugin.BOAT_SPREAD + ImmersiveSkillingPlugin.BOAT_PILE_BACK;
-				assertTrue(shape + " slot " + i + " reaches " + reach, reach < 64);
-			}
-		}
-		double[] spot = ImmersiveSkillingPlugin.boatPileSpot(1000, 1000, 0, 1);
-		assertEquals("Just behind you", 1000 - ImmersiveSkillingPlugin.BOAT_PILE_BACK, spot[1], 1e-9);
-		assertEquals(1000, spot[0], 1e-9);
-	}
-
-	@Test
-	public void eachResourceGetsItsOwnPileBesideIt()
-	{
-		java.util.Set<Long> none = new HashSet<>();
-		// A tree at (10, 10), you standing two tiles south: the pile goes on the tile between you.
-		int[] t = PileLayout.tileBeside(10 * 128 + 64, 10 * 128 + 64, 1, 10, 8, (x, y) -> false, none);
-		assertEquals(10, t[0]);
-		assertEquals(9, t[1]);
-		// That tile is water: the next nearest tile beside the tree instead.
-		int[] dry = PileLayout.tileBeside(10 * 128 + 64, 10 * 128 + 64, 1, 10, 8, (x, y) -> x == 10 && y == 9, none);
-		assertEquals(1, Math.abs(dry[0] - 10) + Math.abs(dry[1] - 9));
-		// Never on the tree itself or on you, and never on another pile's tile.
-		java.util.Set<Long> taken = new HashSet<>(java.util.Collections.singleton(PileLayout.key(10, 9)));
-		int[] next = PileLayout.tileBeside(10 * 128 + 64, 10 * 128 + 64, 1, 10, 9, (x, y) -> false, taken);
-		assertFalse(next[0] == 10 && next[1] == 10);
-		assertFalse(next[0] == 10 && next[1] == 9);
-		// A big 2x2 tree: the pile sits just outside it.
-		int[] big = PileLayout.tileBeside(20 * 128, 20 * 128, 2, 20, 16, (x, y) -> false, none);
-		assertEquals(18, big[1]);
-		// Everything blocked: no tile.
-		assertNull(PileLayout.tileBeside(10 * 128 + 64, 10 * 128 + 64, 1, 10, 8, (x, y) -> true, none));
-	}
-
-	@Test
-	public void pilesAreKeptPerResource()
-	{
-		String treeA = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 10 * 128 + 64,
-			10 * 128 + 64, 0, -1);
-		String treeB = ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 13 * 128 + 64,
-			10 * 128 + 64, 0, -1);
-		assertFalse("Two trees, two piles", treeA.equals(treeB));
-		assertEquals("The same tree, the same pile", treeA,
-			ImmersiveSkillingPlugin.pileKey(Activity.WOODCUTTING, false, 1, 10 * 128 + 70, 10 * 128 + 50, 0, -1));
-		assertFalse("A rock on that tile is its own pile",
-			treeA.equals(ImmersiveSkillingPlugin.pileKey(Activity.MINING, false, 1, 10 * 128 + 64,
-			10 * 128 + 64, 0, -1)));
-		assertEquals("On a boat, one pile on your tile", ImmersiveSkillingPlugin.pileKey(Activity.FISHING, true, 1,
-			1, 1, 0, 3),
-			ImmersiveSkillingPlugin.pileKey(Activity.FISHING, true, 1, 900, 900, 0, 3));
-		assertTrue(ImmersiveSkillingPlugin.MAX_PILES >= 2 && ImmersiveSkillingPlugin.WALK_AWAY_TILES >= 5);
 	}
 
 	@Test
@@ -612,20 +528,20 @@ public class ImmersiveSkillingTest
 	{
 		RareLog log = new RareLog();
 		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.FIRST_GLEAM), log.record("Woodcutting",
-			"Yew logs", 1));
+			"Yew logs", RareTier.GOLDEN, 1));
 		for (int i = 0; i < 3; i++)
 		{
-			assertTrue(log.record("Woodcutting", "Yew logs", 2 + i).isEmpty());
+			assertTrue(log.record("Woodcutting", "Yew logs", RareTier.GOLDEN, 2 + i).isEmpty());
 		}
 		assertEquals(java.util.Collections.singletonList(RareLog.Achievement.LUCKY_FIVE), log.record("Fishing",
-			"Raw lobster", 9));
+			"Raw lobster", RareTier.GOLDEN, 9));
 		assertEquals(2, log.skills());
 		assertEquals(4, log.count("Woodcutting"));
 		assertEquals("Newest first", "Raw lobster", log.recent().get(0).item);
 		assertEquals(RareLog.RECENT_KEPT, log.recent().size());
 		for (String skill : new String[]{"Mining", "Prayer", "Magic"})
 		{
-			log.record(skill, "x", 20);
+			log.record(skill, "x", RareTier.SILVER, 20);
 		}
 		assertTrue(log.has(RareLog.Achievement.ALL_ROUNDER));
 		assertFalse(log.has(RareLog.Achievement.GILDED_HANDS));
@@ -636,7 +552,7 @@ public class ImmersiveSkillingTest
 	 * WHAT: The panel's per-skill counts come most first, and times read as plain "ago" words.
 	 * FUNCTION: Records 2 Fishing, 3 Mining and 2 Agility, checks counts() is Mining, Agility, Fishing (ties by name),
 	 * then checks ago() for just now, a future time, minutes, hours and days.
-	 * WHY: The rare card's By skill rows and Latest golden items rely on both.
+	 * WHY: The rare card's By skill rows and Latest finds rely on both.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: Nothing.
@@ -652,7 +568,7 @@ public class ImmersiveSkillingTest
 		};
 		for (String skill : skills)
 		{
-			log.record(skill, "x", 1);
+			log.record(skill, "x", RareTier.GOLDEN, 1);
 		}
 		assertEquals(Arrays.asList("Mining", "Agility", "Fishing"), new ArrayList<>(log.counts().keySet()));
 		assertEquals(Integer.valueOf(3), log.counts().get("Mining"));
@@ -668,8 +584,8 @@ public class ImmersiveSkillingTest
 	public void rareLogSurvivesSavingAndDamage()
 	{
 		RareLog log = new RareLog();
-		log.record("Woodcutting", "Yew logs", 1730000000000L);
-		log.record("Smithing", "Steel; platebody|odd", 1730000001000L);
+		log.record("Woodcutting", "Yew logs", RareTier.GOLDEN, 1730000000000L);
+		log.record("Smithing", "Steel; platebody|odd", RareTier.MOLTEN, 1730000001000L);
 		RareLog back = RareLog.load(log.save());
 		assertEquals(2, back.total());
 		assertEquals(1, back.count("Smithing"));
@@ -866,12 +782,13 @@ public class ImmersiveSkillingTest
 	public void effectsFollowYourWorldview() throws java.io.IOException
 	{
 		// On a Sailing boat you stand on the boat's worldview; the main one put effects out at sea.
-		for (String file : new String[]{"ImmersiveSkillingPlugin.java", "Props.java", "EffectsOverlay.java"})
+		for (String file : new String[]{"ImmersiveSkillingPlugin.java", "kit/props/Props.java", "EffectsOverlay.java"})
 		{
 			String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
 				"src/main/java/com/immersiveskilling/" + file)), java.nio.charset.StandardCharsets.UTF_8);
 			int uses = src.split("getTopLevelWorldView\\(", -1).length - 1;
-			assertTrue(file + " places effects in the main world", uses <= (file.startsWith("Immersive") ? 1 : 0));
+			// The plugin asks for it twice: when you have no worldview, and to find the boat you're on.
+			assertTrue(file + " places effects in the main world", uses <= (file.startsWith("Immersive") ? 2 : 0));
 		}
 	}
 
@@ -955,8 +872,6 @@ public class ImmersiveSkillingTest
 		assertEquals(ImmersiveSkillingConfig.PileFade.NEVER, config.pileFade());
 		assertEquals(0, ImmersiveSkillingConfig.PileFade.NEVER.getMinutes());
 		assertEquals(5, ImmersiveSkillingConfig.PileFade.FIVE.getMinutes());
-		assertEquals("23 Yew logs", ImmersiveSkillingPlugin.pileText(23, "Yew logs"));
-		assertEquals("4 here", ImmersiveSkillingPlugin.pileText(4, ""));
 	}
 
 	@Test
@@ -1054,9 +969,10 @@ public class ImmersiveSkillingTest
 	}
 
 	/**
-	 * WHAT: Checks every newer option starts with the plugin looking as it always has.
+	 * WHAT: Checks every newer option starts with the plugin looking as it always has, except the HD look.
 	 * FUNCTION: It reads each option's default from a bare config.
-	 * WHY: Updating should never change how the plugin looks until you change a setting.
+	 * WHY: Updating shouldn't change how the plugin looks until you change a setting. The HD look is the one that was
+	 * made the new normal on purpose, with a button to go back.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: Nothing.
@@ -1072,6 +988,7 @@ public class ImmersiveSkillingTest
 		assertFalse("the imp is off until you turn it on", c.impCollector());
 		assertEquals("pops stay their normal size", 100, c.popScale());
 		assertTrue("pops keep their icon and text", c.popIcon() && c.popText());
+		assertTrue("the HD look and all five rare finds are the new normal", c.hdLook() && c.moreRareFinds());
 	}
 
 	/**

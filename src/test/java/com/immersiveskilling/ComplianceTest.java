@@ -63,7 +63,8 @@ public class ComplianceTest
 
 	private static List<Path> sources() throws IOException
 	{
-		try (Stream<Path> s = Files.list(SOURCES))
+		// Walks the folders below as well, so the kit's copy is held to the same rules.
+		try (Stream<Path> s = Files.walk(SOURCES))
 		{
 			return s.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList());
 		}
@@ -183,7 +184,7 @@ public class ComplianceTest
 		assertTrue("Overlay removed", body.contains("overlayManager.remove(overlay)"));
 		assertTrue("Sidebar button removed", body.contains("clientToolbar.removeNavigation(navButton)"));
 		assertTrue("Props removed from the world", body.contains(".shutDown()"));
-		String props = code(read(SOURCES.resolve("Props.java")));
+		String props = code(read(SOURCES.resolve("kit/props/Props.java")));
 		assertTrue("Removed props are taken out of the world", props.contains("setActive(false)"));
 	}
 

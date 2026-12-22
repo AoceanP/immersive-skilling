@@ -29,6 +29,7 @@ import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 /**
  * WHAT: Every setting the plugin has.
@@ -822,7 +823,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 */
 	@ConfigSection(
 		name = "Rare moments",
-		description = "Now and then an item turns gold; a log of them, with achievements",
+		description = "Golden and rarer items now and then; a log of them, with achievements",
 		position = 22
 	)
 	String rareSection = "rare";
@@ -868,6 +869,28 @@ public interface ImmersiveSkillingConfig extends Config
 		position = 0
 	)
 	default boolean enabled()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: The HD look: painted items, containers for your piles and richer effects.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
+	 * never changed it.
+	 * WHY: Off brings back the look from before 1.11.0. Only the look changes: which item flies, where it lands, how
+	 * it moves and how long it stays are the same in both.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(
+		keyName = "hdLook",
+		name = "HD look",
+		description = "Painted items, containers for your piles and richer effects. Off brings back the original look",
+		position = 0
+	)
+	default boolean hdLook()
 	{
 		return true;
 	}
@@ -940,7 +963,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: Your catches leap out of the fishing spot into a basket beside you that fills up.
+	 * WHAT: Your catches leap out of the fishing spot into a crate of ice beside you that fills up, or into a basket
+	 * in the original look.
 	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
 	 * never changed it.
 	 * WHY: Fishing has very little to look at otherwise; a filling basket makes each catch count.
@@ -952,7 +976,7 @@ public interface ImmersiveSkillingConfig extends Config
 	@ConfigItem(
 		keyName = "catchBasket",
 		name = "Catch basket",
-		description = "Your catches fly into a basket beside you",
+		description = "Your catches fly into a crate of ice beside you, or a basket in the original look",
 		section = fishingSection,
 		position = 4
 	)
@@ -1183,8 +1207,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: Fletched, crafted, Herblore, smithed and smelted items land on a pile (by the anvil, the furnace or
-	 * you) instead of flying into your pack. Off by default.
+	 * WHAT: Fletched, crafted, cooked, Herblore, smithed and smelted items land on a pile (by the anvil, the furnace
+	 * or you) instead of flying into your pack. Off by default.
 	 * FUNCTION: RuneLite calls this to read what you picked. return false; is the default for anyone who
 	 * never changed it.
 	 * WHY: Issue #8 asked for made items to pile up like gathered ones.
@@ -1196,7 +1220,7 @@ public interface ImmersiveSkillingConfig extends Config
 	@ConfigItem(
 		keyName = "productionPiles",
 		name = "Piles for made items",
-		description = "Fletched, crafted, Herblore, smithed and smelted items land on a pile beside you (or the anvil or furnace) instead of flying into your pack",
+		description = "Fletched, crafted, cooked, Herblore, smithed and smelted items land on a pile beside you (or the anvil or furnace) instead of flying into your pack",
 		section = generalSection,
 		position = 13
 	)
@@ -2111,7 +2135,8 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: Now and then an item turns gold, with a flourish of light. Just for fun; nothing in the game changes.
+	 * WHAT: Now and then an item comes out golden, or rarer, with a flourish of light. It's just for fun, and nothing
+	 * in the game changes.
 	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
 	 * never changed it.
 	 * WHY: A tiny lottery that makes long grinds a bit more exciting.
@@ -2123,7 +2148,7 @@ public interface ImmersiveSkillingConfig extends Config
 	@ConfigItem(
 		keyName = "rareMoments",
 		name = "Rare moments",
-		description = "Now and then an item turns gold, with a flourish of light. Just for fun.",
+		description = "Now and then an item comes out golden, or rarer, with a flourish of light. Just for fun.",
 		section = rareSection,
 		position = 46
 	)
@@ -2133,7 +2158,7 @@ public interface ImmersiveSkillingConfig extends Config
 	}
 
 	/**
-	 * WHAT: How often a rare moment happens: 1 in 128, 1 in 512 or 1 in 1,024.
+	 * WHAT: How often a golden one comes: 1 in 128, 1 in 512 or 1 in 1,024. The other kinds follow it.
 	 * FUNCTION: RuneLite calls this to read what you picked. return RareChance.ONE_IN_512; is the default for
 	 * anyone who never changed it.
 	 * WHY: Some want them often, some want them truly rare.
@@ -2145,13 +2170,35 @@ public interface ImmersiveSkillingConfig extends Config
 	@ConfigItem(
 		keyName = "rareChance",
 		name = "How rare",
-		description = "The chance of a rare moment for each item or action",
+		description = "The chance of a golden one for each item or action. The other kinds follow it",
 		section = rareSection,
 		position = 47
 	)
 	default RareChance rareChance()
 	{
 		return RareChance.ONE_IN_512;
+	}
+
+	/**
+	 * WHAT: The four other kinds of rare finds: silver, crystal, molten and celestial.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
+	 * never changed it.
+	 * WHY: Off leaves only golden ones, as it was before 1.11.0.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(
+		keyName = "moreRareFinds",
+		name = "More rare finds",
+		description = "Silver, crystal, molten and celestial finds too. Off leaves only golden ones",
+		section = rareSection,
+		position = 60
+	)
+	default boolean moreRareFinds()
+	{
+		return true;
 	}
 
 	/**
@@ -2187,8 +2234,7 @@ public interface ImmersiveSkillingConfig extends Config
 	 * THROWS: Nothing.
 	 */
 	@Range(min = POP_SCALE_MIN, max = POP_SCALE_MAX)
-	// Written out in full: this package has its own Units class.
-	@net.runelite.client.config.Units(net.runelite.client.config.Units.PERCENT)
+	@Units(Units.PERCENT)
 	@ConfigItem(
 		keyName = "popScale",
 		name = "Pop size",
@@ -2203,8 +2249,8 @@ public interface ImmersiveSkillingConfig extends Config
 
 	/**
 	 * WHAT: Whether item pops show the item's icon.
-	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who never
-	 * changed it.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
+	 * never changed it.
 	 * WHY: Issue #29: some want text-only pops.
 	 * PRE: None.
 	 * POST: Nothing changes.

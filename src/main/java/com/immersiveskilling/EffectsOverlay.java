@@ -24,6 +24,10 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.core.Checks;
+import com.immersiveskilling.kit.core.Motion;
+import com.immersiveskilling.kit.hd.HdEffects;
+import com.immersiveskilling.kit.paint.HdPainter;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -81,6 +85,12 @@ class EffectsOverlay extends Overlay
 
 	/** How long an item pop lasts, in seconds. */
 	static final double POP_SECONDS = 1.3;
+	/** How long a rare find's pop lasts, in seconds. */
+	static final double MOMENT_SECONDS = 1.9;
+	/** The lowest row a rare find's pop takes, so it stays clear of the item pops under it. */
+	static final int MOMENT_LANE = 2;
+	/** White, the colour of a normal pop. */
+	static final int WHITE_RGB = 0xFFFFFF;
 	/** How high a pop starts above where the item landed, how far it rises, and how far above your head. */
 	static final int POP_HEIGHT = 150;
 	static final int POP_RISE = 40;
@@ -106,6 +116,9 @@ class EffectsOverlay extends Overlay
 		final double start;
 		// Its row when several arrive together: 0 is the lowest.
 		int lane;
+		// How long it shows, and in what colour.
+		double seconds = POP_SECONDS;
+		int rgb = WHITE_RGB;
 
 		/**
 		 * WHAT: Makes a pop.
@@ -126,6 +139,22 @@ class EffectsOverlay extends Overlay
 			this.plane = plane;
 			this.start = start;
 		}
+
+		/**
+		 * WHAT: Makes it a big moment's pop: in a colour, and longer on screen.
+		 * FUNCTION: Stores the colour and MOMENT_SECONDS.
+		 * WHY: "Molten! 1 in 2,500" should be seen, and shouldn't look like one more log.
+		 * PRE: colour is 0xRRGGBB. Called before addPop().
+		 * POST: It's set.
+		 * RETURN: this
+		 * THROWS: Nothing.
+		 */
+		Pop moment(int colour)
+		{
+			rgb = colour;
+			seconds = MOMENT_SECONDS;
+			return this;
+		}
 	}
 
 	private final Client client;
@@ -135,6 +164,18 @@ class EffectsOverlay extends Overlay
 	private int plane;
 	private int view = -1;
 	private long lastNanos;
+	/** The HD look's effects. They're only drawn while hdOn is true. */
+	private final HdEffects hd = new HdEffects(new HdPainter(this::projectSpot));
+	/** What a rare find plays in the HD look. */
+	private final RareMoments moments = new RareMoments(hd);
+	/** The signs of life on piles in the HD look. */
+	private final PileLife life = new PileLife(hd);
+	/** What the plugin's own bursts turn into in the HD look. */
+	private final HdParticles stand = new HdParticles(hd);
+	/** The piles whose rare finds glow. */
+	private List<Pile> glowing = java.util.Collections.emptyList();
+	/** True while the HD look is on. */
+	private boolean hdOn;
 
 	private final ImmersiveSkillingConfig config;
 
@@ -175,6 +216,87 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
+	 * WHAT: The HD look's effects.
+	 * FUNCTION: Hands back the one set.
+	 * WHY: The skills' big effects and the landings add to it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the effects
+	 * THROWS: Nothing.
+	 */
+	HdEffects getHd()
+	{
+		return hd;
+	}
+
+	/**
+	 * WHAT: What a rare find plays in the HD look.
+	 * FUNCTION: Hands it back.
+	 * WHY: The plugin starts it as the item lands.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the moments
+	 * THROWS: Nothing.
+	 */
+	RareMoments getMoments()
+	{
+		return moments;
+	}
+
+	/**
+	 * WHAT: The signs of life on piles.
+	 * FUNCTION: Hands them back.
+	 * WHY: The plugin knows which piles should show them.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the signs of life
+	 * THROWS: Nothing.
+	 */
+	PileLife getLife()
+	{
+		return life;
+	}
+
+	/**
+	 * WHAT: Sets the look, and which piles may glow.
+	 * FUNCTION: Sends the plugin's own bursts to the HD look or back. When the look changes, what was playing in the
+	 * old one is cleared. Subtle also turns down the detail.
+	 * WHY: Both looks at once would show everything twice.
+	 * PRE: Client thread. piles isn't null; it may change while it's in use.
+	 * POST: The next frame is drawn in that look.
+	 * RETURN: Nothing.
+	 * THROWS: NullPointerException if piles is null.
+	 */
+	void setLook(boolean on, boolean detailed, List<Pile> piles)
+	{
+		glowing = Checks.notNull(piles, "piles");
+		hd.setDetailed(detailed);
+		if (on != hdOn)
+		{
+			hdOn = on;
+			particles.clear();
+			hd.clear();
+			moments.clear();
+			particles.setStand(on ? stand : null);
+		}
+	}
+
+	/**
+	 * WHAT: Turns rings on the ground on or off.
+	 * FUNCTION: Tells both looks.
+	 * WHY: It follows the "Ground rings" setting (issue #12).
+	 * PRE: Client thread.
+	 * POST: New rings follow it.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void setRings(boolean on)
+	{
+		particles.rings = on;
+		hd.getParticles().setRings(on);
+	}
+
+	/**
 	 * WHAT: Sets which worldview and floor effects are drawn on.
 	 * FUNCTION: It stores both; project() uses them to place things on screen.
 	 * WHY: On a boat everything belongs to the boat's worldview, and on a different floor the projection must use
@@ -196,6 +318,8 @@ class EffectsOverlay extends Overlay
 	static final double TOGETHER_SECONDS = 0.5;
 	/** How far apart the rows are, in pixels. */
 	static final int LANE_PIXELS = 18;
+	/** The same for pops that are only an icon, which is taller than a line of text. */
+	static final int ICON_LANE_PIXELS = 32;
 
 	/**
 	 * WHAT: Shows a new item pop.
@@ -214,7 +338,7 @@ class EffectsOverlay extends Overlay
 		{
 			pops.remove(0);
 		}
-		pop.lane = freeLane(pops, pop.start);
+		pop.lane = Math.max(pop.seconds > POP_SECONDS ? MOMENT_LANE : 0, freeLane(pops, pop.start));
 		pops.add(pop);
 	}
 
@@ -258,6 +382,8 @@ class EffectsOverlay extends Overlay
 	void clear()
 	{
 		particles.clear();
+		hd.clear();
+		moments.clear();
 		pops.clear();
 		pileLabels = java.util.Collections.emptyList();
 	}
@@ -346,10 +472,70 @@ class EffectsOverlay extends Overlay
 	}
 
 	/**
+	 * WHAT: Moves the HD look on by one frame.
+	 * FUNCTION: Tells the kit which way is right on screen, from the camera's turn, then moves what circles a rare
+	 * find and everything else.
+	 * WHY: Leaves and dust swing across the screen, not towards you.
+	 * PRE: Client thread. dt is how long the last frame took, in seconds.
+	 * POST: Everything has moved, and what's over is gone.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void updateHd(double dt)
+	{
+		double yaw = cameraAngle(client.getCameraYaw());
+		hd.getPainter().setCameraSide(Math.cos(yaw), Math.sin(yaw));
+		hd.update(dt);
+		moments.update();
+	}
+
+	/**
+	 * WHAT: The camera's turn in radians.
+	 * FUNCTION: The game's camera yaw times Perspective.UNIT14, the unit the game itself uses to draw with.
+	 * WHY: The camera counts 16384 to a full turn, where everything else that turns counts 2048.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the angle in radians
+	 * THROWS: Nothing.
+	 */
+	static double cameraAngle(int yaw)
+	{
+		return yaw * Perspective.UNIT14;
+	}
+
+	/**
+	 * WHAT: Where a spot in the world is on screen, for the kit.
+	 * FUNCTION: As project(), but as the kind of point the kit takes. A spot that isn't a real number, or that the
+	 * game can't place, is nowhere.
+	 * WHY: The kit asks for it hundreds of times a frame, so one bad spot mustn't stop the rest.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the spot on screen, or null if it isn't on it
+	 * THROWS: Nothing.
+	 */
+	private Point2D projectSpot(double x, double y, double z)
+	{
+		if (!Double.isFinite(x + y + z))
+		{
+			return null;
+		}
+		try
+		{
+			Point at = project(x, y, z);
+			return at == null ? null : new Point2D.Double(at.getX(), at.getY());
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Could not place a spot on screen", e);
+			return null;
+		}
+	}
+
+	/**
 	 * WHAT: Draws one frame of effects.
 	 * FUNCTION: dt is the time since the last frame, from System.nanoTime(), and particles.update(dt) moves
-	 * everything by that much. If there are no particles, pops or labels it returns straight away. Otherwise it
-	 * draws every particle, draws pops younger than POP_SECONDS (removing older ones), and then the pile label.
+	 * everything by that much. If there's nothing to draw it returns straight away. Otherwise it draws every
+	 * particle, the HD look's effects, the pops that aren't over yet (removing the others), and then the pile label.
 	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth whatever the
 	 * frame rate is.
 	 * PRE: Client thread. g is the game's graphics.
@@ -365,8 +551,13 @@ class EffectsOverlay extends Overlay
 		lastNanos = nanos;
 		// Guarded like the drawing below, so a bad frame time costs one frame, never the overlay.
 		guardedDraw(g, () -> particles.update(dt));
+		if (hdOn)
+		{
+			guardedDraw(g, () -> updateHd(dt));
+		}
 		List<PileLabel> labels = pileLabels;
-		if (particles.getLive().isEmpty() && pops.isEmpty() && labels.isEmpty())
+		boolean anyHd = hdOn && (!hd.getParticles().getLive().isEmpty() || !glowing.isEmpty());
+		if (particles.getLive().isEmpty() && pops.isEmpty() && labels.isEmpty() && !anyHd)
 		{
 			return null;
 		}
@@ -376,11 +567,23 @@ class EffectsOverlay extends Overlay
 			guardedDraw(g, () -> drawParticle(g, p));
 		}
 		double now = nanos / 1e9;
+		if (anyHd)
+		{
+			for (Pile pile : glowing)
+			{
+				// The painter is set to one floor of one worldview, so a pile elsewhere would glow in the wrong place.
+				if (pile.view == view && pile.plane == plane)
+				{
+					guardedDraw(g, () -> PileLife.drawGlow(g, hd.getPainter(), pile, now));
+				}
+			}
+			guardedDraw(g, () -> hd.draw(g));
+		}
 		Iterator<Pop> it = pops.iterator();
 		while (it.hasNext())
 		{
 			Pop pop = it.next();
-			double age = (now - pop.start) / POP_SECONDS;
+			double age = (now - pop.start) / pop.seconds;
 			if (age >= 1)
 			{
 				it.remove();
@@ -768,9 +971,11 @@ class EffectsOverlay extends Overlay
 		Composite old = g.getComposite();
 		AffineTransform t = g.getTransform();
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
-		g.translate(at.getX(), at.getY() - pop.lane * LANE_PIXELS * size);
+		g.translate(at.getX(), at.getY() - pop.lane * (showText ? LANE_PIXELS : ICON_LANE_PIXELS) * size);
 		g.scale(scale * size, scale * size);
-		int textX = 4;
+		g.setFont(FontManager.getRunescapeBoldFont());
+		// Text on its own sits centred too.
+		int textX = -g.getFontMetrics().stringWidth(pop.text) / HALVES;
 		if (icon != null)
 		{
 			// An icon on its own sits centred; with text beside it, it moves left to make room.
@@ -780,10 +985,9 @@ class EffectsOverlay extends Overlay
 		}
 		if (showText)
 		{
-			g.setFont(FontManager.getRunescapeBoldFont());
 			g.setColor(Color.BLACK);
 			g.drawString(pop.text, textX + 1, 5);
-			g.setColor(Color.WHITE);
+			g.setColor(new Color(pop.rgb));
 			g.drawString(pop.text, textX, 4);
 		}
 		g.setTransform(t);

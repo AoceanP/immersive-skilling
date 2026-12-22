@@ -24,6 +24,7 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.core.Checks;
 
 /**
  * WHAT: The "special effects department" for places with their own looks: Shooting Stars, Forestry events,

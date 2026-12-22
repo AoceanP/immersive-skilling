@@ -483,6 +483,21 @@ enum Activity
 	}
 
 	/**
+	 * WHAT: Whether something chopped is stacked as a woodpile.
+	 * FUNCTION: Looks for log, bark or root in the name.
+	 * WHY: Long things stack; a Sulliuscep's caps go in a basket instead.
+	 * PRE: itemName may be null.
+	 * POST: Nothing changes.
+	 * RETURN: true for logs, bark and roots
+	 * THROWS: Nothing.
+	 */
+	static boolean isStacked(String itemName)
+	{
+		String name = itemName == null ? "" : itemName.toLowerCase(Locale.ROOT);
+		return name.contains("log") || name.endsWith(" bark") || name.endsWith(" root");
+	}
+
+	/**
 	 * WHAT: Whether cooked food came out burnt.
 	 * FUNCTION: startsWith("burnt ") on the lowercased name.
 	 * WHY: Burnt food gets a puff of dark smoke instead of the nice "cooked food lifts off" effect.

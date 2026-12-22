@@ -25,6 +25,14 @@
 package com.immersiveskilling;
 
 import com.google.inject.Provides;
+import com.immersiveskilling.kit.core.Checks;
+import com.immersiveskilling.kit.core.GameUnits;
+import com.immersiveskilling.kit.props.FlightFeel;
+import com.immersiveskilling.kit.props.Prop;
+import com.immersiveskilling.kit.props.PropGroup;
+import com.immersiveskilling.kit.props.PropPath;
+import com.immersiveskilling.kit.props.Props;
+import com.immersiveskilling.kit.props.Toss;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,16 +44,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.IntPredicate;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Actor;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.CollisionData;
-import net.runelite.api.CollisionDataFlag;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
@@ -60,6 +66,7 @@ import net.runelite.api.Tile;
 import net.runelite.api.TileItem;
 import net.runelite.api.TileObject;
 import net.runelite.api.WallObject;
+import net.runelite.api.WorldEntity;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
@@ -96,10 +103,13 @@ import org.slf4j.LoggerFactory;
  * FUNCTION: It works in four steps:
  * 1. onStatChanged() hears about XP drops, and onItemContainerChanged() hears about items arriving or leaving.
  * 2. match() pairs an XP drop with the item that came with it, and Activity.classify() works out what you did.
- * 3. play() shows the effect: logs pile up beside you, your catch flies into a basket, ore bounces out of the
- *    rock, bars come out of the furnace red-hot, runes burst from the altar, loot flies to you, and so on.
- * 4. Every tick, onGameTick() tidies up: it clears piles you walked away from, labels piles for hovering, covers
- *    items that went into a bag, and plays small effects while you keep working.
+ * 3. play() shows the effect: logs pile up beside you, your catch flies into a crate of ice, ore tumbles into a
+ *    sack, bars come out of the furnace red-hot, runes burst from the altar, loot flies to you, and so on.
+ * 4. Every tick, onGameTick() tidies up: it marks the piles you walked away from, labels piles for hovering,
+ *    covers items that went into a bag, and plays small effects while you keep working.
+ * What lands beside you is in Piles, where a pile goes is in SpotFinder, how things fly is in Flights and how they
+ * are painted is in ItemModels. The original look skips the paint, the containers and the HD effects, and nothing
+ * else.
  * Places with their own rules (Shooting Stars, Forestry, Volcanic Mine, Zalcano, Mastering Mixology, the
  * Hallowed Sepulchre and lucky finds) are spotted here, and their looks live in WorkplaceEffects.
  * WHY: Skilling is most of the game, and most of it has nothing to look at beyond an XP drop. This makes the work
@@ -125,20 +135,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.10.0";
+	static final String PLUGIN_VERSION = "1.11.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
 	static final int PENDING_TICKS = 2;
-	/** Piles clear when you're this far away (in tiles) and "Walk away" is chosen. Far enough to move
-	 * between the trees or rocks of one spot without losing their piles. */
-	static final int WALK_AWAY_TILES = 8;
 	/** How many ticks a resource you were working on is remembered after it runs out. */
 	private static final int SOURCE_TICKS = 6;
-	/** At most this many piles at once; a new one past it shrinks the oldest away. */
-	static final int MAX_PILES = 4;
-	/** Piles always clear when you're this far away (in tiles). */
-	static final int FAR_TILES = 20;
 	/** Ambient sparks and chips keep going this long (seconds) after the last item. */
 	static final double AMBIENT_SECONDS = 6;
 	/** In-between effects play at this share of the Effect amount, so they never outshine a real item. */
@@ -153,19 +156,143 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** Fishing makes a ripple every this many beats. */
 	static final int RIPPLE_EVERY_BEATS = 2;
 	/** One tile, in the game's local units. */
-	private static final int TILE_SIZE = Units.TILE_SIZE;
+	private static final int TILE_SIZE = GameUnits.TILE_SIZE;
 	/** Height of your hands, where items leave from and fly back into your pack. */
-	static final int HAND_HEIGHT = 80;
+	static final double HAND_HEIGHT = Flights.HAND_HEIGHT;
 	/** How far in front of you made items appear, in local units. */
 	static final int IN_FRONT = 80;
-	/** How long a finished item shows in front of you before it flies into your pack, in seconds. */
-	static final double SHOW_SECONDS = 1.15;
-	/** How long the flight into your pack takes, in seconds. */
-	static final double TO_PACK_SECONDS = 0.4;
-	/** On a boat the pile is packed this much closer, so a full pile still fits on your own tile. */
-	static final double BOAT_SPREAD = 0.8;
-	/** How far behind your feet a pile on a boat sits, in local units (a tile is 128). */
-	static final int BOAT_PILE_BACK = 16;
+	/** Where a source's size is kept, after its near side and its middle. */
+	private static final int SOURCE_SIZE = 4;
+	/** At most this many ingredients are seen going in. */
+	private static final int INGREDIENTS_SHOWN = 2;
+	/** At most this many runes burst out of an altar. */
+	private static final int RUNES_SHOWN = 6;
+	/** How many coins an alch throws. */
+	private static final int COINS_SHOWN = 5;
+	/** How long after a coin sets off it is swept up, in seconds. */
+	private static final double COIN_SECONDS = 1;
+	/** How much later each next coin is swept up, in seconds. */
+	private static final double COIN_GAP = 0.02;
+	/** How long a finished bar lies there cooling before you pick it up, in seconds. */
+	private static final double BAR_LIES_SECONDS = 1.9;
+	/** The same for something you smithed. */
+	private static final double ANVIL_LIES_SECONDS = 2.4;
+	/** Where a log lands in a fire. */
+	private static final double FIRE_HEIGHT = 15;
+	/** Where a bone lands on an altar. */
+	private static final double ALTAR_HEIGHT = 65;
+	/** Where a plank lands in what you build. */
+	private static final double BUILD_HEIGHT = 30;
+	/** Where a crate lands on a table. */
+	private static final double TABLE_HEIGHT = 60;
+	/** Where loot leaves a pocket or a stall. */
+	private static final double LOOT_HEIGHT = 90;
+	/** Where a catch leaves its trap. */
+	private static final double TRAP_HEIGHT = 30;
+	/** Where a find leaves the salvage. */
+	private static final double SORT_HEIGHT = 55;
+	/** Where a bone you bury starts. */
+	private static final double GRAVE_HEIGHT = 12;
+	/** Where it ends, under the ground. */
+	private static final double GRAVE_DEPTH = -30;
+	/** How long that takes, in seconds. */
+	private static final double BURY_SECONDS = 0.9;
+	/** Where an alch takes your item. */
+	private static final double ALCH_LOW = 120;
+	/** Where the alch lets it go. */
+	private static final double ALCH_HIGH = 150;
+	/** How long that takes, in seconds. */
+	private static final double ALCH_SECONDS = 0.35;
+	/** Where any other spell takes your item. */
+	private static final double SPELL_LOW = 110;
+	/** Where that spell lets it go. */
+	private static final double SPELL_HIGH = 135;
+	/** How long that takes, in seconds. */
+	private static final double SPELL_SECONDS = 0.25;
+	/** Where what a spell made shows up. */
+	private static final double CAST_HEIGHT = 100;
+	/** How long after the spell it shows up, in seconds. */
+	private static final double CAST_DELAY = 0.2;
+	/** How long a superheated bar takes to cool, in seconds. */
+	private static final double CAST_COOL_SECONDS = 0.8;
+	/** Where an alch's coins start. */
+	private static final double COIN_HEIGHT = 140;
+	/** How much higher they go. */
+	private static final double COIN_PEAK = 40;
+	/** How far away they land. */
+	private static final double COIN_REACH = 45;
+	/** How much further every other coin lands. */
+	private static final double COIN_REACH_MORE = 25;
+	/** When the first coin sets off, in seconds after the spell. */
+	private static final double COIN_DELAY = 0.25;
+	/** How much later each next coin sets off, in seconds. */
+	private static final double COIN_SETS_OFF = 0.04;
+	/** How far round the circle the first coin is, in radians. */
+	private static final double COIN_TURN = 0.4;
+	/** At most this many of one hand-in are seen. */
+	private static final int TOSS_SHOWN = 3;
+	/** The time between them, in seconds. */
+	private static final double TOSS_GAP = 0.08;
+	/** How far something you smithed drops onto the anvil. */
+	private static final double ANVIL_DROP = 20;
+	/** How often something turns round in a second as a spell takes it. */
+	private static final double SPELL_TURNS = 0.45;
+	/** Where a log comes out of the tree. */
+	private static final double TRUNK_HEIGHT = 90;
+	/** How high a log is thrown. */
+	private static final double TRUNK_PEAK = 60;
+	/** Where a catch comes out of the water. */
+	private static final double WATER_HEIGHT = 10;
+	/** How high a catch leaps. */
+	private static final double WATER_PEAK = 130;
+	/** Where ore comes out of the rock. */
+	private static final double ROCK_HEIGHT = 45;
+	/** How high ore is thrown. */
+	private static final double ROCK_PEAK = 60;
+	/** Where a harvest comes out of the patch. */
+	private static final double PATCH_HEIGHT = 15;
+	/** How high a harvest is thrown. */
+	private static final double PATCH_PEAK = 80;
+	/** How high salvage swings from the hook. */
+	private static final double HOOK_PEAK = 45;
+	/** How high something you made at a station is thrown. */
+	private static final double STATION_PEAK = 40;
+	/** How high something you made in your hands is thrown. */
+	private static final double MADE_PEAK = 50;
+	/** How high your hands work on something you make. */
+	private static final double WORK_HEIGHT = 55;
+	/** How high they work at a bench. */
+	private static final double BENCH_HEIGHT = 60;
+	/** Where the mouth of a furnace is. */
+	private static final double MOUTH_HEIGHT = 40;
+	/** How far a bar slides out of the furnace, as a share of the way to you. */
+	private static final double BAR_SLIDES = 0.45;
+	/** How high the bar hops as it does. */
+	private static final double BAR_PEAK = 25;
+	/** Something from the fire or the anvil glows this long before it starts to cool, in seconds. */
+	private static final double HOT_SECONDS = 0.4;
+	/** Where salvage breaks the surface, over the height of the sea's own tile. */
+	private static final double SEA_HEIGHT = 2;
+	/** How high the hook lifts it before it swings over the deck. */
+	private static final double HOOK_HEIGHT = 120;
+	/** How far out a catch comes from when its spot can't be told on a boat, in tiles. */
+	private static final double SEA_TILES = 2;
+	/** How far apart the spots are that show how a boat lies: a few tiles, so whole numbers are close enough. */
+	private static final int BOAT_STEP = 512;
+	/** How high over an item its rare moment plays. */
+	private static final double RARE_LIFT = 12;
+	/** The same when the item isn't lying on a pile. */
+	private static final double RARE_HEIGHT = 60;
+	/** A rare find's pop shows this long after it landed, in seconds. */
+	private static final double RARE_POP_DELAY = 0.1;
+	/** The first goal's pop waits this long, until the rare find's own is gone, in seconds. */
+	private static final double GOAL_POP_DELAY = 2.1;
+	/** Each next goal pops up this much later, in seconds. */
+	private static final double GOAL_POP_GAP = 1.2;
+	/** A swing this close to an item's own effect belongs to it, so it doesn't play again. */
+	private static final double SAME_HIT_SECONDS = 0.35;
+	/** A frame never counts for more than this, in seconds, however long the game stood still. */
+	private static final double LONGEST_FRAME = 0.1;
 	/** Skills whose items can go straight into a log basket, fish barrel or bag. */
 	private static final List<Skill> BAG_SKILLS = Arrays.asList(Skill.WOODCUTTING, Skill.FISHING, Skill.MINING);
 
@@ -209,7 +336,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** How far (tiles) a Sepulchre coffin can be when you loot it. */
 	static final int COFFIN_REACH = 1;
 	/** How long (seconds) toss() takes to land, so an impact can play as the item arrives. */
-	static final double TOSS_LANDS = 0.45;
+	static final double TOSS_LANDS = Flights.THROW_SECONDS;
 
 	// ---- Lucky finds and in-between effects ----
 
@@ -218,6 +345,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * {face x, face y, middle x, middle y, size}. A falling nest uses the middle so leaves drop from the tree's centre.
 	 */
 	static final int SEEN_MID_X = 2;
+	/** The same for its y. */
 	static final int SEEN_MID_Y = 3;
 	/**
 	 * What getAnimation() gives when you're standing still. Used to tell "you're mid-swing" from "you stopped", so the
@@ -242,7 +370,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** In-between effects fall back to every this many ticks when no swing is seen. */
 	static final int FALLBACK_TICKS = 2;
 	/** How far, in local units, the remembered trap may be: WORK_REACH tiles each way, corner to corner. */
-	static final double TRAP_REACH_UNITS = Math.hypot(WORK_REACH, WORK_REACH) * Units.TILE_SIZE;
+	static final double TRAP_REACH_UNITS = Math.hypot(WORK_REACH, WORK_REACH) * GameUnits.TILE_SIZE;
 	/** A pop with no item icon. */
 	static final int NO_ITEM = -1;
 	/** A nest counts as yours if it lands this many ticks after your Woodcutting XP or sooner. */
@@ -338,10 +466,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 	// The last item each gathering skill gave you, for when the next one goes into a bag instead.
 	private final Map<Skill, Integer> lastItem = new EnumMap<>(Skill.class);
 
-	// A pile (or basket) beside each resource you've gathered from, and the one added to last.
-	private final List<Pile> piles = new ArrayList<>();
-	private Pile lastPile;
-	private int nextPileId;
+	// The items' models, the ones that fly, the piles beside you, and what each skill plays. Made in startUp().
+	private ItemModels models;
+	private FlyingItems flying;
+	private Piles piles;
+	private SkillEffects effects;
+	// What play() is showing right now: how many items, the rare find they are (or null), and where the one that
+	// went to a pile will land (or null).
+	private int batchNow = 1;
+	private RareTier rareNow;
+	private Piles.Landing sentNow;
+	// The colour of the ore you mined last, for the chips of the next swings.
+	private int oreRgb = SkillEffects.vivid(null);
+	// What the chat said each skill gave you last: the item (or -1 for one it doesn't know) and the tick.
+	private final Map<Skill, int[]> chatItem = new EnumMap<>(Skill.class);
+	// When the last frame was, and the look the last one was drawn in (null before the first).
+	private double lastFrame;
+	private Boolean lookShown;
 
 	// The last activity, for ambient effects while you keep working.
 	private Activity lastActivity;
@@ -406,6 +547,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private int forestryDemo;
 	private int minigameDemo;
 	private int luckyDemo;
+	private int rareDemo;
 	// The spot you're working for the in-between effect: its kind (or null), where it is, a star's size, and when
 	// it last gave XP.
 	private WorkplaceEffects.Ambient ambientKind;
@@ -461,52 +603,144 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: One pile beside a tree, rock, fishing spot or patch.
-	 * FUNCTION: count goes up as items land, lastUsed is checked for fading, and key ties it to one resource.
-	 * WHY: Each tree, rock, fishing spot and patch keeps its own pile, so the plugin keeps a short list of them.
-	 * PRE: Not applicable.
+	 * WHAT: What happens around the piles: landings, rare moments, the imp, and where a new pile goes.
+	 * FUNCTION: Piles calls it as those things come up.
+	 * WHY: Piles only moves things. What you see and where there's room depend on the game and your settings.
+	 * PRE: Called on the client thread.
 	 * POST: Not applicable.
 	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
+	 * THROWS: Nothing of its own.
 	 */
-	private static final class Pile
+	private final class PileEvents implements Piles.Listener
 	{
-		final int id;
-		final Activity activity;
-		final String key;
-		final double x;
-		final double y;
-		final int plane;
-		final int view;
-		final int yaw;
-		// How spread out it is: 1 on land, closer on a boat.
-		final double spread;
-		int count;
-		double lastUsed;
-		// The last item that landed on it, for the hover label.
-		String name = "";
-
 		/**
-		 * WHAT: Records a new, empty pile.
-		 * FUNCTION: It stores where the pile is, which way it faces and how spread out it is, starting empty.
-		 * WHY: Made by newPile() when the first item from a resource arrives.
-		 * PRE: id is unique; (x, y) are local units; yaw is the game's 0-2047 turn; spread is 1 on land and smaller
-		 * on a boat.
-		 * POST: The pile exists with a count of 0.
-		 * RETURN: Nothing (a constructor).
+		 * WHAT: Notes the item that just set off to a pile.
+		 * FUNCTION: play() reads it for the pop. The rarest find also gets a star that falls ahead of it.
+		 * WHY: Its moment waits until it lands.
+		 * PRE: landing isn't null.
+		 * POST: sentNow is that landing.
+		 * RETURN: Nothing.
 		 * THROWS: Nothing.
 		 */
-		Pile(int id, Activity activity, String key, double x, double y, int plane, int view, int yaw, double spread)
+		@Override
+		public void launched(Piles.Landing landing)
 		{
-			this.id = id;
-			this.activity = activity;
-			this.key = key;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-			this.view = view;
-			this.yaw = yaw;
-			this.spread = spread;
+			sentNow = landing;
+			if (landing.item.tier == RareTier.CELESTIAL && config.hdLook())
+			{
+				later.add(new Later(landing.time - RareMoments.COMET_SECONDS, () ->
+				{
+					if (piles.all().contains(landing.pile))
+					{
+						overlay.getMoments().comet(landing.at);
+					}
+				}));
+			}
+		}
+
+		/**
+		 * WHAT: Plays what an item's landing looks like.
+		 * FUNCTION: In the HD look its material's own effect, if that skill's effects are on, and a rare find's
+		 * moment on top.
+		 * WHY: A log should thud and a fish should splash.
+		 * PRE: landing isn't null.
+		 * POST: Effects may be playing.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
+		@Override
+		public void landed(Piles.Landing landing)
+		{
+			if (!config.enabled() || paused)
+			{
+				return;
+			}
+			Arrival item = landing.item;
+			double amount = config.amount().getScale();
+			if (config.hdLook() && effectsOn(item.activity))
+			{
+				LandingEffects.play(overlay.getHd(), Stuff.of(item.activity, item.name), item.name,
+					models.colours(item.itemId), landing.pile.holder == Holder.ICE_CRATE, landing.at, amount);
+			}
+			if (item.tier != null && config.hdLook())
+			{
+				overlay.getMoments().play(item.tier, Spots.of(landing.at[0], landing.at[1],
+					landing.at[2] + RARE_LIFT), amount);
+			}
+		}
+
+		/**
+		 * WHAT: Sends the imp for a pile you left, if you want it.
+		 * FUNCTION: It drops onto the top of the pile. A pile that's going because nobody used it, or because you
+		 * opened the bank, gets no imp.
+		 * WHY: Issue #11.
+		 * PRE: pile isn't null.
+		 * POST: The imp may be on its way.
+		 * RETURN: how long the pile should wait for it, in seconds; 0 without the imp
+		 * THROWS: Nothing.
+		 */
+		@Override
+		public double leaving(Pile pile)
+		{
+			double fadeAfter = config.pileFade().getMinutes() * 60.0;
+			boolean faded = fadeAfter > 0 && seconds() - pile.lastUsed > fadeAfter;
+			Player player = client.getLocalPlayer();
+			LocalPoint at = player == null ? null : player.getLocalLocation();
+			if (!config.impCollector() || faded || pile.isDone || at == null)
+			{
+				return 0;
+			}
+			double top = 0;
+			for (Pile.Resting each : pile.resting)
+			{
+				top = Math.max(top, each.at[2] + each.top);
+			}
+			return impCollect(pile.x, pile.y, top, pile.plane, at) ? Flights.IMP_LANDS : 0;
+		}
+
+		/**
+		 * WHAT: Where a new pile goes.
+		 * FUNCTION: Asks SpotFinder: the land rule on land, and the deck rule on a boat.
+		 * WHY: A pile must never stand in a wall, a tree, a doorway or the sea.
+		 * PRE: taken has the tiles of the other piles here.
+		 * POST: Nothing changes.
+		 * RETURN: the tile {x, y}, or null for a small one at your heels
+		 * THROWS: IllegalStateException, naming the id, if the game can't read an object this looks at.
+		 */
+		@Override
+		public int[] spotFor(Arrival item, Set<Long> taken)
+		{
+			Player player = client.getLocalPlayer();
+			LocalPoint at = player == null ? null : player.getLocalLocation();
+			if (at == null)
+			{
+				return null;
+			}
+			double half = Math.max(item.workSize, 1) / 2.0;
+			double[] work = Spots.of(item.work[0] / TILE_SIZE, item.work[1] / TILE_SIZE, half, half);
+			SceneGround ground = new SceneGround(client, viewOf(player), at, ImmersiveSkillingPlugin.this::shownForm,
+				work);
+			if (!ground.isMapped())
+			{
+				return null;
+			}
+			int px = at.getSceneX();
+			int py = at.getSceneY();
+			if (!onBoat())
+			{
+				return SpotFinder.onLand(ground, px, py, work, ground.toCamera(), taken);
+			}
+			double[] face = facing();
+			int nearX = (int) Math.floor(work[0]);
+			int nearY = (int) Math.floor(work[1]);
+			if (item.activity == Activity.FISHING)
+			{
+				// The spot can be far out. What counts is the side of the boat it's on.
+				nearX = px + Integer.signum(nearX - px);
+				nearY = py + Integer.signum(nearY - py);
+			}
+			return SpotFinder.onDeck(ground.onDeckOnly(), px, py, (int) Math.round(face[0]), (int) Math.round(face[1]),
+				nearX, nearY, taken);
 		}
 	}
 
@@ -659,7 +893,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		safely("movePopSize", this::movePopSize);
 		props = new Props(client);
+		models = new ItemModels(client);
+		flying = new FlyingItems(props, models);
+		piles = new Piles(props, models, new PileEvents());
+		effects = new SkillEffects(overlay.getParticles(), overlay.getHd());
 		overlay.clear();
+		lookShown = null;
+		syncLook();
 		workplace = new WorkplaceEffects(overlay.getParticles());
 		overlayManager.add(overlay);
 		panel = new ImmersiveSkillingPanel(this, config, configManager);
@@ -759,11 +999,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 			clientToolbar.removeNavigation(navButton);
 		}
 		Props toClear = props;
+		Piles toForget = piles;
+		ItemModels toEmpty = models;
 		onClientThread("shutDown", () ->
 		{
 			if (toClear != null)
 			{
 				toClear.shutDown();
+				toForget.forget();
+				toEmpty.clear();
 			}
 			overlay.clear();
 			pending.clear();
@@ -803,8 +1047,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 		matchedXp.clear();
 		checkedXp.clear();
 		pending.clear();
-		piles.clear();
-		lastPile = null;
+		chatItem.clear();
+		if (piles != null)
+		{
+			piles.forget();
+		}
 		lastActivity = null;
 		status = "";
 		hint = "";
@@ -1158,11 +1405,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The plugin's once-a-tick housekeeping.
-	 * FUNCTION: It drops old pending items and gear swaps and runs match(true). Then, for each pile, if you're more
-	 * than WALK_AWAY_TILES away, on another floor, or it faded, it's cleared, and impCollect() runs first if the
-	 * imp is on. After that: labelPiles(), watchSource(), syncRareLog(), copying groundRings into the particles,
-	 * bagFallback(), herbSackFallback(), ambient(), starCheck(), rainbowCheck(), workplaceAmbient() and
-	 * rememberTrap().
+	 * FUNCTION: It drops old pending items and gear swaps and runs match(true). Then piles.watch() checks whether you
+	 * left a pile. After that: labelPiles(), watchSource(), syncRareLog(), syncLook(), bagFallback(),
+	 * herbSackFallback(), ambient(), starCheck(), rainbowCheck(), workplaceAmbient() and rememberTrap().
 	 * WHY: Some things can't be done the moment an event arrives: they need a moment to settle, or they're about
 	 * where you are now rather than what just happened.
 	 * PRE: Client thread.
@@ -1190,40 +1435,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 			LocalPoint at = player.getLocalLocation();
 			boolean walkAway = config.clearWhen() == ImmersiveSkillingConfig.ClearWhen.WALK_AWAY;
 			double fadeAfter = config.pileFade().getMinutes() * 60.0;
-			double clock = seconds();
-			Iterator<Pile> each = piles.iterator();
-			while (each.hasNext())
-			{
-				Pile pile = each.next();
-				double dist = Math.hypot(at.getX() - pile.x, at.getY() - pile.y) / TILE_SIZE;
-				// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
-				boolean faded = fadeAfter > 0 && clock - pile.lastUsed > fadeAfter;
-				if ((walkAway && dist > WALK_AWAY_TILES) || dist > FAR_TILES || wv.getPlane() != pile.plane
-					|| wv.getId() != pile.view
-					|| faded)
-				{
-					boolean imp = config.impCollector() && !faded && wv.getPlane() == pile.plane
-						&& wv.getId() == pile.view
-						&& dist <= FAR_TILES;
-					if (imp)
-					{
-						impCollect(pile.x, pile.y, pile.plane, at);
-					}
-					// With the imp, the pile waits a moment so it's taken as the imp lands.
-					props.dissolvePile(pile.id, seconds() + (imp ? 0.45 : 0));
-					each.remove();
-					if (pile == lastPile)
-					{
-						lastPile = null;
-						statusCount = 0;
-						refreshPanel();
-					}
-				}
-			}
+			// Boarding or leaving a boat moves you to another worldview, so the pile can't follow.
+			piles.watch(at.getX(), at.getY(), wv.getPlane(), wv.getId(), walkAway, fadeAfter, seconds());
 			labelPiles(wv);
 			watchSource(player, at, tick);
 			syncRareLog();
-			overlay.getParticles().rings = config.groundRings();
+			syncLook();
 			bagFallback(player, tick);
 			herbSackFallback(player, tick);
 			ambient(player, tick);
@@ -1267,9 +1484,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * item was matchedXp, it was a hand-in, you're atTempoross(), or player.getAnimation() == -1 (you stopped).
 	 * Woodcutting and Mining XP are also skipped when nothing you could chop or mine is beside you, such as a
 	 * Forestry hand-in or Motherlode Mine ore reaching the sack while you fix a strut.
-	 * With no remembered item it sets a hint. For trees and rocks, itemHere() picks the right item for where you
-	 * are, and fishHere() picks the fish for the spot you're fishing (none for a trawling net). Then play() runs
-	 * with that item, or with -1 for effects only.
+	 * The item is the one the chat just named (chatItem). Without that, itemHere() picks the right one for the tree or
+	 * rock you're at, and fishHere() the fish for the spot you're fishing (none for a trawling net). With nothing to
+	 * go by it sets a hint. Then play() runs with that item, or with -1 for effects only.
 	 * WHY: With a log basket, fish barrel or bag open, the item goes straight in, so there's no inventory change to
 	 * match. Without this, those players saw no effects at all.
 	 * PRE: Client thread; called every tick.
@@ -1308,7 +1525,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				continue;
 			}
-			if (itemId == null || itemId <= 0)
+			int[] said = chatItem.get(skill);
+			boolean told = said != null && Math.abs(said[1] - xp) <= MATCH_TICKS;
+			if (!told && (itemId == null || itemId <= 0))
 			{
 				// Nothing to replay yet: say why in the panel rather than showing nothing at all.
 				if (carriesBag(skill))
@@ -1319,8 +1538,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			Activity activity = skill == Skill.WOODCUTTING ? Activity.WOODCUTTING
 				: skill == Skill.FISHING ? Activity.FISHING : Activity.MINING;
-			itemId = skill == Skill.FISHING ? fishHere(player, trawling, itemId)
-				: itemHere(skill, activity, player.getLocalLocation(), itemId);
+			// The chat names what you got, whatever it went into; a name CatchLines doesn't know plays effects only.
+			// Without that line, it's what this place gave before.
+			itemId = told ? Integer.valueOf(said[0])
+				: skill == Skill.FISHING ? Integer.valueOf(fishHere(player, trawling, itemId))
+				: Integer.valueOf(itemHere(skill, activity, player.getLocalLocation(), itemId));
 			// A resource that never gave you an item still gets its chips or dust, just no item.
 			play(activity, itemId, itemId > 0 ? itemName(itemId) : null, Collections.emptyList(), null, 1);
 		}
@@ -1330,8 +1552,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Which item the tree or rock you're at gives.
 	 * FUNCTION: here is the name of the tree or rock you're at (or were just at). resourceItem.get(here) is what it
 	 * gave you earlier. For trees, Activity.logsFor(here) knows the logs by name. If the last item came from a
-	 * different resource it returns -1, so you never see the wrong item; if it isn't known where that item came
-	 * from, it falls back to remembered.
+	 * different resource, or it isn't known where it came from, it returns -1, so you never see the wrong item.
 	 * WHY: Replaying the last item you had showed teak logs at a redwood (issue #18) and coal at a Sunstone
 	 * rock (issue #17).
 	 * PRE: Client thread. remembered is the last item that skill gave you.
@@ -1345,8 +1566,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			: sourceActivity == activity && client.getTickCount() - sourceTick <= SOURCE_TICKS ? sourceName : null;
 		if (here == null)
 		{
-			// Can't tell where you are: the last item is the best guess.
-			return remembered;
+			// Can't tell where you are, so nothing is shown rather than a guess.
+			return -1;
 		}
 		Integer known = resourceItem.get(here);
 		if (known != null)
@@ -1358,21 +1579,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return logs;
 		}
-		String from = itemSource.get(skill);
-		if (from == null)
-		{
-			// Remembered from before you logged in, so its resource isn't known. Any tree that gives logs was
-			// matched by logsFor() above, so this one gives something else (a Sulliuscep, issue #21): show no item.
-			return skill == Skill.WOODCUTTING ? -1 : remembered;
-		}
-		return from.equals(here) ? remembered : -1;
+		// An item from before you logged in has no known source, so it doesn't count either: any tree that gives logs
+		// was matched by logsFor() above, and this one gives something else (a Sulliuscep, issue #21).
+		return here.equals(itemSource.get(skill)) ? remembered : -1;
 	}
 
 	/**
 	 * WHAT: Which fish the spot you're fishing gives, for a fish barrel.
 	 * FUNCTION: A trawling net returns -1, since its catch is unknown. Otherwise spotFish.get() looks up the NPC id
 	 * of the spot you're interacting with. If that spot gave nothing yet, remembered is used only when the last
-	 * fish came from this same spot, or when where it came from isn't known (it was saved before you logged in).
+	 * fish came from this same spot.
 	 * WHY: Replaying the last fish showed a Karambwan while trawling and Karambwanji at a Karambwan spot (issue #20).
 	 * PRE: Client thread. remembered is the last fish Fishing gave you.
 	 * POST: Nothing changes.
@@ -1395,7 +1611,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			return known;
 		}
-		return lastFishSpot < 0 || lastFishSpot == spot ? remembered : -1;
+		return lastFishSpot == spot ? remembered : -1;
 	}
 
 	/**
@@ -1451,8 +1667,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Runs due jobs, moves every prop and watches for swings, once a frame.
-	 * FUNCTION: It collects every Later whose time has come, runs them, then props.update(now) moves every prop, and
-	 * swingWatch() checks whether a swing just landed.
+	 * FUNCTION: It collects every Later whose time has come and runs them. movePiles() plays the landings that are due
+	 * and clears the piles you left, props.update(now) moves every prop, and swingWatch() checks for a swing
+	 * that just landed.
 	 * WHY: Props move every frame, not every tick, so they glide smoothly. Running jobs here means a delayed effect
 	 * (such as the imp's second puff) starts on the right frame.
 	 * PRE: Client thread.
@@ -1480,6 +1697,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					}
 				}
 				run.forEach(Runnable::run);
+				movePiles(now);
 				props.update(now);
 				swingWatch();
 			}
@@ -1488,10 +1706,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Clears piles when you open the bank.
-	 * FUNCTION: When the bank (BANKMAIN) opens and piles don't only clear at logout, clearPile() runs.
+	 * FUNCTION: When the bank (BANKMAIN) opens and piles don't only clear at logout, piles.leaveAll() runs.
 	 * WHY: Banking usually means you're done with what you gathered, so the piles tidy themselves up.
 	 * PRE: Client thread.
-	 * POST: Piles may start shrinking away.
+	 * POST: Piles may go in a moment.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
@@ -1503,7 +1721,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			if (event.getGroupId() == InterfaceID.BANKMAIN
 				&& config.clearWhen() != ImmersiveSkillingConfig.ClearWhen.LOGOUT)
 			{
-				clearPile();
+				piles.leaveAll(seconds());
 			}
 		});
 	}
@@ -1512,7 +1730,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Reacts to a setting changing.
 	 * FUNCTION: It ignores other plugins' settings. showPanel adds or removes the sidebar button. Turning effects
 	 * off, or changing a pile setting, calls clearPile() on the client thread, and turning effects off also calls
-	 * clearAll(). Then refreshPanel().
+	 * clearAll(). syncLook() puts a new look, pile size or Effect amount to use. Then refreshPanel().
 	 * WHY: Settings can change from the panel, RuneLite's settings or another device, and the world should
 	 * match straight away.
 	 * PRE: Any thread; world changes hop to the client thread.
@@ -1550,6 +1768,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				onClientThread("clearAll", this::clearAll);
 			}
+			onClientThread("syncLook", this::syncLook);
 			refreshPanel();
 		});
 	}
@@ -2064,10 +2283,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Plays the whole effect for one item. Every effect starts here.
 	 * FUNCTION: It stops if effects are off, paused, or you're not in the world. fx and fy are the way you face,
-	 * from getCurrentOrientation(). rollRare() rolls for a rare moment, and source() finds where the item really
+	 * from getCurrentOrientation(). rollRare() rolls for a rare find, and source() finds where the item really
 	 * comes from (the trunk, the rock face, the fishing spot). A switch on the activity plays its effect, for
 	 * example WOODCUTTING bursts CHIP and calls addToPile(). Gathering effects skip the pile when itemId is -1.
-	 * Then the pop shows, rareFlourish() plays if it was rare, and updateStatus() tells the panel.
+	 * Then the pop shows, rareFound() plays if it was rare, and updateStatus() tells the panel.
 	 * WHY: Every effect starts here, whether it came from a real item, a bag, a herb sack or a Preview button, so
 	 * they all behave the same way.
 	 * PRE: Client thread. itemId is the item, or -1 for none; itemName may be null when there is no item. lost holds
@@ -2092,19 +2311,21 @@ public class ImmersiveSkillingPlugin extends Plugin
 		overlay.setView(wv.getId(), plane);
 		props.setView(wv.getId());
 		LocalPoint at = player.getLocalLocation();
-		double angle = player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
+		double angle = player.getCurrentOrientation() * Math.PI * 2 / GameUnits.FULL_TURN;
 		double fx = -Math.sin(angle);
 		double fy = -Math.cos(angle);
 		double tx = at.getX() + fx * TILE_SIZE;
 		double ty = at.getY() + fy * TILE_SIZE;
 		double now = seconds();
 		double amount = config.amount().getScale();
-		Particles particles = overlay.getParticles();
 
 		setHint("");
-		// Now and then a rare moment: the item turns gold and a flourish of light plays.
-		boolean rare = (itemId > 0 || itemName != null) && rollRare();
-		props.setGolden(rare);
+		// Now and then a rare find: the item is made of gold, crystal or a star, and has its own moment.
+		RareTier rare = itemId > 0 || itemName != null ? rollRare() : null;
+		rareNow = rare;
+		flying.setRare(rare);
+		batchNow = Math.max(1, quantity);
+		sentNow = null;
 		lastActivity = activity;
 		lastActivityTime = now;
 		targetX = station != null ? station.getX() : tx;
@@ -2118,6 +2339,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			targetX = src[0];
 			targetY = src[1];
 		}
+		// The way the chips fly: from where you hit it, toward you.
+		double heading = Math.atan2(at.getY() - src[1], at.getX() - src[0]);
 		String popText = popText(activity, quantity, itemName);
 
 		switch (activity)
@@ -2126,43 +2349,39 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.woodChips())
 				{
 					// Chips fly off the trunk where your axe bites; leaves fall from the canopy.
-					particles.burst(Particles.Kind.CHIP, src[0], src[1], 70, 10, amount);
-					particles.burst(Particles.Kind.FALLING_LEAF, src[2], src[3], 230, 3, amount);
+					effects.chop(src, heading, amount);
 				}
 				if (config.logPile() && itemId > 0)
 				{
 					// The log drops from the trunk and tumbles onto the pile.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
-						90, 60, now);
+					addToPile(activity, itemId, at, Spots.of(src[0], src[1], TRUNK_HEIGHT), TRUNK_PEAK, src, plane,
+						now);
 				}
 				break;
 			case FISHING:
 				if (config.splashes())
 				{
 					// The catch leaps out of the fishing spot itself, with a splash and rings.
-					particles.burst(Particles.Kind.DROPLET, src[0], src[1], 0, 12, amount);
-					particles.single(Particles.Kind.RIPPLE, src[0], src[1], 0, 0xDCF0FF, 70, 1.0);
-					particles.single(Particles.Kind.RIPPLE, src[0], src[1], 0, 0xDCF0FF, 120, 1.4);
+					effects.splash(src[0], src[1], heading, itemId > 0 && !config.catchBasket(), amount);
 				}
 				if (config.catchBasket() && itemId > 0)
 				{
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
-						10, 130, now);
+					addToPile(activity, itemId, at, Spots.of(src[0], src[1], WATER_HEIGHT), WATER_PEAK, src, plane,
+						now);
 				}
 				break;
 			case MINING:
+				oreRgb = SkillEffects.vivid(itemId > 0 ? models.colours(itemId) : null);
 				if (config.dustSparks())
 				{
 					// The rock face takes the hit: dust, sparks and chips fly from it.
-					particles.burst(Particles.Kind.DUST, src[0], src[1], 50, 6, amount);
-					particles.burst(Particles.Kind.SPARK, src[0], src[1], 60, 10, amount);
-					particles.burst(Particles.Kind.STONE, src[0], src[1], 55, 6, amount);
+					effects.mine(src[0], src[1], heading, oreRgb, itemId > 0 && !config.oreChunks(), amount);
 				}
 				if (config.oreChunks() && itemId > 0)
 				{
 					// The ore breaks off the face and bounces onto the heap.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
-						45, 60, now);
+					addToPile(activity, itemId, at, Spots.of(src[0], src[1], ROCK_HEIGHT), ROCK_PEAK, src, plane,
+						now);
 				}
 				break;
 			case SMELTING:
@@ -2171,10 +2390,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 			case SMITHING:
 			{
 				// The bars go from your pack onto the anvil, then the item takes shape on it.
-				double d = ingredients(config.smithIngredients(), lost, at, station != null ? station.getX() : tx,
+				double wait = ingredients(config.smithIngredients(), lost, at, station != null ? station.getX() : tx,
 					station != null ? station.getY() : ty,
 					station != null ? 75 : 45, plane, now);
-				smith(itemId, station, tx, ty, plane, now + d, amount);
+				smith(itemId, station, tx, ty, plane, now + wait, amount);
 			}
 				break;
 			case FIREMAKING:
@@ -2217,13 +2436,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 			case FARMING:
 				if (config.soilPuffs())
 				{
-					particles.burst(Particles.Kind.SOIL, src[0], src[1], 10, 10, amount);
+					overlay.getParticles().burst(Particles.Kind.SOIL, src[0], src[1], 10, 10, amount);
 				}
 				if (config.harvestPile() && itemId > 0)
 				{
 					// Pulled out of the patch, it pops up and drops onto the heap.
-					addToPile(activity, itemId, at, fx, fy, plane, src[0], src[1], src[2], src[3], (int) src[4],
-						15, 80, now);
+					addToPile(activity, itemId, at, Spots.of(src[0], src[1], PATCH_HEIGHT), PATCH_PEAK, src, plane,
+						now);
 				}
 				break;
 			case HUNTER:
@@ -2247,174 +2466,45 @@ public class ImmersiveSkillingPlugin extends Plugin
 			boolean overYou = activity == Activity.THIEVING || activity == Activity.ALCHING
 				|| activity == Activity.HUNTER
 				|| activity == Activity.SPELLCASTING;
-			boolean onPile = lastPile != null && lastPile.activity == activity && lastPile.lastUsed == now;
-			double popX = onPile ? lastPile.x : overYou ? at.getX() : targetX;
-			double popY = onPile ? lastPile.y : overYou ? at.getY() : targetY;
+			double popX = sentNow != null ? sentNow.pile.x : overYou ? at.getX() : targetX;
+			double popY = sentNow != null ? sentNow.pile.y : overYou ? at.getY() : targetY;
 			overlay.addPop(new EffectsOverlay.Pop(itemId, popText, popX, popY, plane, now));
 		}
-		props.setGolden(false);
-		if (rare)
+		flying.setRare(null);
+		if (rare != null)
 		{
-			rareFlourish(activity, itemName, at, plane, now, amount);
+			rareFound(rare, activity, itemName, at, plane, now, amount);
 		}
+		rareNow = null;
 		updateStatus(activity);
 	}
 
 	/**
-	 * WHAT: Adds an item to its resource's pile.
-	 * FUNCTION: pileKey() finds this resource's pile, or newPile() starts one. The shape is BASKET for fish, STACK
-	 * for logs and HEAP for everything else, and PileLayout.slot() gives the next spot. PileLayout.turn() turns
-	 * that spot to face the pile's way, the same way the item's model turns. If the pile is full, the item lands
-	 * on top and sinks in (it expires). props.nudgePile() makes the others hop, and props.launch(..., true, ...)
-	 * throws the item on with a bounce.
-	 * WHY: Each resource keeps its own pile, and watching it grow is the most satisfying part of gathering.
-	 * PRE: Client thread. (fromX, fromY, fromZ) is where the item starts; (midX, midY) and size describe the
-	 * resource (size 0 when there isn't one); peak is how high it arcs; now is the time in seconds.
-	 * POST: The item flies onto its pile; the pile's count, name and last-used time are updated.
+	 * WHAT: Sends an item to the pile for where you're working.
+	 * FUNCTION: Describes it as an Arrival: the item, how many, the rare find it is, where it comes from and what
+	 * you're working on. Piles does the rest. It uses the pile you have there, or puts down a new one.
+	 * WHY: A pile that grows as you work is the heart of the plugin.
+	 * PRE: Client thread. from is {x, y, z}. src is {near side x, y, middle x, y, size}, with size 0 when nothing
+	 * was found and you work on the spot in front of you.
+	 * POST: The item is on its way and sentNow says where it lands, unless it has no model.
 	 * RETURN: Nothing.
 	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
-	private void addToPile(Activity activity, int itemId, LocalPoint at, double fx, double fy, int plane,
-		double fromX, double fromY, double midX, double midY, int size, double fromZ, double peak, double now)
+	private void addToPile(Activity activity, int itemId, LocalPoint at, double[] from, double peak, double[] src,
+		int plane, double now)
 	{
-		int cap = config.pileSize().getCount();
-		boolean boat = onBoat();
-		String key = pileKey(activity, boat, size, midX, midY, plane, props.getView());
-		Pile pile = null;
-		for (Pile each : piles)
+		boolean found = src[SOURCE_SIZE] > 0;
+		Arrival item = new Arrival(activity, itemId, itemName(itemId)).from(from, peak)
+			.outOf(found ? src[SEEN_MID_X] : src[0], found ? src[SEEN_MID_Y] : src[1], (int) src[SOURCE_SIZE])
+			.count(batchNow, rareNow, now);
+		if (activity == Activity.SAILING)
 		{
-			if (each.key.equals(key))
-			{
-				pile = each;
-			}
+			item.hauledFrom(Spots.of(src[0], src[1], SEA_HEIGHT));
 		}
-		if (pile == null)
-		{
-			pile = newPile(activity, key, at, fx, fy, plane, midX, midY, size, boat, now);
-		}
-		pile.lastUsed = now;
-		pile.name = itemName(itemId);
-		lastPile = pile;
-		PileLayout.Shape shape = activity == Activity.FISHING ? PileLayout.Shape.BASKET
-			: activity == Activity.WOODCUTTING ? PileLayout.Shape.STACK : PileLayout.Shape.HEAP;
-		boolean full = pile.count >= cap;
-		// A full pile still takes the new item: it lands on top, then sinks in.
-		int[] slot = PileLayout.slot(shape, full ? cap - 1 : pile.count, cap);
-		double[] turned = PileLayout.turn(slot[0], slot[1], pile.yaw);
-		double toX = pile.x + turned[0] * pile.spread;
-		double toY = pile.y + turned[1] * pile.spread;
-		double toZ = slot[2] + (full ? PileLayout.LAYER_HEIGHT : 0);
-		int orientation = (slot[3] + pile.yaw) & Units.TURN_MASK;
-		// Everything already on this pile hops as the new item lands.
-		props.nudgePile(pile.id, now + 0.5);
-		Model model = props.itemModel(itemId, Units.NORMAL_SCALE, 0);
-		Props.Prop p = props.launch(model, full ? Props.Group.FLOATING : Props.Group.PILE, plane, fromX, fromY,
-			fromZ, toX, toY,
-			toZ, peak, 0.55, true, orientation, now);
-		if (p == null)
-		{
-			return;
-		}
-		Props.resize(p, itemId, Units.NORMAL_SCALE, 0, full ? 0.35 : 0);
-		if (full)
-		{
-			p.expires = now + 1.0;
-		}
-		else
-		{
-			p.pile = pile.id;
-			pile.count++;
-		}
-	}
-
-	/**
-	 * WHAT: Which pile an item goes on.
-	 * FUNCTION: On a boat it's one key per boat. With no resource (size <= 0) it's one key beside you. Otherwise
-	 * it's the resource's tile from midX / TILE_SIZE and midY / TILE_SIZE, so each tree gets its own pile.
-	 * WHY: Moving between trees should give each tree its own pile instead of one shared heap.
-	 * PRE: midX and midY are the resource's middle in local units; size is 0 when there's no resource.
-	 * POST: Nothing changes.
-	 * RETURN: the key, the same for every item from the same resource
-	 * THROWS: Nothing.
-	 */
-	static String pileKey(Activity activity, boolean boat, int size, double midX, double midY, int plane, int view)
-	{
-		if (boat)
-		{
-			return activity + ":boat:" + view;
-		}
-		if (size <= 0)
-		{
-			return activity + ":here:" + plane + ":" + view;
-		}
-		return activity + ":" + (int) Math.floor(midX / TILE_SIZE) + "," + (int) Math.floor(midY / TILE_SIZE)
-			+ ":" + plane + ":" + view;
-	}
-
-	/**
-	 * WHAT: Starts a new pile in a sensible spot.
-	 * FUNCTION: If there are already MAX_PILES, the oldest is dissolved to make room. The spot is
-	 * boatPileSpot() on a boat, besideResource() on land, or pileSpot() as a fallback. Fishing also pops in an
-	 * empty basket with ItemID.BASKET_EMPTY.
-	 * WHY: A pile must never land in a wall, a tree or the sea, and on a raft the tile behind you is the
-	 * sea (issue #2).
-	 * PRE: Client thread.
-	 * POST: A new pile is added to the list.
-	 * RETURN: the new pile
-	 * THROWS: Nothing.
-	 */
-	private Pile newPile(Activity activity, String key, LocalPoint at, double fx, double fy, int plane, double midX,
-		double midY, int size, boolean boat, double now)
-	{
-		if (piles.size() >= MAX_PILES)
-		{
-			Pile oldest = piles.get(0);
-			for (Pile each : piles)
-			{
-				if (each.lastUsed < oldest.lastUsed)
-				{
-					oldest = each;
-				}
-			}
-			props.dissolvePile(oldest.id, now);
-			piles.remove(oldest);
-		}
-		double[] spot = null;
-		if (boat)
-		{
-			// On a boat, your own tile, so it stays on the deck of every boat from a raft up
-			// (issue #2: on a raft the tile behind you is the sea).
-			spot = boatPileSpot(at.getX(), at.getY(), fx, fy);
-		}
-		else if (size > 0)
-		{
-			spot = besideResource(at, midX, midY, size);
-		}
-		if (spot == null)
-		{
-			// A free tile beside and behind you: never in a wall, a tree or the water.
-			spot = pileSpot(at, fx, fy);
-		}
+		item.standX = at.getSceneX();
+		item.standY = at.getSceneY();
 		Player player = client.getLocalPlayer();
-		int yaw = player == null ? 0 : player.getCurrentOrientation();
-		Pile pile = new Pile(nextPileId++, activity, key, spot[0], spot[1], plane, props.getView(), yaw,
-			boat ? BOAT_SPREAD : 1);
-		piles.add(pile);
-		if (activity == Activity.FISHING)
-		{
-			Model basket = props.itemModel(ItemID.BASKET_EMPTY, 200, 0);
-			Props.Prop b = props.launch(basket, Props.Group.BASKET, plane, pile.x, pile.y, 0, pile.x, pile.y, 0, 0,
-				0.01, false,
-				yaw, now);
-			if (b != null)
-			{
-				b.golden = false;
-				b.pile = pile.id;
-				// The basket pops into place.
-				Props.resize(b, ItemID.BASKET_EMPTY, 200, 0.25, 0);
-			}
-		}
-		return pile;
+		piles.add(item, facing(), player == null ? 0 : player.getCurrentOrientation(), plane);
 	}
 
 	/**
@@ -2429,55 +2519,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private double[] facing()
 	{
 		Player player = client.getLocalPlayer();
-		double angle = player == null ? 0 : player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
+		double angle = player == null ? 0 : player.getCurrentOrientation() * Math.PI * 2 / GameUnits.FULL_TURN;
 		return new double[]{-Math.sin(angle), -Math.cos(angle)};
 	}
 
 	/**
-	 * WHAT: A free tile right beside a resource.
-	 * FUNCTION: It reads which tiles are walkable from the collision map flags (BLOCK_MOVEMENT_FULL), adds the
-	 * tiles other piles use to taken, and asks PileLayout.tileBeside() for the best one. The tile's middle is tile
-	 * * TILE_SIZE + TILE_SIZE / 2.0.
-	 * WHY: Each resource's pile sits where it grew, never on another pile and never in a wall or the water.
-	 * PRE: Client thread. (midX, midY) is the resource's middle; size is its width in tiles.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units, or null when there's no free tile
-	 * THROWS: Nothing.
-	 */
-	private double[] besideResource(LocalPoint at, double midX, double midY, int size)
-	{
-		WorldView wv = viewOf(client.getLocalPlayer());
-		CollisionData[] maps = wv.getCollisionMaps();
-		int plane = wv.getPlane();
-		if (maps == null || plane < 0 || plane >= maps.length || maps[plane] == null)
-		{
-			return null;
-		}
-		int[][] flags = maps[plane].getFlags();
-		java.util.Set<Long> taken = new java.util.HashSet<>();
-		for (Pile each : piles)
-		{
-			taken.add(PileLayout.key((int) Math.floor(each.x / TILE_SIZE), (int) Math.floor(each.y / TILE_SIZE)));
-		}
-		int[] tile = PileLayout.tileBeside(midX, midY, size, at.getSceneX(), at.getSceneY(),
-			(x, y) -> x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
-				|| (flags[x][y] & CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0, taken);
-		return tile == null ? null : new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0,
-			tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
-	}
-
-	/**
-	 * WHAT: Makes what you used fly into what you're making.
-	 * FUNCTION: If show is false it returns 0 straight away. Otherwise it launches up to two of the lost items from
-	 * your hands to where the product appears, spinning, each 0.06 seconds after the last, and returns how long
-	 * they take so the product can appear just as they land.
-	 * WHY: The product appearing out of nothing skipped half the story. Now you see the ingredients go in, then the
-	 * product come out.
-	 * PRE: Client thread. show is the skill's switch; lost holds what left your inventory; (x, y, z) is where the
-	 * product appears, z above the ground.
-	 * POST: Up to two small props are added.
-	 * RETURN: how long until they arrive, in seconds (0 when nothing went in)
-	 * THROWS: Nothing.
+	 * WHAT: What you use goes into your work before the item comes out.
+	 * FUNCTION: Up to INGREDIENTS_SHOWN of the items that left your pack fly from you to the work, one
+	 * after the other.
+	 * WHY: You see what the item is made of.
+	 * PRE: Client thread. (x, y, z) is where they go in. lost holds what left your inventory.
+	 * POST: They're on their way, unless show is false.
+	 * RETURN: how long to wait before the item comes out, in seconds; 0 when nothing goes in
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private double ingredients(boolean show, List<Integer> lost, LocalPoint at, double x, double y, double z, int plane,
 		double now)
@@ -2487,25 +2541,89 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return 0;
 		}
 		int shown = 0;
+		double[] work = Spots.of(x, y, z);
 		for (int id : lost)
 		{
-			if (shown >= 2)
+			if (shown < INGREDIENTS_SHOWN && flying.used(id, itemName(id), Flights.goIn(pack(at), work),
+				Flights.GO_IN_SECONDS, now + shown * Flights.GO_IN_GAP, plane))
 			{
-				break;
-			}
-			Props.Prop p = props.launch(props.itemModel(id, 90, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(),
-				70, x, y, z, 30, 0.28, false, 0, now + shown * 0.06);
-			if (p != null)
-			{
-				// Only the product of a rare moment turns gold, not what went into it.
-				p.golden = false;
-				p.spinPerSecond = 500;
-				p.expires = now + 0.28 + shown * 0.06;
-				Props.resize(p, id, 90, 0.08, 0.1);
 				shown++;
 			}
 		}
-		return shown == 0 ? 0 : 0.3 + (shown - 1) * 0.06;
+		return shown == 0 ? 0 : Flights.GO_IN_SECONDS + (shown - 1) * Flights.GO_IN_GAP;
+	}
+
+	/**
+	 * WHAT: Where your hands are.
+	 * FUNCTION: Your spot, at HAND_HEIGHT.
+	 * WHY: Items fly there on their way into your pack.
+	 * PRE: at is where you stand.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y, z}
+	 * THROWS: Nothing.
+	 */
+	private static double[] hand(LocalPoint at)
+	{
+		return Spots.of(at.getX(), at.getY(), HAND_HEIGHT);
+	}
+
+	/**
+	 * WHAT: Where your pack is.
+	 * FUNCTION: Your spot, at the height of your belt.
+	 * WHY: What you use up comes out of it.
+	 * PRE: at is where you stand.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y, z}
+	 * THROWS: Nothing.
+	 */
+	private static double[] pack(LocalPoint at)
+	{
+		return Spots.of(at.getX(), at.getY(), Flights.PACK_HEIGHT);
+	}
+
+	/**
+	 * WHAT: Shows off something you made, then you take it.
+	 * FUNCTION: Sends it along Flights.reveal(): it rises from the work, turns, hangs a moment and flies to you.
+	 * WHY: You see each thing you make instead of it just being in your pack.
+	 * PRE: Client thread. from is {x, y, z}, where you made it.
+	 * POST: It's on its way, unless the item has no model.
+	 * RETURN: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
+	 */
+	private void showMade(Activity activity, int itemId, double[] from, LocalPoint at, int plane, double now)
+	{
+		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.reveal(from, hand(at)),
+			Flights.REVEAL_SECONDS, now, plane);
+	}
+
+	/**
+	 * WHAT: Something flies to you.
+	 * FUNCTION: Sends it along Flights.toYou().
+	 * WHY: Loot, catches and finds all come to you the same way.
+	 * PRE: Client thread. from is {x, y, z}.
+	 * POST: It's on its way, unless the item has no model.
+	 * RETURN: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
+	 */
+	private void flyToYou(Activity activity, int itemId, double[] from, LocalPoint at, int plane, double now)
+	{
+		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.toYou(from, hand(at)),
+			Flights.LOOT_SECONDS, now, plane);
+	}
+
+	/**
+	 * WHAT: Something flies from you to a place.
+	 * FUNCTION: Sends it along Flights.fromYou().
+	 * WHY: Logs, planks, bones and crates all leave you the same way.
+	 * PRE: Client thread. from and to are {x, y, z}.
+	 * POST: It's on its way, unless the item has no model.
+	 * RETURN: Nothing.
+	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
+	 */
+	private void flyFromYou(Activity activity, int itemId, double[] from, double[] to, int plane, double now)
+	{
+		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.fromYou(from, to),
+			Flights.THROW_SECONDS, now, plane);
 	}
 
 	/**
@@ -2528,17 +2646,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				Player player = client.getLocalPlayer();
 				Actor spot = player == null ? null : player.getInteracting();
-				WorldView spotView = spot == null ? null : spot.getWorldView();
-				if (spotView != null && spotView.getId() == viewOf(player).getId() && spot.getLocalLocation() != null)
+				double[] seen = spot == null ? null : spotSeenFrom(viewOf(player), spot);
+				if (seen != null)
 				{
-					LocalPoint s = spot.getLocalLocation();
-					return new double[]{s.getX(), s.getY(), s.getX(), s.getY(), 1};
+					return Spots.of(seen[0], seen[1], seen[0], seen[1], 1);
 				}
 				// Trawling from a boat: the catch comes up out of your net.
 				LocalPoint net = onBoat() ? findObjectWithin(8, "trawling net") : null;
-				return net != null
-					? new double[]{net.getX(), net.getY(), net.getX(), net.getY(), 1}
-					: new double[]{tx, ty, tx, ty, 0};
+				if (net != null)
+				{
+					return Spots.of(net.getX(), net.getY(), net.getX(), net.getY(), 1);
+				}
+				// Otherwise out of the water: on a boat that's further than the tile in front of you.
+				double reach = onBoat() ? SEA_TILES : 1;
+				double wx = at.getX() + (tx - at.getX()) * reach;
+				double wy = at.getY() + (ty - at.getY()) * reach;
+				return Spots.of(wx, wy, wx, wy, 0);
 			}
 			default:
 				break;
@@ -2556,6 +2679,61 @@ public class ImmersiveSkillingPlugin extends Plugin
 		boolean same = sourceSeen != null && sourceActivity == activity && at.equals(sourceStand)
 			&& client.getTickCount() - sourceTick <= SOURCE_TICKS;
 		return same ? sourceSeen : new double[]{tx, ty, tx, ty, 0};
+	}
+
+	/**
+	 * WHAT: Where a fishing spot is on the map you're standing on.
+	 * FUNCTION: On the same map that's where the spot says it is. From a boat the spot is on the world's map, so
+	 * BoatMap turns it into the boat's own.
+	 * WHY: The catch has to come out of the spot itself, on land and at sea.
+	 * PRE: Client thread. view is yours; spot is what you're fishing.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y} in local units, or null when it can't be told
+	 * THROWS: Nothing.
+	 */
+	private double[] spotSeenFrom(WorldView view, Actor spot)
+	{
+		LocalPoint there = spot.getLocalLocation();
+		WorldView spotView = spot.getWorldView();
+		if (there == null || spotView == null)
+		{
+			return null;
+		}
+		if (spotView.getId() == view.getId())
+		{
+			return Spots.of(there.getX(), there.getY());
+		}
+		WorldView top = client.getTopLevelWorldView();
+		WorldEntity boat = top == null || !spotView.isTopLevel() ? null : top.worldEntities().byIndex(view.getId());
+		Player player = client.getLocalPlayer();
+		LocalPoint at = player == null ? null : player.getLocalLocation();
+		if (boat == null || at == null)
+		{
+			return null;
+		}
+		LocalPoint here = boat.transformToMainWorld(at);
+		LocalPoint east = boat.transformToMainWorld(new LocalPoint(at.getX() + BOAT_STEP, at.getY(), view.getId()));
+		LocalPoint north = boat.transformToMainWorld(new LocalPoint(at.getX(), at.getY() + BOAT_STEP, view.getId()));
+		if (here == null || east == null || north == null)
+		{
+			return null;
+		}
+		return new BoatMap(pointOf(at), pointOf(here), pointOf(east), pointOf(north), BOAT_STEP).toBoat(there.getX(),
+			there.getY());
+	}
+
+	/**
+	 * WHAT: A place as two numbers.
+	 * FUNCTION: Its x and y.
+	 * WHY: BoatMap works without the game, so it can be tested.
+	 * PRE: point isn't null.
+	 * POST: Nothing changes.
+	 * RETURN: {x, y}
+	 * THROWS: Nothing.
+	 */
+	private static double[] pointOf(LocalPoint point)
+	{
+		return Spots.of(point.getX(), point.getY());
 	}
 
 	/**
@@ -2665,7 +2843,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Gives the overlay a hover label for each pile.
-	 * FUNCTION: If pileHover is on, every pile on your floor and worldview gets a label with pileText(); otherwise
+	 * FUNCTION: If pileHover is on, every pile on your floor and worldview gets its label(); otherwise
 	 * the list is empty.
 	 * WHY: Hovering a pile tells you how much you've gathered there. With "Pile count on hover" off, the list is empty.
 	 * PRE: Client thread; called every tick.
@@ -2678,29 +2856,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		List<EffectsOverlay.PileLabel> labels = new ArrayList<>();
 		if (config.pileHover())
 		{
-			for (Pile pile : piles)
+			for (Pile pile : piles.all())
 			{
-				if (pile.count > 0 && pile.plane == wv.getPlane() && pile.view == wv.getId())
+				if (!pile.label().isEmpty() && pile.plane == wv.getPlane() && pile.view == wv.getId())
 				{
-					labels.add(new EffectsOverlay.PileLabel(pile.x, pile.y, pileText(pile.count, pile.name)));
+					labels.add(new EffectsOverlay.PileLabel(pile.x, pile.y, pile.label()));
 				}
 			}
 		}
 		overlay.setPileLabels(labels);
-	}
-
-	/**
-	 * WHAT: A pile's hover text, like "23 Yew logs".
-	 * FUNCTION: count + " " + name, or count + " here" when there's no name.
-	 * WHY: Kept on its own so it can be tested.
-	 * PRE: name may be null or empty.
-	 * POST: Nothing changes.
-	 * RETURN: the text, or "23 here" when there's no name
-	 * THROWS: Nothing.
-	 */
-	static String pileText(int count, String name)
-	{
-		return name == null || name.isEmpty() ? count + " here" : count + " " + name;
 	}
 
 	/**
@@ -2725,11 +2889,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double x = at.getX();
 		double y = at.getY();
 		double amount = config.amount().getScale();
-		Particles particles = overlay.getParticles();
-		particles.single(Particles.Kind.GLOW, x, y, 90, 0xFFD24A, 180, 1.4);
-		particles.burst(Particles.Kind.GLINT, x, y, 120, 16, amount);
-		particles.burst(Particles.Kind.MOTE, x, y, 20, 18, amount);
-		particles.burst(Particles.Kind.SPARK, x, y, 100, 10, amount);
+		effects.levelUp(x, y, amount);
 		overlay.addPop(new EffectsOverlay.Pop(-1, levelUpText(skill, level), x, y, wv.getPlane(), seconds()));
 	}
 
@@ -2826,8 +2986,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The wall object you're working on, such as a Motherlode Mine vein, preferring the one you face.
-	 * FUNCTION: Like workObject(), but for each tile's wall object in the 5 by 5 square around you (WORK_REACH each
-	 * way).
+	 * FUNCTION: Like workObject(), but for each tile's wall object in the 5 by 5 square around you, which is
+	 * WORK_REACH each way.
 	 * WHY: Some resources are walls, not objects, and workObject() never sees them (issue #25).
 	 * PRE: Client thread. actions are lower case starts.
 	 * POST: Nothing changes.
@@ -2955,20 +3115,6 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Where a pile goes on a boat.
-	 * FUNCTION: x - fx * BOAT_PILE_BACK puts it just behind your feet.
-	 * WHY: On a raft every other tile is the sea (issue #2), so the pile stays on the one tile you know is deck.
-	 * PRE: (x, y) is where you stand; (fx, fy) is the way you face.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units
-	 * THROWS: Nothing.
-	 */
-	static double[] boatPileSpot(double x, double y, double fx, double fy)
-	{
-		return new double[]{x - fx * BOAT_PILE_BACK, y - fy * BOAT_PILE_BACK};
-	}
-
-	/**
 	 * WHAT: Whether you're on a boat.
 	 * FUNCTION: !wv.isTopLevel() means you're in a boat's worldview.
 	 * WHY: Boats have their own worldview, which changes where piles go and how they're packed.
@@ -2985,60 +3131,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: A free tile beside and behind you, for a pile.
-	 * FUNCTION: It reads the collision flags and asks PileLayout.freeTile() for a free tile. If that fails,
-	 * fallback puts it behind and to the left of you.
-	 * WHY: A pile in a wall, a tree or the water looked broken.
-	 * PRE: Client thread. (fx, fy) is the way you face.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units
-	 * THROWS: Nothing.
-	 */
-	private double[] pileSpot(LocalPoint at, double fx, double fy)
-	{
-		double[] fallback = {at.getX() - fx * 90 - fy * 90, at.getY() - fy * 90 + fx * 90};
-		WorldView wv = viewOf(client.getLocalPlayer());
-		CollisionData[] maps = wv.getCollisionMaps();
-		int plane = wv.getPlane();
-		if (maps == null || plane < 0 || plane >= maps.length || maps[plane] == null)
-		{
-			return fallback;
-		}
-		int[][] flags = maps[plane].getFlags();
-		int[] tile = PileLayout.freeTile(at.getSceneX(), at.getSceneY(), (int) Math.round(fx), (int) Math.round(fy),
-			(x, y) -> x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
-				|| (flags[x][y] & CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0);
-		if (tile == null)
-		{
-			return fallback;
-		}
-		return new double[]{tile[0] * TILE_SIZE + TILE_SIZE / 2.0, tile[1] * TILE_SIZE + TILE_SIZE / 2.0};
-	}
-
-	/**
-	 * WHAT: An item's model at every heat, for cooling.
-	 * FUNCTION: props.itemModel(itemId, NORMAL_SCALE, i) for every heat step from 0 to HEAT_STEPS.
-	 * WHY: A cooling item steps through these, from the last (hottest) back to the first.
-	 * PRE: Client thread.
-	 * POST: Nothing changes.
-	 * RETURN: HEAT_STEPS + 1 models (any may be null if the item has no model)
-	 * THROWS: Nothing.
-	 */
-	private Model[] heatModels(int itemId)
-	{
-		Model[] models = new Model[Props.HEAT_STEPS + 1];
-		for (int i = 0; i <= Props.HEAT_STEPS; i++)
-		{
-			models[i] = props.itemModel(itemId, Units.NORMAL_SCALE, i);
-		}
-		return models;
-	}
-
-	/**
 	 * WHAT: Smelting: ore in, glowing bar out.
-	 * FUNCTION: It aims at the furnace's mouth with edge(). If smithIngredients is on, up to two ores fly in.
-	 * forgeSparks adds EMBER and a GLOW. With productionPiles the bar goes on a pile; otherwise, with hotMetal, it
-	 * slides out glowing, Props.cool() cools it, and then() sends it to your pack.
+	 * FUNCTION: It aims at the furnace's mouth with edge(). If smithIngredients is on, up to two ores fly in
+	 * first. forgeSparks adds EMBER and a GLOW. With productionPiles the bar goes on a pile. Otherwise, with
+	 * hotMetal, it slides out red-hot, cools on the ground and flies to your pack.
 	 * WHY: Smelting is a long, quiet grind; seeing ore go in and a glowing bar come out makes it feel like a forge.
 	 * PRE: Client thread. lost holds the ore and coal that left; furnace may be null (the tile in front is used).
 	 * POST: Props and particles are added.
@@ -3058,22 +3154,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			fy = mouth[1];
 		}
 		// Ore and coal fly from you into the furnace.
-		int thrown = 0;
-		for (int oreId : config.smithIngredients() ? lost : Collections.<Integer>emptyList())
-		{
-			if (thrown++ >= 2)
-			{
-				break;
-			}
-			Props.Prop ore = props.launch(props.itemModel(oreId, 100, 0), Props.Group.FLOATING, plane, at.getX(),
-				at.getY(), HAND_HEIGHT,
-				fx, fy, 60, 60, 0.35, false, 0, now + thrown * 0.06);
-			if (ore != null)
-			{
-				ore.expires = now + 0.45;
-				Props.resize(ore, oreId, 100, 0, 0.1);
-			}
-		}
+		double start = now + ingredients(config.smithIngredients(), lost, at, fx, fy, BENCH_HEIGHT, plane, now);
 		if (config.forgeSparks())
 		{
 			overlay.getParticles().burst(Particles.Kind.EMBER, fx, fy, 70, 8, amount);
@@ -3082,10 +3163,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		if (config.productionPiles())
 		{
 			// Issue #8: the bar lands on a pile beside the furnace instead of going into your pack.
-			double[] face = facing();
-			addToPile(Activity.SMELTING, barId, at, face[0], face[1], plane, fx, fy,
-				furnace != null ? furnace.getX() : 0, furnace != null ? furnace.getY() : 0, furnace != null ? 2 : 0,
-				40, 40, now);
+			double[] src = Spots.of(fx, fy, furnace != null ? furnace.getX() : fx,
+				furnace != null ? furnace.getY() : fy, furnace != null ? 2 : 0);
+			addToPile(Activity.SMELTING, barId, at, Spots.of(fx, fy, MOUTH_HEIGHT), STATION_PEAK, src, plane,
+				start);
 			return;
 		}
 		if (!config.hotMetal())
@@ -3093,27 +3174,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		// The bar slides out of the furnace toward you, red-hot, then cools on the ground.
-		double outX = fx + (at.getX() - fx) * 0.45;
-		double outY = fy + (at.getY() - fy) * 0.45;
-		Model[] models = heatModels(barId);
-		Props.Prop bar = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, fx, fy, 40, outX,
-			outY, 0, 25, 0.5,
-			true, 0, now + 0.35);
-		if (bar != null)
-		{
-			// It cools where it landed, then you pick it up.
-			Props.cool(bar, models, now + 0.9, 1.8);
-			Props.then(bar, now + 2.8, at.getX(), at.getY(), HAND_HEIGHT, 40, 0.45);
-			bar.expires = now + 3.25;
-			Props.resize(bar, barId, Units.NORMAL_SCALE, 0, 0.2);
-		}
+		double outX = fx + (at.getX() - fx) * BAR_SLIDES;
+		double outY = fy + (at.getY() - fy) * BAR_SLIDES;
+		Toss out = new Toss(Stuff.of(Activity.SMELTING, itemName(barId)).feel, fx, fy, MOUTH_HEIGHT, outX, outY, 0,
+			BAR_PEAK, 0);
+		flying.hot(barId, Flights.pickedUp(out, BAR_LIES_SECONDS, hand(at)), BAR_LIES_SECONDS + Flights.TAKE_SECONDS,
+			start, plane, start + HOT_SECONDS, BAR_LIES_SECONDS - HOT_SECONDS);
 	}
 
 	/**
 	 * WHAT: Smithing: sparks, then a red-hot item that cools.
-	 * FUNCTION: forgeSparks bursts SPARK and a flash at the anvil. With productionPiles the item goes on a pile.
-	 * Otherwise, with hotMetal, it lands on the anvil at full heat (models[HEAT_STEPS]), cools over 1.9 seconds,
-	 * then flies to you before the next one is made.
+	 * FUNCTION: forgeSparks plays the hammer blow. With productionPiles the item goes on a pile. Otherwise, with
+	 * hotMetal, it drops onto the anvil red-hot, cools there and flies to you before the next one is made.
 	 * WHY: The anvil is the most physical part of the skill; red-hot metal cooling down sells it.
 	 * PRE: Client thread. anvil may be null, in which case (tx, ty) in front of you is used.
 	 * POST: Props and particles are added.
@@ -3132,43 +3204,33 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double top = anvil != null ? 70 : 40;
 		if (config.forgeSparks())
 		{
-			overlay.getParticles().burst(Particles.Kind.SPARK, ax, ay, top + 5, 16, amount);
-			// The flash of the hammer striking hot metal.
-			overlay.getParticles().single(Particles.Kind.GLOW, ax, ay, top + 10, 0xFFD27A, 60, 0.3);
+			effects.forge(ax, ay, top, amount);
 		}
 		if (config.productionPiles())
 		{
 			// Issue #8: the finished item lands on a pile beside the anvil.
-			LocalPoint me = client.getLocalPlayer().getLocalLocation();
-			double[] face = facing();
-			addToPile(Activity.SMITHING, itemId, me, face[0], face[1], plane, ax, ay, ax, ay, anvil != null ? 1 : 0,
-				top, 40, now);
+			double[] src = Spots.of(ax, ay, ax, ay, anvil != null ? 1 : 0);
+			addToPile(Activity.SMITHING, itemId, client.getLocalPlayer().getLocalLocation(), Spots.of(ax, ay, top),
+				STATION_PEAK, src, plane, now);
 			return;
 		}
 		if (!config.hotMetal())
 		{
 			return;
 		}
-		Model[] models = heatModels(itemId);
-		Props.Prop item = props.launch(models[Props.HEAT_STEPS], Props.Group.FLOATING, plane, ax, ay, top + 20,
-			ax, ay, top, 0,
-			0.25, true, 0, now);
-		if (item != null)
-		{
-			// It cools on the anvil, then you pick it up: it flies into your pack. Done before the
-			// next one is hammered, so the anvil never holds two.
-			LocalPoint me = client.getLocalPlayer().getLocalLocation();
-			Props.cool(item, models, now + 0.4, 1.9);
-			Props.then(item, now + 2.4, me.getX(), me.getY(), HAND_HEIGHT, 45, 0.45);
-			item.expires = now + 2.85;
-			Props.resize(item, itemId, Units.NORMAL_SCALE, 0, 0.2);
-		}
+		// It cools on the anvil, then you pick it up. That's done before the next one is hammered, so the anvil never
+		// holds two.
+		Toss down = new Toss(Stuff.of(Activity.SMITHING, itemName(itemId)).feel, ax, ay, top + ANVIL_DROP, ax, ay, top,
+			0, 0);
+		double[] hand = hand(client.getLocalPlayer().getLocalLocation());
+		flying.hot(itemId, Flights.pickedUp(down, ANVIL_LIES_SECONDS, hand), ANVIL_LIES_SECONDS + Flights.TAKE_SECONDS,
+			now, plane, now + HOT_SECONDS, ANVIL_LIES_SECONDS - HOT_SECONDS);
 	}
 
 	/**
 	 * WHAT: Fletching: shavings, and the finished item rises and flies to you.
-	 * FUNCTION: shavings bursts SHAVING. With productionPiles it piles up. Otherwise, with fletchedItem, it rises
-	 * IN_FRONT of you, spins to a stop, waits SHOW_SECONDS, then flies to your pack in TO_PACK_SECONDS.
+	 * FUNCTION: shavings bursts SHAVING. With productionPiles the item piles up. Otherwise, with fletchedItem,
+	 * showMade() shows it off IN_FRONT of you.
 	 * WHY: You see each bow or batch of arrows you make instead of it just appearing in your pack.
 	 * PRE: Client thread. (fx, fy) is the way you face.
 	 * POST: Props and particles are added.
@@ -3185,25 +3247,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.productionPiles())
 		{
-			addToPile(Activity.FLETCHING, itemId, at, fx, fy, plane, x, y, 0, 0, 0, 60, 50, now);
+			addToPile(Activity.FLETCHING, itemId, at, Spots.of(x, y, BENCH_HEIGHT), MADE_PEAK, Spots.of(x, y, x,
+				y, 0), plane, now);
 			return;
 		}
 		if (!config.fletchedItem())
 		{
 			return;
 		}
-		Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane, x,
-			y, 60, x, y, 95, 0, 0.6,
-			false, 0, now);
-		if (item != null)
-		{
-			item.spinPerSecond = 1400;
-			item.spinSettle = 0.5;
-			// Then into your pack: it flies to you and shrinks away.
-			Props.then(item, now + SHOW_SECONDS, at.getX(), at.getY(), HAND_HEIGHT, 30, TO_PACK_SECONDS);
-			item.expires = now + SHOW_SECONDS + TO_PACK_SECONDS;
-			Props.resize(item, itemId, Units.NORMAL_SCALE, 0.2, 0.2);
-		}
+		showMade(Activity.FLETCHING, itemId, Spots.of(x, y, BENCH_HEIGHT), at, plane, now);
 	}
 
 	/**
@@ -3364,37 +3416,34 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The imp pops in, takes the pile and teleports away.
-	 * FUNCTION: yaw turns the imp to face you. props.npcModel(NpcID.IMP) gives its model, and launch() drops it
-	 * onto the pile with a hop. then() adds a second hop, it expires after 1.15 seconds, and impPuff() plays now
-	 * and again through later.
+	 * FUNCTION: Sends the imp's own model along Flights.imp(): it drops onto the pile and hops. impPuff() plays as
+	 * it comes and again as it goes.
 	 * WHY: Issue #11: a cute send-off for a pile when you walk away. It's off by default and only you see it.
-	 * PRE: Client thread. (x, y) is the pile; at is where you are, so the imp faces you.
-	 * POST: A prop is added and two puffs are played or queued.
-	 * RETURN: Nothing.
+	 * PRE: Client thread. (x, y) is the pile and top is how high it is. at is where you are, so the imp faces you.
+	 * POST: The imp and its puffs are playing or queued.
+	 * RETURN: true if the imp is coming
 	 * THROWS: Nothing.
 	 */
-	private void impCollect(double x, double y, int plane, LocalPoint at)
+	private boolean impCollect(double x, double y, double top, int plane, LocalPoint at)
 	{
 		if (!config.enabled() || paused || props == null)
 		{
-			return;
+			return false;
 		}
 		double now = seconds();
-		int yaw = (int) (Math.atan2(at.getX() - x,
-			at.getY() - y) / (Math.PI * 2) * Units.FULL_TURN + Units.HALF_TURN) & Units.TURN_MASK;
-		Props.Prop imp = props.launch(props.npcModel(NpcID.IMP), Props.Group.FLOATING, plane, x, y, 0, x, y,
-			0, 70, 0.45,
-			false, yaw, now);
+		double facing = (Math.atan2(at.getX() - x, at.getY() - y) / (Math.PI * 2) * GameUnits.FULL_TURN
+			+ GameUnits.HALF_TURN) % GameUnits.FULL_TURN;
+		Model model = props.getModels().npc(NpcID.IMP);
+		Prop imp = model == null ? null : props.launch((size, time) -> model, PropGroup.FLOATING, plane,
+			Flights.imp(x, y, top, facing), now);
 		if (imp == null)
 		{
-			return;
+			return false;
 		}
-		imp.golden = false;
-		// A second, smaller hop as it scoops the pile up.
-		Props.then(imp, now + 0.6, x, y, 0, 40, 0.35);
-		imp.expires = now + 1.15;
+		imp.expires = now + Flights.IMP_SECONDS;
 		impPuff(x, y);
-		later.add(new Later(now + 1.1, () -> impPuff(x, y)));
+		later.add(new Later(imp.expires, () -> impPuff(x, y)));
+		return true;
 	}
 
 	/**
@@ -3438,7 +3487,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			props.setView(wv.getId());
 			double[] face = facing();
 			LocalPoint at = player.getLocalLocation();
-			impCollect(at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE, wv.getPlane(), at);
+			impCollect(at.getX() + face[0] * TILE_SIZE, at.getY() + face[1] * TILE_SIZE, 0, wv.getPlane(), at);
 		});
 	}
 
@@ -3507,8 +3556,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Throws up to three items between you and an object.
-	 * FUNCTION: tossCount keeps it to 3 items per tick. Each one launches 0.08 seconds after the last, spins and
-	 * shrinks as it arrives. A burst and a "+" or "-" pop play at the far end.
+	 * FUNCTION: tossCount keeps it to TOSS_SHOWN items per tick, each a moment after the last. A burst and a "+"
+	 * or "-" pop play at the far end.
 	 * WHY: Shared by the hand-ins and the Motherlode sack, which both move items between you and an object.
 	 * PRE: Client thread. toYou is true when the items come to you.
 	 * POST: Props, particles and a pop may be added.
@@ -3529,18 +3578,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 			tossTick = tick;
 			tossCount = 0;
 		}
-		for (int i = 0; i < Math.min(count, 3) && tossCount < 3; i++, tossCount++)
+		double[] from = Spots.of(fromX, fromY, fromZ);
+		double[] to = Spots.of(toX, toY, toZ);
+		PropPath path = toYou ? Flights.toYou(from, to) : Flights.fromYou(from, to);
+		for (int i = 0; i < Math.min(count, TOSS_SHOWN) && tossCount < TOSS_SHOWN; i++, tossCount++)
 		{
-			double start = now + tossCount * 0.08;
-			Props.Prop p = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY,
-				fromZ, toX, toY,
-				toZ, 60, 0.45, false, 0, start);
-			if (p != null)
-			{
-				p.spinPerSecond = 400;
-				p.expires = start + 0.5;
-				Props.resize(p, itemId, 110, toYou ? 0.1 : 0, toYou ? 0.15 : 0.1);
-			}
+			flying.used(itemId, name, path, toYou ? Flights.LOOT_SECONDS : Flights.THROW_SECONDS, now
+				+ tossCount * TOSS_GAP, plane);
 		}
 		double bx = toYou ? fromX : toX;
 		double by = toYou ? fromY : toY;
@@ -3628,8 +3672,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Cooking: steam, then the food lifts off and comes to you.
-	 * FUNCTION: cookSteam bursts STEAM, plus EMBER and a GLOW at a range. With productionPiles it piles up.
-	 * Otherwise, with cookedItem, the food lifts off, spins gently and flies to you after a second.
+	 * FUNCTION: cookSteam plays the steam, and the sizzle at a range. With productionPiles the food piles up.
+	 * Otherwise, with cookedItem, showMade() lifts it off and brings it to you.
 	 * WHY: Cooking already has the game's own animation; this adds the heat and the result.
 	 * PRE: Client thread. range may be null (the spot in front of you is used).
 	 * POST: Props and particles are added.
@@ -3642,41 +3686,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double x = range != null ? range.getX() : at.getX() + fx * IN_FRONT;
 		double y = range != null ? range.getY() : at.getY() + fy * IN_FRONT;
 		double top = range != null ? 60 : 50;
-		Particles particles = overlay.getParticles();
 		if (config.cookSteam())
 		{
-			particles.burst(Particles.Kind.STEAM, x, y, top, 8, amount);
-			if (range != null)
-			{
-				// The sizzle: a flare of heat and a few embers off the pan.
-				particles.burst(Particles.Kind.EMBER, x, y, top - 10, 4, amount);
-				particles.single(Particles.Kind.GLOW, x, y, top - 10, 0xFF9A3C, 70, 0.5);
-			}
+			effects.cook(x, y, top, range != null, amount);
 		}
 		targetX = x;
 		targetY = y;
 		if (config.productionPiles())
 		{
-			addToPile(Activity.COOKING, itemId, at, fx, fy, plane, x, y, range != null ? range.getX() : 0,
-				range != null ? range.getY() : 0, range != null ? 1 : 0, top, 40, now);
+			double[] src = Spots.of(x, y, x, y, range != null ? 1 : 0);
+			addToPile(Activity.COOKING, itemId, at, Spots.of(x, y, top), STATION_PEAK, src, plane, now);
 			return;
 		}
 		if (!config.cookedItem())
 		{
 			return;
 		}
-		Props.Prop food = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y, top, x, y,
-			top + 35, 0,
-			0.45, false, 0, now);
-		if (food != null)
-		{
-			food.spinPerSecond = 300;
-			food.spinSettle = 0.4;
-			// It steams for a moment, then you take it.
-			Props.then(food, now + 1.0, at.getX(), at.getY(), HAND_HEIGHT, 35, 0.4);
-			food.expires = now + 1.4;
-			Props.resize(food, itemId, 120, 0.15, 0.2);
-		}
+		showMade(Activity.COOKING, itemId, Spots.of(x, y, top), at, plane, now);
 	}
 
 	/**
@@ -3715,7 +3741,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Firemaking: the log goes on the fire and it flares.
 	 * FUNCTION: onYourTile checks whether the fire is under you (a new fire). If so the log is thrown from just in
-	 * front, otherwise from you. tossedLog throws it spinning, and fireEmbers adds EMBER, SPARK and an orange GLOW.
+	 * front, otherwise from you. tossedLog throws it, and fireEmbers adds EMBER, SPARK and an orange GLOW.
 	 * WHY: You see each log go into the fire instead of it just leaving your pack.
 	 * PRE: Client thread. fire may be null, meaning a new fire on your tile.
 	 * POST: Props and particles are added.
@@ -3733,15 +3759,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double fromY = onYourTile ? at.getY() + fy * 90 : at.getY();
 		if (config.tossedLog())
 		{
-			Props.Prop log = props.launch(props.itemModel(logId, 110, 0), Props.Group.FLOATING, plane, fromX, fromY, 70,
-				x, y, 15, 70,
-				0.45, false, 0, now);
-			if (log != null)
-			{
-				log.spinPerSecond = 500;
-				log.expires = now + 0.5;
-				Props.resize(log, logId, 110, 0, 0.12);
-			}
+			flyFromYou(Activity.FIREMAKING, logId, Spots.of(fromX, fromY, Flights.PACK_HEIGHT),
+				Spots.of(x, y, FIRE_HEIGHT), plane, now);
 		}
 		if (config.fireEmbers())
 		{
@@ -3756,8 +3775,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Runecraft: runes burst from the altar and stream to you.
-	 * FUNCTION: Math.min(6, quantity) runes burst out of the altar into a ring, each at angle i * Math.PI * 2 / n,
-	 * then then() streams them one by one to you. runeGlints adds GLINT, a purple GLOW and a ring.
+	 * FUNCTION: Up to RUNES_SHOWN runes rise out of the altar into a ring that hangs over it, then stream to you
+	 * one by one. runeGlints plays the altar's light.
 	 * WHY: Crafting runes is magic; a burst of runes from the altar makes even a big batch look the part.
 	 * PRE: Client thread. quantity is how many runes arrived; altar may be null.
 	 * POST: Props and particles are added.
@@ -3776,31 +3795,19 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double ay = altar != null ? altar.getY() : ty;
 		if (config.runeBurst())
 		{
-			// Spread evenly around the altar, a moment apart; they fade as they land.
-			Model model = props.itemModel(runeId, 100, 0);
-			int n = Math.min(6, Math.max(1, quantity));
-			LocalPoint me = client.getLocalPlayer().getLocalLocation();
-			for (int i = 0; i < n; i++)
+			// Out of the altar into a ring that hangs over it, then one by one into your pack.
+			int shown = Math.min(RUNES_SHOWN, Math.max(1, quantity));
+			double[] hand = hand(client.getLocalPlayer().getLocalLocation());
+			Matter paint = Stuff.matterOf(Activity.RUNECRAFT, itemName(runeId));
+			for (int i = 0; i < shown; i++)
 			{
-				// Out of the altar into a ring hanging over it, then one by one into your pack.
-				double angle = i * Math.PI * 2 / n;
-				Props.Prop rune = props.launch(model, Props.Group.FLOATING, plane, ax, ay, 60,
-					ax + Math.cos(angle) * 70,
-					ay + Math.sin(angle) * 70, 75, 60, 0.6, false, 0, now + i * 0.05);
-				if (rune != null)
-				{
-					rune.spinPerSecond = 600;
-					Props.then(rune, now + 0.95 + i * 0.07, me.getX(), me.getY(), 85, 25, 0.3);
-					rune.expires = now + 1.25 + i * 0.07;
-					Props.resize(rune, runeId, 100, 0.12, 0.15);
-				}
+				flying.made(runeId, paint, Flights.rune(Spots.of(ax, ay, 0), hand, i, shown),
+					Flights.runeSeconds(i), now, plane);
 			}
 		}
 		if (config.runeGlints())
 		{
-			overlay.getParticles().burst(Particles.Kind.GLINT, ax, ay, 80, 12, amount);
-			overlay.getParticles().single(Particles.Kind.GLOW, ax, ay, 70, 0xB070FF, 130, 0.9);
-			overlay.getParticles().single(Particles.Kind.RIPPLE, ax, ay, 0, 0xC8A0FF, 160, 0.9);
+			effects.runes(ax, ay, amount);
 		}
 		targetX = ax;
 		targetY = ay;
@@ -3823,15 +3830,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double sy = source != null ? source.getY() : ty;
 		if (config.lootFlight())
 		{
-			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy,
-				90, at.getX(),
-				at.getY(), 80, 60, 0.5, false, 0, now);
-			if (loot != null)
-			{
-				loot.spinPerSecond = 400;
-				loot.expires = now + 0.5;
-				Props.resize(loot, itemId, 110, 0.1, 0.12);
-			}
+			flyToYou(Activity.THIEVING, itemId, Spots.of(sx, sy, LOOT_HEIGHT), at, plane, now);
 		}
 		if (config.lootGlints())
 		{
@@ -3866,14 +3865,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			double y = table != null ? table.getY() : at.getY() + fy * TILE_SIZE;
 			if (config.cargoFlight())
 			{
-				Props.Prop crate = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING,
-					plane, at.getX(), at.getY(), HAND_HEIGHT,
-					x, y, 60, 60, 0.5, false, 0, now);
-				if (crate != null)
-				{
-					crate.expires = now + 0.9;
-					Props.resize(crate, itemId, Units.NORMAL_SCALE, 0.1, 0.3);
-				}
+				flyFromYou(Activity.SAILING, itemId, hand(at), Spots.of(x, y, TABLE_HEIGHT), plane, now);
 				particles.burst(Particles.Kind.DUST, x, y, 60, 6, amount);
 			}
 			targetX = x;
@@ -3890,15 +3882,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				// The salvage breaks open: splinters and dust, and the find pops out to you.
 				particles.burst(Particles.Kind.CHIP, x, y, 50, 6, amount);
 				particles.burst(Particles.Kind.DUST, x, y, 45, 5, amount);
-				Props.Prop find = props.launch(props.itemModel(itemId, 120, 0), Props.Group.FLOATING, plane, x, y,
-					55, at.getX(),
-					at.getY(), 80, 70, 0.55, false, 0, now);
-				if (find != null)
-				{
-					find.spinPerSecond = 500;
-					find.expires = now + 0.55;
-					Props.resize(find, itemId, 120, 0.12, 0.12);
-				}
+				flyToYou(Activity.SAILING, itemId, Spots.of(x, y, SORT_HEIGHT), at, plane, now);
 			}
 			targetX = x;
 			targetY = y;
@@ -3915,7 +3899,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.salvageHaul())
 		{
-			addToPile(Activity.SAILING, itemId, at, fx, fy, plane, x, y, x, y, hook != null ? 1 : 0, 20, 140, now);
+			double[] src = Spots.of(x, y, x, y, hook != null ? 1 : 0);
+			addToPile(Activity.SAILING, itemId, at, Spots.of(x, y, HOOK_HEIGHT), HOOK_PEAK, src, plane, now);
 		}
 		targetX = x;
 		targetY = y;
@@ -3924,8 +3909,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Herblore: bubbles or leaves, and the potion or herb.
 	 * FUNCTION: bubbles bursts BUBBLE for a potion or LEAF for a herb. If showItem is false (a cleaned herb with
-	 * Cleaned herbs off) it stops there. Otherwise it piles up with productionPiles, or with herbItem it rises,
-	 * spins, waits SHOW_SECONDS and flies to you.
+	 * Cleaned herbs off) it stops there. Otherwise it piles up with productionPiles, or with herbItem showMade()
+	 * shows it off.
 	 * WHY: Brewing should look like brewing, and you see what you made.
 	 * PRE: Client thread. showItem is false for a cleaned herb while "Cleaned herbs" is off.
 	 * POST: Props and particles may be added.
@@ -3956,23 +3941,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.productionPiles())
 		{
-			addToPile(Activity.HERBLORE, itemId, at, fx, fy, plane, x, y, 0, 0, 0, 55, 50, now);
+			addToPile(Activity.HERBLORE, itemId, at, Spots.of(x, y, WORK_HEIGHT), MADE_PEAK, Spots.of(x, y, x,
+				y, 0), plane, now);
 			return;
 		}
 		if (config.herbItem())
 		{
-			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane,
-				x, y, 55, x, y, 85, 0, 0.6,
-				false, 0, now);
-			if (item != null)
-			{
-				item.spinPerSecond = 900;
-				item.spinSettle = 0.45;
-				// Then into your pack: it flies to you and shrinks away.
-				Props.then(item, now + SHOW_SECONDS, at.getX(), at.getY(), HAND_HEIGHT, 30, TO_PACK_SECONDS);
-				item.expires = now + SHOW_SECONDS + TO_PACK_SECONDS;
-				Props.resize(item, itemId, Units.NORMAL_SCALE, 0.2, 0.2);
-			}
+			showMade(Activity.HERBLORE, itemId, Spots.of(x, y, WORK_HEIGHT), at, plane, now);
 		}
 		targetX = x;
 		targetY = y;
@@ -3981,7 +3956,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Crafting: glints or dust, and the item.
 	 * FUNCTION: craftGlints bursts GLINT if isShiny() or DUST if not. Then it piles up with productionPiles, or
-	 * with craftedItem it rises, spins, waits SHOW_SECONDS and flies to you.
+	 * with craftedItem showMade() shows it off.
 	 * WHY: Cutting a gem or spinning a bowl had nothing to see beyond the inventory.
 	 * PRE: Client thread.
 	 * POST: Props and particles may be added.
@@ -4005,23 +3980,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.productionPiles())
 		{
-			addToPile(Activity.CRAFTING, itemId, at, fx, fy, plane, x, y, 0, 0, 0, 55, 50, now);
+			addToPile(Activity.CRAFTING, itemId, at, Spots.of(x, y, WORK_HEIGHT), MADE_PEAK, Spots.of(x, y, x,
+				y, 0), plane, now);
 			return;
 		}
 		if (config.craftedItem())
 		{
-			Props.Prop item = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, plane,
-				x, y, 55, x, y, 90, 0,
-				0.6, false, 0, now);
-			if (item != null)
-			{
-				item.spinPerSecond = 1100;
-				item.spinSettle = 0.5;
-				// Then into your pack: it flies to you and shrinks away.
-				Props.then(item, now + SHOW_SECONDS, at.getX(), at.getY(), HAND_HEIGHT, 30, TO_PACK_SECONDS);
-				item.expires = now + SHOW_SECONDS + TO_PACK_SECONDS;
-				Props.resize(item, itemId, Units.NORMAL_SCALE, 0.2, 0.2);
-			}
+			showMade(Activity.CRAFTING, itemId, Spots.of(x, y, WORK_HEIGHT), at, plane, now);
 		}
 		targetX = x;
 		targetY = y;
@@ -4077,17 +4042,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 		double y = altar != null ? altar.getY() : at.getY() + fy * 70;
 		if (config.offeredBone() && !ashes)
 		{
-			Props.Prop bone = altar != null
-				? props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, at.getX(), at.getY(), 70,
-				x, y, 65, 50,
-					0.45, false, 0, now)
-				: props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, x, y, 12, x, y, -30, 0,
-					0.9, false, 0,
-					now);
-			if (bone != null)
+			if (altar != null)
 			{
-				bone.expires = now + (altar != null ? 0.5 : 0.9);
-				Props.resize(bone, itemId, 110, 0.1, altar != null ? 0.12 : 0);
+				flyFromYou(Activity.PRAYER, itemId, pack(at), Spots.of(x, y, ALTAR_HEIGHT), plane, now);
+			}
+			else
+			{
+				// Into the ground, straight down.
+				flying.made(itemId, Stuff.matterOf(Activity.PRAYER, itemName), Flights.drift(Spots.of(x, y,
+					GRAVE_HEIGHT), Spots.of(x, y, GRAVE_DEPTH), BURY_SECONDS, 0), BURY_SECONDS, now, plane);
 			}
 		}
 		if (ashes && config.offeredBone())
@@ -4107,8 +4070,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Alching: a green flash and a coin shower.
-	 * FUNCTION: alchFlash lifts the item (alchedItem(lost)) above you and shrinks it in a green MAGIC burst.
-	 * alchCoins scatters 5 coins in a ring with bounce, then then() pulls them back to you.
+	 * FUNCTION: alchFlash lifts the item (alchedItem(lost)) above you as it vanishes in a green MAGIC burst.
+	 * alchCoins throws COINS_SHOWN coins in a ring; they bounce, lie there for a second and come back to you.
 	 * WHY: High alching is fast and repetitive; each cast deserves a little payoff.
 	 * PRE: Client thread. lost holds the item and the runes that left.
 	 * POST: Props and particles may be added.
@@ -4124,36 +4087,25 @@ public class ImmersiveSkillingPlugin extends Plugin
 			int alched = alchedItem(lost);
 			if (alched > 0)
 			{
-				Props.Prop item = props.launch(props.itemModel(alched, 110, 0), Props.Group.FLOATING, plane, x, y, 120,
-					x, y, 150, 0,
-					0.35, false, 0, now);
-				if (item != null)
-				{
-					item.spinPerSecond = 900;
-					item.expires = now + 0.35;
-					Props.resize(item, alched, 110, 0, 0.3);
-				}
+				flying.used(alched, itemName(alched), Flights.drift(Spots.of(x, y, ALCH_LOW), Spots.of(x, y,
+					ALCH_HIGH), ALCH_SECONDS, SPELL_TURNS), ALCH_SECONDS, now, plane);
 			}
 			overlay.getParticles().burst(Particles.Kind.MAGIC, x, y, 140, 16, amount);
 			overlay.getParticles().single(Particles.Kind.GLOW, x, y, 140, 0x78FF82, 90, 0.5);
 		}
 		if (config.alchCoins())
 		{
-			Model coin = props.itemModel(coinsId, 90, 0);
-			for (int i = 0; i < 5; i++)
+			FlightFeel feel = Stuff.of(Activity.ALCHING, itemName(coinsId)).feel;
+			for (int i = 0; i < COINS_SHOWN; i++)
 			{
-				double angle = i * Math.PI * 2 / 5 + 0.4;
-				double r = 45 + (i % 2) * 25;
-				Props.Prop c = props.launch(coin, Props.Group.FLOATING, plane, x, y, 140, x + Math.cos(angle) * r,
-					y + Math.sin(angle) * r,
-					0, 40, 0.6, true, i * 400, now + 0.25 + i * 0.04);
-				if (c != null)
-				{
-					// They bounce where they land, then get swept into your pack.
-					Props.then(c, now + 1.25 + i * 0.06, x, y, 70, 30, 0.3);
-					c.expires = now + 1.55 + i * 0.06;
-					Props.resize(c, coinsId, 90, 0, 0.15);
-				}
+				double angle = i * Math.PI * 2 / COINS_SHOWN + COIN_TURN;
+				double reach = COIN_REACH + i % 2 * COIN_REACH_MORE;
+				Toss out = new Toss(feel, x, y, COIN_HEIGHT, x + Math.cos(angle) * reach, y + Math.sin(angle) * reach,
+					0, COIN_PEAK, i * GameUnits.FULL_TURN / COINS_SHOWN);
+				// They bounce where they land, then get swept into your pack.
+				double lies = COIN_SECONDS + i * COIN_GAP;
+				flying.made(coinsId, Matter.METAL, Flights.pickedUp(out, lies, hand(at)), lies + Flights.TAKE_SECONDS,
+					now + COIN_DELAY + i * COIN_SETS_OFF, plane);
 			}
 			overlay.getParticles().burst(Particles.Kind.GLINT, x, y, 40, 6, amount);
 		}
@@ -4165,7 +4117,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: An item-changing spell: old item out, new item in.
 	 * FUNCTION: Activity.spell() names the spell, and its own switch must be on. A burst plays for it: EMBER for
 	 * superheat, SHAVING for plank, MOTE for string, GLINT in Activity.gemColor() for enchant. The old item lifts
-	 * away; the new one appears, and if it's superheat it arrives hot and Props.cool() cools it.
+	 * away and the new one is shown off; a superheated bar arrives hot and cools.
 	 * WHY: Each spell should look like what it does.
 	 * PRE: Client thread. lost holds what left your inventory.
 	 * POST: Props and particles may be added.
@@ -4215,34 +4167,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 		int used = alchedItem(lost);
 		if (used > 0)
 		{
-			Props.Prop before = props.launch(props.itemModel(used, 110, 0), Props.Group.FLOATING, plane, x, y, 110,
-				x, y, 135, 0,
-				0.25, false, 0, now);
-			if (before != null)
-			{
-				// Only the product of a rare moment turns gold.
-				before.golden = false;
-				before.spinPerSecond = 900;
-				before.expires = now + 0.25;
-				Props.resize(before, used, 110, 0, 0.25);
-			}
+			flying.used(used, itemName(used), Flights.drift(Spots.of(x, y, SPELL_LOW), Spots.of(x, y,
+				SPELL_HIGH), SPELL_SECONDS, SPELL_TURNS), SPELL_SECONDS, now, plane);
 		}
 		// What it became grows in where it was, turns once, then drops into your pack.
-		Model[] heat = kind.equals("superheat") ? heatModels(itemId) : null;
-		Props.Prop after = props.launch(
-			heat != null ? heat[Props.HEAT_STEPS] : props.itemModel(itemId, Units.NORMAL_SCALE, 0),
-			Props.Group.FLOATING, plane, x, y, 140, x, y, 130, 0, 0.6, false, 0, now + 0.2);
-		if (after != null)
+		double start = now + CAST_DELAY;
+		double[] from = Spots.of(x, y, CAST_HEIGHT);
+		if (kind.equals("superheat"))
 		{
-			after.spinPerSecond = 500;
-			after.spinSettle = 0.6;
-			if (heat != null)
-			{
-				Props.cool(after, heat, now + 0.5, 0.8);
-			}
-			Props.then(after, now + 1.3, x, y, 70, 30, 0.35);
-			after.expires = now + 1.65;
-			Props.resize(after, itemId, Units.NORMAL_SCALE, 0.25, 0.2);
+			flying.hot(itemId, Flights.reveal(from, hand(at)), Flights.REVEAL_SECONDS, start, plane, start
+				+ HOT_SECONDS, CAST_COOL_SECONDS);
+		}
+		else
+		{
+			showMade(Activity.SPELLCASTING, itemId, from, at, plane, start);
 		}
 	}
 
@@ -4289,15 +4227,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.huntCatch())
 		{
-			Props.Prop loot = props.launch(props.itemModel(itemId, 110, 0), Props.Group.FLOATING, plane, sx, sy,
-				30, at.getX(),
-				at.getY(), 80, 70, 0.55, false, 0, now);
-			if (loot != null)
-			{
-				loot.spinPerSecond = 300;
-				loot.expires = now + 0.55;
-				Props.resize(loot, itemId, 110, 0.1, 0.12);
-			}
+			flyToYou(Activity.HUNTER, itemId, Spots.of(sx, sy, TRAP_HEIGHT), at, plane, now);
 		}
 		targetX = sx;
 		targetY = sy;
@@ -4327,15 +4257,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		if (config.plankFlight())
 		{
-			Props.Prop plank = props.launch(props.itemModel(plankId, 120, 0), Props.Group.FLOATING, plane, at.getX(),
-				at.getY(), 70, tx,
-				ty, 30, 50, 0.4, false, 0, now);
-			if (plank != null)
-			{
-				plank.spinPerSecond = 700;
-				plank.expires = now + 0.45;
-				Props.resize(plank, plankId, 120, 0.08, 0.15);
-			}
+			flyFromYou(Activity.CONSTRUCTION, plankId, pack(at), Spots.of(tx, ty, BUILD_HEIGHT), plane, now);
 		}
 		if (config.buildDust())
 		{
@@ -4350,7 +4272,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Agility: dust where you land, and the XP.
 	 * FUNCTION: landingDust bursts DUST and a ring at your feet, agilityPops shows agilityText(gained), rollRare()
-	 * may add a flourish, and updateStatus() tells the panel.
+	 * may add a rare find, and updateStatus() tells the panel.
 	 * WHY: Agility gives no item, so the XP drop itself is the sign you cleared an obstacle.
 	 * PRE: Client thread. gained is the XP from this obstacle.
 	 * POST: Particles and a pop may be added; the panel shows Agility.
@@ -4381,9 +4303,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			overlay.addPop(new EffectsOverlay.Pop(-1, agilityText(gained), at.getX(), at.getY(), wv.getPlane(), now));
 		}
-		if (rollRare())
+		// Agility has no item and no spot to work on, so a rare one plays where you land.
+		targetX = at.getX();
+		targetY = at.getY();
+		sentNow = null;
+		RareTier rare = rollRare();
+		if (rare != null)
 		{
-			rareFlourish(Activity.AGILITY, "Agility", at, wv.getPlane(), now, config.amount().getScale());
+			rareFound(rare, Activity.AGILITY, "Agility", at, wv.getPlane(), now, config.amount().getScale());
 		}
 		setHint("");
 		lastActivity = Activity.AGILITY;
@@ -4393,44 +4320,115 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Rolls for a rare moment.
-	 * FUNCTION: Two ways to get one:
-	 * - the preview button set forceRare: that's always rare, and rareIsPreview marks it so it isn't logged;
-	 * - otherwise, with Rare moments on, random.nextInt(odds) == 0.
-	 * WHY: Rare moments are a tiny lottery on each item or action; the preview button needs one on demand.
+	 * WHAT: Rolls for a rare find.
+	 * FUNCTION: Two ways to get one: 1. The preview button set forceRare: it's the next kind in turn, and
+	 * rareIsPreview marks it so it isn't logged. 2. Otherwise, with Rare moments on, one roll picks a kind.
+	 * RareTier.pick() has the odds.
+	 * WHY: Rare finds are a tiny lottery on each item or action. The preview button needs one on demand, and shows
+	 * a different kind each time.
 	 * PRE: Client thread.
 	 * POST: The forced flag is cleared; rareIsPreview says whether this roll was the preview.
-	 * RETURN: true for a rare moment
+	 * RETURN: the kind, or null for an ordinary item
 	 * THROWS: Nothing.
 	 */
-	private boolean rollRare()
+	private RareTier rollRare()
 	{
 		rareIsPreview = forceRare;
 		forceRare = false;
-		return rareIsPreview || (config.rareMoments() && random.nextInt(config.rareChance().getOdds()) == 0);
+		boolean allKinds = config.moreRareFinds();
+		if (rareIsPreview)
+		{
+			RareTier[] kinds = RareTier.values();
+			return allKinds ? kinds[Math.floorMod(rareDemo++, kinds.length)] : RareTier.GOLDEN;
+		}
+		return !config.rareMoments() ? null
+			: RareTier.pick(random.nextDouble(), config.rareChance().getOdds(), allKinds);
 	}
 
 	/**
-	 * WHAT: The golden flourish for a rare moment, and logging it.
-	 * FUNCTION: A gold GLOW, two rings and a shower of GLINT, plus a twist per skill, like extra FALLING_LEAF for
-	 * Woodcutting or SPARK for Mining. A "Rare moment!" pop shows when item pops are on. A real one is then logged
-	 * by rareLog.record(), saved with setRSProfileConfiguration() and counted for this session, with a pop for any
-	 * goal it unlocked; a preview (rareIsPreview) looks the same but is never logged or counted.
-	 * WHY: A 1 in 512 moment should feel special and be remembered.
-	 * PRE: Client thread. itemName is what turned gold; at is where you stand.
-	 * POST: Particles and pops are added; for a real one the log is updated and saved; rareIsPreview is cleared.
+	 * WHAT: Everything around a rare find: its moment, its pop and the log.
+	 * FUNCTION: In the HD look its moment waits until the item lands on its pile (see PileEvents); without a pile
+	 * it plays here. The original look has its flourish straight away. Then a pop names the kind and its odds. A
+	 * real one is logged by rareLog.record(), saved with setRSProfileConfiguration() and counted for this session,
+	 * with a pop for any goal it unlocked. A preview (rareIsPreview) looks the same but is never
+	 * logged or counted.
+	 * WHY: A moment this rare should feel special and be remembered.
+	 * PRE: Client thread. itemName is what you found; at is where you stand. sentNow is set if the item went
+	 * to a pile.
+	 * POST: Effects and pops are added; for a real one the log is updated and saved; rareIsPreview is cleared.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void rareFlourish(Activity activity, String itemName, LocalPoint at, int plane, double now, double amount)
+	private void rareFound(RareTier tier, Activity activity, String itemName, LocalPoint at, int plane, double now,
+		double amount)
+	{
+		boolean isHd = config.hdLook();
+		double shows = now;
+		if (isHd && sentNow != null)
+		{
+			shows = sentNow.time;
+		}
+		else if (isHd)
+		{
+			double[] spot = Spots.of(targetX, targetY, RARE_HEIGHT);
+			if (tier == RareTier.CELESTIAL)
+			{
+				// The star falls first.
+				overlay.getMoments().comet(spot);
+				shows = now + RareMoments.COMET_SECONDS;
+				later.add(new Later(shows, () -> overlay.getMoments().play(tier, spot, amount)));
+			}
+			else
+			{
+				overlay.getMoments().play(tier, spot, amount);
+			}
+		}
+		else
+		{
+			effects.flourish(tier, targetX, targetY, at.getX(), at.getY(), amount);
+		}
+		rareTwist(activity, targetX, targetY, at, amount);
+		if (config.itemPops())
+		{
+			String text = tier.getTitle() + "! " + tier.oddsText(config.rareChance().getOdds());
+			overlay.addPop(new EffectsOverlay.Pop(-1, text, at.getX(), at.getY(), plane, shows + RARE_POP_DELAY)
+				.moment(tier.lightRgb));
+		}
+		if (rareIsPreview)
+		{
+			// Only a look at the effect: it mustn't fill the log or the session count.
+			rareIsPreview = false;
+			return;
+		}
+		rareCount++;
+		List<RareLog.Achievement> unlocked = rareLog.record(activity.skillName(), itemName, tier,
+			System.currentTimeMillis());
+		if (rareProfile != null)
+		{
+			configManager.setRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY, rareLog.save());
+		}
+		for (int i = 0; i < unlocked.size(); i++)
+		{
+			// After the find's own pop has gone.
+			overlay.addPop(new EffectsOverlay.Pop(-1, goalText(unlocked.get(i).getTitle()), at.getX(), at.getY(), plane,
+				shows + GOAL_POP_DELAY + i * GOAL_POP_GAP));
+		}
+		refreshPanel();
+	}
+
+	/**
+	 * WHAT: What a skill adds to a rare find.
+	 * FUNCTION: More of that skill's own bits where you work: leaves for Woodcutting, sparks for Mining, steam for
+	 * Cooking and so on.
+	 * WHY: A rare log should feel different from a rare fish.
+	 * PRE: Client thread. (x, y) is what you're working on; at is where you stand.
+	 * POST: Particles are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void rareTwist(Activity activity, double x, double y, LocalPoint at, double amount)
 	{
 		Particles p = overlay.getParticles();
-		double x = targetX;
-		double y = targetY;
-		p.single(Particles.Kind.GLOW, x, y, 90, 0xFFD84A, 160, 1.3);
-		p.single(Particles.Kind.RIPPLE, x, y, 0, 0xFFD84A, 200, 1.3);
-		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, 0xFFE89A, 140, 1.0);
-		p.burst(Particles.Kind.GLINT, x, y, 90, 24, amount);
 		switch (activity)
 		{
 			case WOODCUTTING:
@@ -4484,29 +4482,6 @@ public class ImmersiveSkillingPlugin extends Plugin
 				p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), 90, 16, amount);
 				break;
 		}
-		if (config.itemPops())
-		{
-			overlay.addPop(new EffectsOverlay.Pop(-1, "Rare moment!", at.getX(), at.getY(), plane, now + 0.05));
-		}
-		if (rareIsPreview)
-		{
-			// Only a look at the effect: it mustn't fill the log or the session count.
-			rareIsPreview = false;
-			return;
-		}
-		rareCount++;
-		List<RareLog.Achievement> unlocked = rareLog.record(activity.skillName(), itemName, System.currentTimeMillis());
-		if (rareProfile != null)
-		{
-			configManager.setRSProfileConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, RARE_LOG_KEY, rareLog.save());
-		}
-		for (int i = 0; i < unlocked.size(); i++)
-		{
-			// After the "Rare moment!" pop has risen out of the way.
-			overlay.addPop(new EffectsOverlay.Pop(-1, goalText(unlocked.get(i).getTitle()), at.getX(), at.getY(), plane,
-				now + 1.0 + i * 1.2));
-		}
-		refreshPanel();
 	}
 
 	/**
@@ -4572,7 +4547,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: The rare log for your account.
 	 * FUNCTION: It hands back your account's log of rare moments, for the panel.
-	 * WHY: The panel shows totals, goals and the latest golden items from it.
+	 * WHY: The panel shows totals, goals and the latest finds from it.
 	 * PRE: Any thread; the log is safe to read from the panel.
 	 * POST: Nothing changes.
 	 * RETURN: the log
@@ -4763,13 +4738,28 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
+	 * WHAT: Whether each swing of a skill has its own HD effect.
+	 * FUNCTION: True for Woodcutting, Fishing, Mining and Smithing.
+	 * WHY: The others play the same small bits in both looks.
+	 * PRE: activity may be null.
+	 * POST: Nothing changes.
+	 * RETURN: true for those four
+	 * THROWS: Nothing.
+	 */
+	private static boolean isSwing(Activity activity)
+	{
+		return activity == Activity.WOODCUTTING || activity == Activity.FISHING || activity == Activity.MINING
+			|| activity == Activity.SMITHING;
+	}
+
+	/**
 	 * WHAT: One beat of in-between effects for the last activity.
 	 * FUNCTION: It plays a small version (AMBIENT_SCALE of the Effect amount) of the last activity's particles:
 	 * - Woodcutting: a few CHIP, and a FALLING_LEAF every LEAF_EVERY_BEATS beats;
 	 * - Fishing: DROPLET, and a RIPPLE every RIPPLE_EVERY_BEATS beats;
 	 * - Mining: SPARK, DUST and STONE;
 	 * - Firemaking and Smelting: EMBER; Smithing: SPARK; Fletching: SHAVING at your hands.
-	 * Each only plays when its own switch is on.
+	 * Each only plays when its own switch is on. In the HD look the first three and Smithing play SkillEffects.swing().
 	 * WHY: Kept apart so the swing-timed and fallback beats play exactly the same thing.
 	 * PRE: Client thread. player isn't null.
 	 * POST: Particles may be added; the beat count goes up.
@@ -4780,6 +4770,17 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		beats++;
 		double amount = config.amount().getScale() * AMBIENT_SCALE;
+		if (config.hdLook() && isSwing(lastActivity))
+		{
+			LocalPoint you = player.getLocalLocation();
+			// An item that just came has its own, bigger one.
+			if (seconds() - lastActivityTime >= SAME_HIT_SECONDS && effectsOn(lastActivity))
+			{
+				effects.swing(lastActivity, targetX, targetY, Math.atan2(you.getY() - targetY, you.getX() - targetX),
+					oreRgb, beats);
+			}
+			return;
+		}
 		Particles particles = overlay.getParticles();
 		switch (lastActivity)
 		{
@@ -5768,6 +5769,107 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
+	 * WHAT: Whether a skill's own effects are switched on.
+	 * FUNCTION: Reads that skill's switch in the settings.
+	 * WHY: The HD look adds effects where things land. They belong to the same switch as the ones where you work.
+	 * PRE: activity isn't null.
+	 * POST: Nothing changes.
+	 * RETURN: true when they are; false for a skill whose items never land on a pile
+	 * THROWS: Nothing.
+	 */
+	private boolean effectsOn(Activity activity)
+	{
+		switch (activity)
+		{
+			case WOODCUTTING:
+				return config.woodChips();
+			case FISHING:
+				return config.splashes();
+			case MINING:
+				return config.dustSparks();
+			case FARMING:
+				return config.soilPuffs();
+			case SMELTING:
+			case SMITHING:
+				return config.forgeSparks();
+			case COOKING:
+				return config.cookSteam();
+			case FLETCHING:
+				return config.shavings();
+			case HERBLORE:
+				return config.bubbles();
+			case CRAFTING:
+				return config.craftGlints();
+			case SAILING:
+				return config.seaSpray();
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * WHAT: Puts the look in your settings to use.
+	 * FUNCTION: Tells the overlay, the effects, the flying items and the piles. If the look itself changed, the
+	 * piles are cleared first.
+	 * WHY: The look can change at any time, and a pile must never be half one and half the other.
+	 * PRE: Client thread.
+	 * POST: Everything new is in that look.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void syncLook()
+	{
+		if (props == null)
+		{
+			return;
+		}
+		boolean isHd = config.hdLook();
+		if (lookShown != null && lookShown != isHd)
+		{
+			clearPile();
+		}
+		lookShown = isHd;
+		overlay.setLook(isHd, config.amount() != ImmersiveSkillingConfig.Amount.SUBTLE_COLOUR, piles.all());
+		overlay.setRings(config.groundRings());
+		effects.setDetailed(isHd);
+		flying.setDetailed(isHd);
+		piles.setUp(isHd, config.pileSize().getCount());
+	}
+
+	/**
+	 * WHAT: Runs the piles for one frame.
+	 * FUNCTION: piles.update() plays what lands and clears the ones whose time is up. In the HD look each pile
+	 * then gets its small signs of life: cold air, drips, embers and the twinkle of a rare find. If the pile in
+	 * the panel is gone, its count is taken off.
+	 * WHY: Things land between game ticks, so this runs every frame.
+	 * PRE: Client thread. now is in seconds.
+	 * POST: Landings that were due have played.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing of its own.
+	 */
+	private void movePiles(double now)
+	{
+		double passed = Math.min(LONGEST_FRAME, Math.max(0, now - lastFrame));
+		lastFrame = now;
+		piles.update(now);
+		if (config.hdLook() && effectsOn())
+		{
+			for (Pile pile : piles.all())
+			{
+				if (effectsOn(pile.activity) && pile.view == props.getView())
+				{
+					overlay.getLife().update(pile, now, passed, config.amount().getScale());
+				}
+			}
+		}
+		if (piles.last() == null && statusCount > 0)
+		{
+			statusCount = 0;
+			refreshPanel();
+		}
+	}
+
+	/**
 	 * WHAT: Tells you whether new effects are allowed to play right now.
 	 * FUNCTION: All four must be true:
 	 * - The plugin's main switch is on.
@@ -6110,7 +6212,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * - Mixology paste into the hopper.
 	 * - A finished Mixology potion onto the conveyor.
 	 * - Imbued tephra thrown at Zalcano.
-	 * In order:
+	 * This is the order it works in:
 	 * 1. It finds where the item is going: Zalcano herself (within ZALCANO_REACH), or the hopper or conveyor (within
 	 *    STATION_REACH). Any other item isn't a hand-in.
 	 * 2. If the target isn't nearby, it isn't a hand-in either.
@@ -6399,16 +6501,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Listens to chat for the "you have a funny feeling..." pet message.
-	 * FUNCTION: For each chat line, it checks:
-	 * 1. It's a game message (not a player talking).
-	 * 2. Its text is a pet message (Workplaces.isPetMessage).
-	 * 3. Effects and petMoments are on.
-	 * If so, petMoment() plays the celebration.
-	 * WHY: The game only announces a pet in chat; there's no item or XP to spot it by. This works for every pet, from
-	 * skilling or anywhere else.
+	 * WHAT: Listens to chat for what you got, and for a pet.
+	 * FUNCTION: Only lines from the game count, never what a player says. A line such as "You get some yew logs."
+	 * is kept in chatItem with its skill and tick (see CatchLines). A pet message plays petMoment(), when effects
+	 * and petMoments are on.
+	 * WHY: With a log basket, fish barrel or bag open the item never reaches your pack, and the line is the only
+	 * thing that says what it was. The game only announces a pet in chat, too.
 	 * PRE: Client thread.
-	 * POST: Particles and a pop may be added and an encore queued.
+	 * POST: chatItem may have a new entry; particles and a pop may be added and an encore queued.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
 	 */
@@ -6417,12 +6517,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 	{
 		safely("onChatMessage", () ->
 		{
-			if (event.getType() != ChatMessageType.GAMEMESSAGE
-				|| !Workplaces.isPetMessage(event.getMessage()) || !effectsOn() || !config.petMoments())
+			boolean fromGame = event.getType() == ChatMessageType.GAMEMESSAGE;
+			if (!fromGame && event.getType() != ChatMessageType.SPAM)
 			{
 				return;
 			}
-			petMoment();
+			Skill skill = CatchLines.skillOf(event.getMessage());
+			if (skill != null)
+			{
+				chatItem.put(skill, Spots.tile(CatchLines.itemIn(event.getMessage()), client.getTickCount()));
+			}
+			if (fromGame && Workplaces.isPetMessage(event.getMessage()) && effectsOn() && config.petMoments())
+			{
+				petMoment();
+			}
 		});
 	}
 
@@ -6920,25 +7028,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Clears every pile gently.
-	 * FUNCTION: props.dissolve() shrinks the PILE and BASKET groups away, then the piles are forgotten and
-	 * the panel refreshes.
-	 * WHY: Used for banking and when a pile setting changes. Logging out and map loads use clearAll() instead,
-	 * which is instant.
+	 * FUNCTION: piles.clearAll() has the things leave one by one from the top, then the panel refreshes.
+	 * WHY: Used when a pile setting or the look changes. Logging out and map loads use clearAll()
+	 * instead, which is instant.
 	 * PRE: Client thread.
-	 * POST: Piles start shrinking; the plugin forgets them and the panel updates.
+	 * POST: The piles are going and the plugin has forgotten them; the panel is updated.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
 	private void clearPile()
 	{
-		if (props != null)
+		if (piles != null)
 		{
-			// Shrinks away item by item; logging out and map loads still clear at once (clearAll).
-			props.dissolve(Props.Group.PILE, seconds());
-			props.dissolve(Props.Group.BASKET, seconds());
+			piles.clearAll(seconds());
 		}
-		piles.clear();
-		lastPile = null;
 		statusCount = 0;
 		overlay.setPileLabels(Collections.emptyList());
 		refreshPanel();
@@ -6961,8 +7064,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 			props.clear(null);
 		}
 		overlay.clear();
-		piles.clear();
-		lastPile = null;
+		if (piles != null)
+		{
+			piles.forget();
+		}
+		later.clear();
 		lastActivity = null;
 		starId = NO_STAR;
 		starGone = null;
@@ -6975,7 +7081,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Updates what the panel says is playing.
 	 * FUNCTION: status is the activity's name, and for gathering statusCount and statusCap come from the current
-	 * pile and pileSize.
+	 * pile: how many things lie on it, and how many fit.
 	 * WHY: Called after every effect, so the panel always shows what just played.
 	 * PRE: Client thread.
 	 * POST: The status is set and the panel refreshed.
@@ -6985,9 +7091,11 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void updateStatus(Activity activity)
 	{
 		status = activity.getDisplayName();
-		boolean piles = activity.isGathering();
-		statusCount = piles && lastPile != null && lastPile.activity == activity ? lastPile.count : 0;
-		statusCap = piles ? config.pileSize().getCount() : 0;
+		Pile pile = piles == null ? null : piles.last();
+		boolean shown = activity.isGathering() && pile != null && pile.activity == activity;
+		statusCount = shown ? pile.resting.size() : 0;
+		// A container may have room for fewer than the setting allows.
+		statusCap = shown ? pile.mostShown : activity.isGathering() ? config.pileSize().getCount() : 0;
 		refreshPanel();
 	}
 

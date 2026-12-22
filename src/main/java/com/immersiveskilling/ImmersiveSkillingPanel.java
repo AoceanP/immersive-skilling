@@ -24,6 +24,7 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.core.Motion;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -184,6 +185,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 	private static final int CARD_ROUND = 12;
 	private static final int BAR_ROUND = 10;
 	private static final int BUTTON_ROUND = 8;
+	/** How round they are on the square of a rare find's colour. */
+	private static final int SWATCH_ROUND = 4;
+	/** How big the square of a rare find's colour is. */
+	private static final int SWATCH_SIZE = 10;
 	/**
 	 * WHAT: RuneLite's orange, for Show/Hide, the chosen option and "paused".
 	 * WHY: Keeping the colours and link in one place makes the whole panel look consistent.
@@ -251,6 +256,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		header.add(titles, BorderLayout.CENTER);
 		header.add(toggle("enabled", config::enabled), BorderLayout.EAST);
 		stack.add(header);
+		stack.add(lookButton());
 
 		// What's showing now.
 		statusCard.setBorder(BorderFactory.createEmptyBorder(7, 8, 8, 8));
@@ -553,13 +559,78 @@ class ImmersiveSkillingPanel extends PluginPanel
 	}
 
 	/**
+	 * WHAT: The button that switches between the HD look and the original one.
+	 * FUNCTION: It says what pressing it does: "Use original look" while HD is on, and "Use HD look" while it's off.
+	 * WHY: It's right at the top, so nobody who misses the old look has to search for it.
+	 * PRE: Swing thread.
+	 * POST: Its words follow the setting.
+	 * RETURN: the button
+	 * THROWS: Nothing.
+	 */
+	private JLabel lookButton()
+	{
+		JLabel look = button("", "Switches between the HD look and the original one. Nothing else changes",
+			() ->
+			{
+				configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, "hdLook", !config.hdLook());
+				refresh();
+			});
+		refreshers.add(() -> look.setText(config.hdLook() ? "Use original look" : "Use HD look"));
+		return look;
+	}
+
+	/**
+	 * WHAT: One tile for each kind of rare find: its colour, its name, its odds and how many you have.
+	 * FUNCTION: The odds follow "How rare". Kinds that are switched off say "Off", and none found shows as a dash.
+	 * WHY: It shows at a glance what there is to find.
+	 * PRE: Swing thread.
+	 * POST: The tiles follow the settings and the log.
+	 * RETURN: the tiles
+	 * THROWS: Nothing.
+	 */
+	private JPanel rareKinds()
+	{
+		JPanel kinds = new JPanel(new DynamicGridLayout(0, 1, 0, 2));
+		kinds.setOpaque(false);
+		for (RareTier tier : RareTier.values())
+		{
+			RoundPanel tile = new RoundPanel(new BorderLayout(ROW_GAP, 0), SLOT_COLOUR, BUTTON_ROUND);
+			tile.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+			RoundLabel swatch = new RoundLabel("", SWATCH_ROUND);
+			swatch.setBackground(new Color(tier.lightRgb));
+			swatch.setPreferredSize(new Dimension(SWATCH_SIZE, SWATCH_SIZE));
+			JLabel name = small(tier.getTitle(), TEXT_COLOUR);
+			JLabel odds = small("", MUTED_COLOUR);
+			JLabel count = small("", TEXT_COLOUR);
+			JPanel right = new JPanel(new BorderLayout(ROW_GAP, 0));
+			right.setOpaque(false);
+			right.add(odds, BorderLayout.CENTER);
+			right.add(count, BorderLayout.EAST);
+			tile.add(swatch, BorderLayout.WEST);
+			tile.add(name, BorderLayout.CENTER);
+			tile.add(right, BorderLayout.EAST);
+			kinds.add(tile);
+			refreshers.add(() ->
+			{
+				boolean on = config.rareMoments() && (config.moreRareFinds() || tier == RareTier.GOLDEN);
+				int found = plugin.getRareLog().count(tier);
+				odds.setText(on ? tier.oddsText(config.rareChance().getOdds()) : "Off");
+				count.setText(found == 0 ? "-" : String.valueOf(found));
+				name.setForeground(on ? TEXT_COLOUR : SUBTLE_COLOUR);
+				count.setForeground(found == 0 ? SUBTLE_COLOUR : TEXT_COLOUR);
+			});
+		}
+		return kinds;
+	}
+
+	/**
 	 * WHAT: The Rare moments card.
 	 * FUNCTION: From top to bottom:
-	 * 1. the Rare moments switch and How rare;
+	 * 1. the Rare moments switch, How rare, More rare finds and a tile for each kind;
 	 * 2. label and value rows for the total, this session and how many skills;
 	 * 3. "By skill": one row per skill with a rare moment, most first, rebuilt on each refresh;
 	 * 4. the goals, each showing "Done" in green or progress like "3 / 5";
-	 * 5. the latest golden items, each with how long ago it was (RareLog.ago());
+	 * 5. the latest finds in their kind's colour, each with how long ago it was (RareLog.ago());
 	 * 6. "Preview a rare one", then "Reset session" and "Clear log", which both ask you to confirm first.
 	 * foldWith() turns it all into a card that shows "12 found" in its header.
 	 * WHY: Gives the rare moments a home: something to look back on and goals to chase.
@@ -627,7 +698,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 			{
 				RareLog.Entry e = i < recent.size() ? recent.get(i) : null;
 				items[i].setText(e == null ? (i == 0 ? "None yet. Keep skilling!" : "") : e.item);
-				items[i].setToolTipText(e == null ? null : e.skill);
+				items[i].setForeground(e == null ? MUTED_COLOUR : new Color(e.tier.lightRgb));
+				items[i].setToolTipText(e == null ? null : e.tier.getTitle() + ", " + e.skill);
 				times[i].setText(e == null ? "" : RareLog.ago(e.time, now));
 			}
 		});
@@ -638,17 +710,19 @@ class ImmersiveSkillingPanel extends PluginPanel
 		resets.add(button("Clear log", "Wipes this account's rare log and achievements for good",
 			() -> confirmThen("Wipe this account's rare log and achievements? This can't be undone.",
 				plugin::clearRareLog)));
-		return foldWith("Rare moments", "Golden items, and goals",
+		return foldWith("Rare moments", "Five kinds, and goals",
 			() -> plugin.getRareLog().total() + " found",
 			row("Rare moments", "rareMoments", config::rareMoments),
 			segmented("How rare", "rareChance", ImmersiveSkillingConfig.RareChance.values(), config::rareChance),
+			row("More rare finds", "moreRareFinds", config::moreRareFinds),
+			rareKinds(),
 			pair(small("Total", MUTED_COLOUR), total),
 			pair(small("This session", MUTED_COLOUR), session),
 			pair(small("Skills", MUTED_COLOUR), skillCount),
 			small("By skill", TEXT_COLOUR), bySkill,
 			small("Achievements", TEXT_COLOUR), goals,
-			small("Latest golden items", TEXT_COLOUR), latest,
-			button("Preview a rare one", "Plays a rare moment for the last skill you did; it isn't logged",
+			small("Latest finds", TEXT_COLOUR), latest,
+			button("Preview a rare one", "Each press plays the next kind, for the last skill you did; it isn't logged",
 				plugin::previewRare),
 			resets);
 	}

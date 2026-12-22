@@ -24,6 +24,7 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.core.Checks;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;

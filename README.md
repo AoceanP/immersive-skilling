@@ -2,13 +2,19 @@
 
 Purely visual effects that make skilling feel alive. Everything is drawn on your client only: nobody else sees it, and nothing changes how the game plays.
 
+## Two looks
+
+The **HD look** is on by default. Items are painted to look like what they're made of (bark, rock, polished metal, scales, cut gems), piles go into containers that suit the skill, and every effect has more detail.
+
+Prefer how it looked before? Press **Use original look** at the top of the sidebar panel. Only the look changes back: loose piles, the fishing basket and the simpler effects. Which item you see, where it lands, how it moves and how long it stays are the same in both.
+
 ## What you'll see
 
 | Skill | Effect |
 |---|---|
 | **Woodcutting** | Each log arcs onto a crisscross pile beside you. Wood chips fly off the tree as you chop, and when the tree falls its stump puffs dust while leaves rain down. |
-| **Fishing** | Each catch flies into a basket beside you, with droplets splashing up from the water. |
-| **Mining** | Ore bounces out of the rock onto a pile beside you, with dust and sparks on each swing. When the rock runs out, it crumbles into stones and dust. |
+| **Fishing** | Each catch flies into a crate of ice beside you, with droplets splashing up from the water. |
+| **Mining** | Ore tumbles out of the rock into an open sack beside you, with dust and sparks on each swing. When the rock runs out, it crumbles into stones and dust. |
 | **Smelting** | Your ore flies into the furnace, embers rise, and the bar slides out red-hot, then cools. |
 | **Smithing** | The item you make appears on the anvil red-hot, sparks fly, and it cools to its normal colour. |
 | **Fletching** | The item you make rises in front of you and turns, while shavings drift down. |
@@ -20,11 +26,11 @@ Purely visual effects that make skilling feel alive. Everything is drawn on your
 | **Crafting** | What you make rises in front of you. Gems and jewellery glint; leather and pottery give a puff of dust. |
 | **Prayer** | Each bone arcs onto the altar, or sinks into the ground when you bury it, and soft light rises. |
 | **Magic** | High alching: the item vanishes above you in a green flash and coins burst out around you. Enchanting bolts and jewellery flashes in the gem's colour, Superheat melts ore into a red-hot bar, Plank Make turns logs into a plank with shavings, and String Jewellery strings the amulet in a soft glow. |
-| **Farming** | Your harvest pops out of the patch onto a pile beside you, with clumps of soil. |
+| **Farming** | Your harvest pops out of the patch into a basket beside you (herbs go into a herb sack), with clumps of soil. |
 | **Hunter** | A puff where the catch came from, and it flies from the trap or net to you. |
 | **Agility** | A puff of dust where you land after each obstacle, and the XP rises over you. |
 | **Construction** | The plank flies from you to what you build, in a cloud of sawdust and hammer sparks. |
-| **Sailing** | Salvage swings up from your salvaging hook onto a pile on deck, with spray. At a salvaging station each find bursts out of the salvage to you. Trawled fish come up out of your net, and courier crates swing from you onto the ledger table. |
+| **Sailing** | Salvage swings up from your salvaging hook into a crate on deck, with spray. At a salvaging station each find bursts out of the salvage to you. Trawled fish come up out of your net, and courier crates swing from you onto the ledger table. |
 | **Shooting Stars** | Gold glints and motes rise off the star as you mine it. When it drops a size, stone and stardust burst off it with a ring of light, and when it is mined out it crumbles in a shower of light. |
 | **Forestry** | Green anima rises as you chop Rising roots, and the bark flies to you instead of landing on your log pile. Leaves snip off Tangled Entlings and they sparkle once pruned, pollen drifts off Flowering bushes, bees buzz round the hives you build, fox traps snap harmlessly and the ritual circle glows under your feet. Mulch, pollen, eggs and logs fly to the sapling, bush, Freaky Forester, leprechaun or hive, the sapling blooms when it is saved, and the rainbow shimmers when you step onto it. |
 | **Lucky finds** | Leaves shower from the tree when a bird nest drops, a gold flourish plays when a clue geode, bottle, nest or scroll box turns up while you skill, and rainbow light bursts around you (twice) when you get a pet. Each has its own switch. |
@@ -41,21 +47,32 @@ Each item you get also pops up with how many you got and its name, such as "+15 
 
 ## Rare moments
 
-About 1 in 512 items or actions (or 1 in 128, or 1 in 1,024) is a **rare moment**: the item turns gold and a flourish of light plays, with a twist for each skill: a burst of leaves, a big splash, a fountain of sparks, the fire roaring up, light pouring onto the altar. A golden log, ore or catch stays golden in your pile until it clears. It's purely for fun: nothing in the game changes, and only you see it. **Preview a rare one** shows you one right away, and a preview never counts toward your log.
+Now and then an item or action is a **rare moment**: the item comes out in one of five kinds and light plays around it, with a twist for each skill: a burst of leaves, a big splash, a fountain of sparks, the fire roaring up, light pouring onto the altar.
 
-Each account keeps a **rare moments log** in the sidebar: your total and this session's count, how many skills you've had one in, how many you've had in each skill, the latest golden items with how long ago you found them, and achievements to chase: First gleam, Lucky five, All-rounder (5 skills), Golden touch (25), Gilded hands (10 skills), Midas (100) and Gilded everything (every skill). Each new achievement pops up over you as you earn it. **Reset session** sets this session's count back to 0, and **Clear log** wipes the account's log to start over. Both ask before they do anything.
+| Kind | Chance | What it looks like |
+|---|---|---|
+| **Silver** | 1 in 256 | Cool white metal with a few glints. |
+| **Golden** | 1 in 512 | Solid gold with a pillar of light. |
+| **Crystal** | 1 in 1,024 | Clear blue-green, with shards circling it. |
+| **Molten** | 1 in 2,500 | Black crust with glowing cracks, sparks and embers. |
+| **Celestial** | 1 in 5,000 | Night blue with twinkling stars; in the HD look a comet lands with it. |
+
+Each item can only be one kind, and the rarest wins. **How rare** sets the chance of a golden one (1 in 128, 1 in 512 or 1 in 1,024) and the others follow it. Turn off **More rare finds** to keep only golden ones. A rare log, ore or catch stays that way in your pile until it clears, and a full pile always makes room for it. It's purely for fun: nothing in the game changes, and only you see it. **Preview a rare one** shows you the next kind each time you press it (always golden with **More rare finds** off), and a preview never counts toward your log.
+
+Each account keeps a **rare moments log** in the sidebar: your total and this session's count, how many you've found of each kind, how many skills you've had one in, how many you've had in each skill, the latest finds with how long ago you found them, and achievements to chase: First gleam, Lucky five, All-rounder (5 skills), Golden touch (25), Gilded hands (10 skills), Midas (100) and Gilded everything (every skill). Each new achievement pops up over you as you earn it. **Reset session** sets this session's count back to 0, and **Clear log** wipes the account's log to start over. Both ask before they do anything.
 
 ## Piles
 
-- **Each skill piles its own way:** logs in a crisscross firewood stack (4, 3, 2, 1 for a big pile), ore and harvests in a rounded heap, catches nested in a basket that pops into place.
-- **A pile for every resource:** each tree, rock, fishing spot and patch gets its own pile on a free tile right beside it, on the side nearest you. Move between trees and each keeps its own stack (up to four piles at once; a fifth shrinks the oldest away). If the resource can't be found, the pile goes on a free tile beside and behind you, turned to match you.
-- **Never in the way:** never in a wall, a tree or the water. On a boat it sits on your own tile, packed a little closer, so it stays on the deck of any boat, rafts included.
-- **Pick the size:** each pile holds 1 to 10 items (6 by default). The one setting, under General, covers every pile.
-- **Alive:** everything on the pile hops when a new item lands. A full pile still takes your items: they land on top and sink in.
-- **Piles for made items (off by default):** turn it on and fletched, crafted, Herblore, smithed and smelted items land on a pile instead of flying into your pack. Smithed items pile up beside the anvil, bars beside the furnace, and the rest beside you.
-- **Clears gently:** walk away or bank and the pile shrinks away item by item.
+- **Each skill has its own container:** fish go in a crate of ice, ore in a sack, gems in a gem bag, herbs in a herb sack, fruit and vegetables in a basket, salvage and potions in a wooden crate, and bars and smithed or fletched items in a tub. Logs keep their crisscross firewood stack (4, 3, 2, 1 for a big pile). A big catch such as a shark gets a bigger crate. The original look has loose heaps and the fishing basket.
+- **One pile for each place you work:** stay where you are and everything goes on the same pile, even when the fishing spot moves or the rock runs out. Move on to another tree and it gets its own (up to four piles at once; a fifth shrinks the oldest away).
+- **Never in the way:** a pile goes on a tile you can walk to, close to you and what you're working on, where you can see it. Never in a wall, a doorway or the water, never on top of another pile, and never where it would cut off your path. With no good tile, a small one goes at your heels.
+- **On a boat:** it goes on the deck near the hook or the side you fish from, without blocking the way. On a raft a smaller one sits behind your heels.
+- **Pick the size:** each pile holds 1 to 10 items (6 by default). The one setting, under General, covers every pile. When big items can't all fit, fewer are shown, and the count still has them all.
+- **Alive:** everything on the pile stirs when a new item lands. A full pile still takes your items: they land on top and sink in.
+- **Piles for made items (off by default):** turn it on and fletched, crafted, cooked, Herblore, smithed and smelted items land on a pile instead of flying into your pack. Smithed items pile up beside the anvil, bars beside the furnace, and the rest beside you.
+- **Clears gently:** walk away or bank and the pile stays for a moment, then shrinks away. Come back in time and it keeps growing.
 - **Fades if you like:** set piles to fade after 1, 5 or 10 minutes untouched (never, by default).
-- **Hover for the count:** hover a pile to see how many items are on it.
+- **Hover for the count:** hover a pile to see what it holds, such as "20 Iron ore, 3 Coal".
 - **Even when the rock runs out:** the last ore from a rock (or bark from Gauntlet roots) still lands on that rock's own pile.
 
 ## Level-up moments
@@ -72,6 +89,7 @@ Cooking effects are off by default, so they don't double up with the Immersive C
 
 ## Sidebar panel
 
+- **Use original look** or **Use HD look**, right at the top.
 - **What's showing now**, with how full the pile is, plus **Clear props** and **Pause**.
 - **A card per skill**, folded to one line that shows how many of its effects are on. **Show** opens its switches and a **Preview** button that plays it at your feet.
 - **General options:** pile size, when piles clear (Walk away, Bank or Logout), item pops with their size (a 50% to 200% slider), place and whether they show the icon, the text or both, how many particles (Subtle, Normal or Lots), and ground rings (the circles that spread on the ground or water; turn off to hide them).

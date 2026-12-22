@@ -24,6 +24,8 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.core.Checks;
+import com.immersiveskilling.kit.core.Motion;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -235,6 +237,57 @@ final class Particles
 	volatile boolean rings = true;
 
 	/**
+	 * WHAT: Something else that plays the bursts instead.
+	 * FUNCTION: While one is set, every burst and single goes to it, and nothing is added here.
+	 * WHY: The HD look draws the same bursts in its own way. The code that asks for them needn't know which look is on.
+	 * PRE: Called on the client thread, with arguments that were already checked.
+	 * POST: Not applicable.
+	 * RETURN: Not applicable.
+	 * THROWS: Nothing.
+	 */
+	interface Stand
+	{
+		/**
+		 * WHAT: Plays a spray.
+		 * FUNCTION: As Particles.burst(), with the amount already worked in.
+		 * WHY: See Stand.
+		 * PRE: count is 0 or more. rgb is 0xRRGGBB, or HdBurst.OWN_COLOURS for the kind's own colours.
+		 * POST: It's playing.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
+		void burst(Kind kind, double x, double y, double z, int count, int rgb);
+
+		/**
+		 * WHAT: Plays one still shape.
+		 * FUNCTION: As Particles.single().
+		 * WHY: See Stand.
+		 * PRE: size and life are above 0.
+		 * POST: It's playing.
+		 * RETURN: Nothing.
+		 * THROWS: Nothing.
+		 */
+		void single(Kind kind, double x, double y, double z, int rgb, double size, double life);
+	}
+
+	/** What plays the bursts instead, or null while the original look is on. */
+	private Stand stand;
+
+	/**
+	 * WHAT: Sets what plays the bursts instead.
+	 * FUNCTION: Stores it.
+	 * WHY: The look is a setting that can change at any time.
+	 * PRE: Client thread. null brings back the original look.
+	 * POST: The next burst goes there.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void setStand(Stand other)
+	{
+		stand = other;
+	}
+
+	/**
 	 * WHAT: Adds one still shape, a ripple ring or a glow, that grows and fades where it is.
 	 * WHY: A ring on the water or a flash at the altar is one shape, not a spray, so it has no speed or gravity.
 	 * PRE: Client thread. rgb is 0xRRGGBB, size is its radius in local units, life is in seconds.
@@ -247,6 +300,11 @@ final class Particles
 		Checks.notNull(kind, "kind");
 		Checks.above(size, 0, "size");
 		Checks.above(life, 0, "life");
+		if (stand != null)
+		{
+			stand.single(kind, x, y, z, rgb, size, life);
+			return;
+		}
 		if (live.size() >= MAX_PARTICLES || (kind == Kind.RIPPLE && !rings))
 		{
 			return;
@@ -279,6 +337,13 @@ final class Particles
 		{
 			throw new IllegalArgumentException("A tinted burst needs a spray kind, not " + kind);
 		}
+		if (stand != null)
+		{
+			boolean tints = kind == Kind.MOTE || kind == Kind.GLINT || kind == Kind.MAGIC;
+			stand.burst(kind, x, y, z, (int) Math.round(Checks.atLeast(n, 0, "n") * Checks.above(amount, 0, "amount")),
+				tints ? rgb : HdBurst.OWN_COLOURS);
+			return;
+		}
 		int before = live.size();
 		burst(kind, x, y, z, n, amount);
 		for (int i = before; i < live.size(); i++)
@@ -310,6 +375,11 @@ final class Particles
 		Checks.atLeast(n, 0, "n");
 		Checks.above(amount, 0, "amount");
 		int count = (int) Math.round(n * amount);
+		if (stand != null)
+		{
+			stand.burst(kind, x, y, z, count, HdBurst.OWN_COLOURS);
+			return;
+		}
 		for (int i = 0; i < count && live.size() < MAX_PARTICLES; i++)
 		{
 			double angle = random.nextDouble() * Math.PI * 2;
