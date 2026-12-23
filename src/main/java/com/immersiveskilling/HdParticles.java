@@ -32,14 +32,8 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * WHAT: Plays the plugin's own small bursts in the HD look.
- * FUNCTION: Particles hands every burst to this while the HD look is on. Each kind has a HdBurst that moves the same
- * way but is drawn with the kit's shapes, light and shadow.
- * WHY: Stars, Forestry, the minigames and all the other effects get the new look at once, without being written twice.
- * PRE: Client thread.
- * POST: Nothing is added to the plugin's own particles while this is in use.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
+ * Plays the plugin's own small bursts in the HD look. Stars, Forestry, the minigames and all the other effects get the
+ * new look at once, without being written twice.
  */
 final class HdParticles implements Particles.Stand
 {
@@ -96,43 +90,19 @@ final class HdParticles implements Particles.Stand
 	/** The kit's effects. */
 	private final HdEffects effects;
 
-	/**
-	 * WHAT: Plays bursts through these effects.
-	 * FUNCTION: Stores them.
-	 * WHY: Everything of the HD look shares one set, so they're drawn in the right order.
-	 * PRE: effects isn't null.
-	 * POST: It's ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if effects is null.
-	 */
+	/** Plays bursts through these effects. */
 	HdParticles(HdEffects effects)
 	{
 		this.effects = Checks.notNull(effects, "effects");
 	}
 
-	/**
-	 * WHAT: The recipe for one kind.
-	 * FUNCTION: Looks it up.
-	 * WHY: The tests check that no kind is missing.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the recipe, or null for the ring and the glow, which single() draws
-	 * THROWS: Nothing.
-	 */
+	/** The recipe for one kind. */
 	static HdBurst burstFor(Particles.Kind kind)
 	{
 		return BURSTS.get(kind);
 	}
 
-	/**
-	 * WHAT: See Particles.Stand.
-	 * FUNCTION: Plays the kind's HdBurst count times.
-	 * WHY: See HdParticles.
-	 * PRE: kind isn't null; count is 0 or more; rgb is a colour or HdBurst.OWN_COLOURS.
-	 * POST: The bits are made.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** See Particles.Stand. */
 	@Override
 	public void burst(Particles.Kind kind, double x, double y, double z, int count, int rgb)
 	{
@@ -143,15 +113,7 @@ final class HdParticles implements Particles.Stand
 		}
 	}
 
-	/**
-	 * WHAT: See Particles.Stand.
-	 * FUNCTION: A ring spreads over the ground and a glow is a flash of light. Any other kind plays as a burst of one.
-	 * WHY: See HdParticles.
-	 * PRE: size and life are above 0.
-	 * POST: It's made, unless it's a ring and those are off.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** See Particles.Stand. */
 	@Override
 	public void single(Particles.Kind kind, double x, double y, double z, int rgb, double size, double life)
 	{

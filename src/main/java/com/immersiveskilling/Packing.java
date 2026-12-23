@@ -29,14 +29,9 @@ import com.immersiveskilling.kit.core.GameUnits;
 import com.immersiveskilling.kit.core.Motion;
 
 /**
- * WHAT: How one kind of item is packed in one pile: how big it's drawn, how many show, and where each one goes.
- * FUNCTION: inside() works that out for a container and loose() for the ground. slot() gives the place of one item.
- * WHY: Everything comes from the item's own shape. Small ones lie side by side, big ones overlap three to a layer,
- * and nothing ever crosses into the next tile.
- * PRE: Built by inside() or loose().
- * POST: It never changes.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * How one kind of item is packed in one pile: how big it's drawn, how many show, and where each one goes. Everything
+ * comes from the item's own shape. Small ones lie side by side, big ones overlap three to a layer, and nothing ever
+ * crosses into the next tile.
  */
 final class Packing
 {
@@ -164,15 +159,7 @@ final class Packing
 	/** How much one big layer lifts the next. */
 	private double layer;
 
-	/**
-	 * WHAT: Stores what both kinds of packing share.
-	 * FUNCTION: Sets the fields that never change.
-	 * WHY: inside() and loose() fill in the rest.
-	 * PRE: As inside() and loose().
-	 * POST: The fields are set.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Stores what both kinds of packing share. */
 	private Packing(ItemMesh mesh, double scale, int mostShown, int cap, Holder holder, PileLayout.Shape shape)
 	{
 		this.mesh = mesh;
@@ -183,19 +170,7 @@ final class Packing
 		this.shape = shape;
 	}
 
-	/**
-	 * WHAT: Packs an item in a container.
-	 * FUNCTION: In order:
-	 * 1. Shrinks it a little if it's longer than the opening, never below LEAST_SCALE unless it's longer than a tile.
-	 * 2. Decides whether it's big, meaning three to a layer, and whether it lies right across.
-	 * 3. Shows fewer of the big ones: half your pile size when they lie across, a third when they're very tall.
-	 * WHY: Ten sharks on top of each other would be a tower. Five in a crate look like a catch, and the label still
-	 * counts them all.
-	 * PRE: growth is the container's, from Holder.growthFor(). cap is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: the packing
-	 * THROWS: NullPointerException if mesh or holder is null; IllegalArgumentException if cap is below 1.
-	 */
+	/** Packs an item in a container. */
 	static Packing inside(Holder holder, double growth, ItemMesh mesh, int cap)
 	{
 		Checks.atLeast(cap, 1, "cap");
@@ -217,16 +192,7 @@ final class Packing
 		return packing;
 	}
 
-	/**
-	 * WHAT: Packs an item in a loose pile, a woodpile or the original look's fishing basket.
-	 * FUNCTION: Keeps PileLayout's arrangement. A heap is spaced to the item's width and height.
-	 * WHY: The original look keeps its shapes. Only the spacing was wrong: big things sat inside each other and
-	 * small ones floated.
-	 * PRE: cap is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: the packing
-	 * THROWS: NullPointerException if shape or mesh is null; IllegalArgumentException if cap is below 1.
-	 */
+	/** Packs an item in a loose pile, a woodpile or the original look's fishing basket. */
 	static Packing loose(PileLayout.Shape shape, ItemMesh mesh, int cap)
 	{
 		Checks.notNull(shape, "shape");
@@ -238,15 +204,7 @@ final class Packing
 		return packing;
 	}
 
-	/**
-	 * WHAT: Where one item goes.
-	 * FUNCTION: Works out its place, then slides it back if a corner would leave the tile.
-	 * WHY: The pile is the same every time, and never pokes through the wall next to it.
-	 * PRE: index is 0 or more; an index past the last place gets the last place.
-	 * POST: Nothing changes.
-	 * RETURN: {east, north, height, turn}, from the middle of the pile
-	 * THROWS: IllegalArgumentException if index is below 0.
-	 */
+	/** Where one item goes. */
 	double[] slot(int index)
 	{
 		int n = Math.min(Checks.atLeast(index, 0, "index"), mostShown - 1);
@@ -256,30 +214,14 @@ final class Packing
 		return Spots.of(kept[0], kept[1], at[2], turn);
 	}
 
-	/**
-	 * WHAT: A place in a loose pile.
-	 * FUNCTION: Takes PileLayout's place and spaces it.
-	 * WHY: See loose().
-	 * PRE: n is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: as slot()
-	 * THROWS: Nothing.
-	 */
+	/** A place in a loose pile. */
 	private double[] looseSlot(int n)
 	{
 		int[] at = PileLayout.slot(shape, n, cap);
 		return Spots.of(at[0] * room, at[1] * room, at[2] * step, at[3]);
 	}
 
-	/**
-	 * WHAT: A place for a big item.
-	 * FUNCTION: Three to a layer. Each layer is turned into the gaps of the one below and drawn in a little.
-	 * WHY: That's how people stack things that don't fit side by side.
-	 * PRE: n is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: as slot()
-	 * THROWS: Nothing.
-	 */
+	/** A place for a big item. */
 	private double[] bigSlot(int n)
 	{
 		int row = n / LAYER_ITEMS;
@@ -294,15 +236,7 @@ final class Packing
 			LAYER_TURNS[place] + row * (across ? LONG_LAYER_TURN : LAYER_TURN));
 	}
 
-	/**
-	 * WHAT: A place for a small item.
-	 * FUNCTION: Up to six use the rest spots: three down, three on top. More than six make a rounded mound.
-	 * WHY: Six look tidy as two layers; ten need rows that get smaller, or they'd spill out.
-	 * PRE: n is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: as slot()
-	 * THROWS: Nothing.
-	 */
+	/** A place for a small item. */
 	private double[] smallSlot(int n)
 	{
 		if (cap <= REST_SPOTS.length)

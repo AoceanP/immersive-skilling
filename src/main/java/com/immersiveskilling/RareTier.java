@@ -28,15 +28,8 @@ import com.immersiveskilling.kit.core.Checks;
 import java.util.Locale;
 
 /**
- * WHAT: The five kinds of rare find, from the most common to the rarest.
- * FUNCTION: Each has its name, how rare it is next to a golden one, the colour of its light and the colours its
- * item is drawn in. pick() turns one random number into a find or none.
- * WHY: Everything that differs between them is here, so the pile, the sparkles, the pop, the log and the panel
- * can never disagree.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * The five kinds of rare find, from the most common to the rarest. Everything that differs between them is here, so the
+ * pile, the sparkles, the pop, the log and the panel can never disagree.
  */
 enum RareTier
 {
@@ -71,15 +64,7 @@ enum RareTier
 	/** A star shows on it every so many seconds; 0 for never. */
 	final double starEvery;
 
-	/**
-	 * WHAT: Makes one kind of find.
-	 * FUNCTION: Stores its name, odds and colours.
-	 * WHY: See the enum.
-	 * PRE: usualOdds is above 1.
-	 * POST: The kind is ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Makes one kind of find. */
 	RareTier(String title, int usualOdds, int lightRgb, int darkRgb, int brightRgb, double glow, double starEvery)
 	{
 		this.title = title;
@@ -91,85 +76,37 @@ enum RareTier
 		this.starEvery = starEvery;
 	}
 
-	/**
-	 * WHAT: Its name.
-	 * FUNCTION: Returns the title.
-	 * WHY: The panel and the pop show it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the name, such as "Molten"
-	 * THROWS: Nothing.
-	 */
+	/** Its name. */
 	String getTitle()
 	{
 		return title;
 	}
 
-	/**
-	 * WHAT: How rare it is at the player's setting.
-	 * FUNCTION: The setting is the odds of a golden one; the others keep their distance from it.
-	 * WHY: One setting changes all five, so a player who wants more rare moments gets more of every kind.
-	 * PRE: goldenOdds is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: N, for one in N
-	 * THROWS: IllegalArgumentException if goldenOdds is below 1.
-	 */
+	/** How rare it is at the player's setting. */
 	int oddsWhen(int goldenOdds)
 	{
 		return Math.toIntExact((long) Checks.atLeast(goldenOdds, 1, "goldenOdds") * usualOdds / GOLDEN.usualOdds);
 	}
 
-	/**
-	 * WHAT: Its odds in words.
-	 * FUNCTION: Writes "1 in N" with commas.
-	 * WHY: The panel and the pop show the same words.
-	 * PRE: goldenOdds is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: such as "1 in 2,500"
-	 * THROWS: As oddsWhen().
-	 */
+	/** Its odds in words. */
 	String oddsText(int goldenOdds)
 	{
 		return String.format(Locale.US, "1 in %,d", oddsWhen(goldenOdds));
 	}
 
-	/**
-	 * WHAT: Whether its colours move.
-	 * FUNCTION: True for the two rarest.
-	 * WHY: The cracks pulse and the stars twinkle; the others stand still and need one picture.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: true if it has FRAME_COUNT pictures
-	 * THROWS: Nothing.
-	 */
+	/** Whether its colours move. */
 	boolean isMoving()
 	{
 		return this == MOLTEN || this == CELESTIAL;
 	}
 
-	/**
-	 * WHAT: Which picture it shows at a moment.
-	 * FUNCTION: Counts FRAMES_EACH_SECOND and wraps round; always 0 for one that stands still.
-	 * WHY: Every item of the same kind stays in step.
-	 * PRE: now is in seconds and isn't below 0.
-	 * POST: Nothing changes.
-	 * RETURN: 0 to FRAME_COUNT - 1
-	 * THROWS: Nothing.
-	 */
+	/** Which picture it shows at a moment. */
 	int frameAt(double now)
 	{
 		return isMoving() ? (int) (long) (now * FRAMES_EACH_SECOND % FRAME_COUNT) : 0;
 	}
 
-	/**
-	 * WHAT: Turns one random number into a find, or none.
-	 * FUNCTION: Gives each kind its own stretch of 0 to 1, as wide as its odds, rarest first.
-	 * WHY: One roll per item keeps every "1 in N" exactly true, and never gives two at once.
-	 * PRE: roll is 0 or more and below 1. goldenOdds is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: the find, or null for an ordinary item
-	 * THROWS: IllegalArgumentException if a number is out of range.
-	 */
+	/** Turns one random number into a find, or none. */
 	static RareTier pick(double roll, int goldenOdds, boolean allKinds)
 	{
 		double left = Checks.inRange(roll, 0, 1, "roll");
@@ -189,15 +126,7 @@ enum RareTier
 		return null;
 	}
 
-	/**
-	 * WHAT: The kind with a name.
-	 * FUNCTION: Looks for the title, whatever its capitals.
-	 * WHY: The saved log stores names, so a new kind added later can't change what an old save means.
-	 * PRE: None; null is fine.
-	 * POST: Nothing changes.
-	 * RETURN: the kind, or null if there's none by that name
-	 * THROWS: Nothing.
-	 */
+	/** The kind with a name. */
 	static RareTier named(String title)
 	{
 		for (RareTier each : values())

@@ -25,15 +25,8 @@
 package com.immersiveskilling;
 
 /**
- * WHAT: What something is made of, for the HD look's paint.
- * FUNCTION: Each material has a rule for the item's main colour, one for its other colours, and one for its
- * brightest colour, such as the pale ends of a log.
- * WHY: The game gives most items two or three flat colours. A rule per material makes bark look like bark and
- * metal like metal, while the item keeps its own shape and colours.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * What something is made of, for the HD look's paint. The game gives most items two or three flat colours. A rule per
+ * material makes bark look like bark and metal like metal, while the item keeps its own shape and colours.
  */
 enum Matter
 {
@@ -63,15 +56,7 @@ enum Matter
 	/** The rule for its brightest colour. */
 	final Tone brightest;
 
-	/**
-	 * WHAT: Makes a material from its three rules.
-	 * FUNCTION: Stores them.
-	 * WHY: See the enum.
-	 * PRE: None is null.
-	 * POST: The material is ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Makes a material from its three rules. */
 	Matter(Tone main, Tone other, Tone brightest)
 	{
 		this.main = main;
@@ -79,127 +64,55 @@ enum Matter
 		this.brightest = brightest;
 	}
 
-	/**
-	 * WHAT: The rule for bark and weathered wood.
-	 * FUNCTION: A strong grain, a little hue, and lighter towards the top.
-	 * WHY: Both of a log's darker colours use it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for bark and weathered wood. */
 	private static Tone bark()
 	{
 		return new Tone(0.66).tinted(2.4, 0).rising(0.26).grained(0.8, 0.36);
 	}
 
-	/**
-	 * WHAT: The rule for the metal or coal in a lump of ore.
-	 * FUNCTION: More colour, and a shine on the sides that face up.
-	 * WHY: The vein is what tells one ore from another, so it should be seen first.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for the metal or coal in a lump of ore. */
 	private static Tone vein()
 	{
 		return new Tone(0.92).tinted(0, 0.16).grained(0.4, 0.5).lit(0.4, 1, 0).shiny(0.35, 6, 1, 0, 0);
 	}
 
-	/**
-	 * WHAT: The rule for fish skin.
-	 * FUNCTION: Light from above and a small, strong shine towards the south.
-	 * WHY: Wet things shine in one tight spot.
-	 * PRE: base is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for fish skin. */
 	private static Tone scales(double base)
 	{
 		return new Tone(base).tinted(0, 0.06).grained(0.2, 0.5).lit(0.5, 1, 0).shiny(0.75, 8, 0.8, 0, 0.5);
 	}
 
-	/**
-	 * WHAT: The rule for metal.
-	 * FUNCTION: A big difference between lit and unlit sides, and a shine on the edge between.
-	 * WHY: Contrast is what makes metal look like metal.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for metal. */
 	private static Tone polished()
 	{
 		return new Tone(0.55).tinted(0, 0.06).grained(0.1, 0.5).lit(0.62, 0.75, 0.5).shiny(0.55, 5, 0.7, 0.7, 0);
 	}
 
-	/**
-	 * WHAT: The rule for a cut gem.
-	 * FUNCTION: A shade of its own for every side, with one in five flashing white.
-	 * WHY: That's how a cut stone splits the light.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for a cut gem. */
 	private static Tone cut()
 	{
 		return new Tone(0.66).tinted(2, 0.18).grained(0.75, 0).sparkling(0.45, 0.8);
 	}
 
-	/**
-	 * WHAT: The rule for leaves.
-	 * FUNCTION: The hue wanders the most of all, and the top is lighter than the bottom.
-	 * WHY: No two leaves are quite the same green.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for leaves. */
 	private static Tone leafy()
 	{
 		return new Tone(0.62).tinted(5, 0.08).rising(0.3).grained(0.4, 0.4);
 	}
 
-	/**
-	 * WHAT: The rule for smooth skin and glass.
-	 * FUNCTION: A soft rise from dark to light and one small highlight.
-	 * WHY: Round, smooth things have no grain, only shading.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for smooth skin and glass. */
 	private static Tone smooth()
 	{
 		return new Tone(0.6).tinted(1.6, 0.06).rising(0.5).grained(0.14, 0.5).shiny(0.45, 10, 0.7, 0.6, 0);
 	}
 
-	/**
-	 * WHAT: The rule for cloth and leather.
-	 * FUNCTION: Folds that are lighter on top, and no shine.
-	 * WHY: Cloth is dull, which sets off whatever lies in it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for cloth and leather. */
 	private static Tone woven()
 	{
 		return new Tone(0.68).tinted(0, 0.03).rising(0.36).grained(0.2, 0.5);
 	}
 
-	/**
-	 * WHAT: The rule for the bright parts of ice.
-	 * FUNCTION: Light, with four sides in ten flashing white.
-	 * WHY: Broken ice glitters all over.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new rule
-	 * THROWS: Nothing.
-	 */
+	/** The rule for the bright parts of ice. */
 	private static Tone frost()
 	{
 		return new Tone(1).tinted(0, 0.1).grained(0.5, 0.3).sparkling(0.4, 0.6);

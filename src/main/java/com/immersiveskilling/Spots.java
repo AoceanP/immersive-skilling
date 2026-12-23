@@ -25,52 +25,23 @@
 package com.immersiveskilling;
 
 /**
- * WHAT: Short ways to write a spot or a tile.
- * FUNCTION: Each hands back the numbers it's given as an array.
- * WHY: Spots are passed around as arrays, and Spots.of(x, y, z) reads better than a list in braces.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * Short ways to write a spot or a tile. Spots are passed around as arrays, and Spots.of(x, y, z) reads better than a
+ * list in braces.
  */
 final class Spots
 {
-	/**
-	 * WHAT: Never made.
-	 * FUNCTION: Does nothing.
-	 * WHY: Both methods stand on their own.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Never made. */
 	private Spots()
 	{
 	}
 
-	/**
-	 * WHAT: A spot, a direction or a size, in local units or shares.
-	 * FUNCTION: Hands back the numbers as they are.
-	 * WHY: See Spots.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new array with the numbers, in order
-	 * THROWS: Nothing.
-	 */
+	/** A spot, a direction or a size, in local units or shares. */
 	static double[] of(double... numbers)
 	{
 		return numbers;
 	}
 
-	/**
-	 * WHAT: The same for whole numbers, such as a tile or a pair of colours.
-	 * FUNCTION: Hands back the numbers as they are.
-	 * WHY: See Spots.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new array with the numbers, in order
-	 * THROWS: Nothing.
-	 */
+	/** The same for whole numbers, such as a tile or a pair of colours. */
 	static int[] tile(int... numbers)
 	{
 		return numbers;

@@ -41,15 +41,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * WHAT: Builds the item and container models this plugin shows, painted, sized and lit.
- * FUNCTION: look() describes an item once: its paint, size, heat and rare find. The kit then asks that Look for a model
- * every frame, and gets one from the store when it was built before. mesh() measures an item's shape.
- * WHY: Building a model takes far longer than showing one, and a growing or cooling item needs a new one several times
- * a second. Sizes and heats are rounded to a few steps, so the same few models are used again and again.
- * PRE: The game client. Used on the client thread only, as the game's own model code must be.
- * POST: Never more than MOST_MODELS models are kept; the one unused the longest goes first.
- * RETURN: Not applicable.
- * THROWS: Nothing while running. A model that can't be built is null, and nothing is shown.
+ * Builds the item and container models this plugin shows, painted, sized and lit. Building a model takes far longer
+ * than showing one, and a growing or cooling item needs a new one several times a second. Sizes and heats are rounded
+ * to a few steps, so the same few models are used again and again.
  */
 final class ItemModels
 {
@@ -83,15 +77,7 @@ final class ItemModels
 	/** The lit models, by everything that makes them differ. */
 	private final Map<String, Model> store = new LinkedHashMap<String, Model>(MOST_MODELS, MAP_LOAD, true)
 	{
-		/**
-		 * WHAT: Whether the model unused the longest should go.
-		 * FUNCTION: True once there are more than MOST_MODELS.
-		 * WHY: A long session would otherwise keep every item ever seen.
-		 * PRE: Called by the map after each new model.
-		 * POST: The map drops it if this is true.
-		 * RETURN: true to drop it
-		 * THROWS: Nothing.
-		 */
+		/** Whether the model unused the longest should go. */
 		@Override
 		protected boolean removeEldestEntry(Map.Entry<String, Model> eldest)
 		{
@@ -99,29 +85,13 @@ final class ItemModels
 		}
 	};
 
-	/**
-	 * WHAT: Makes an empty store.
-	 * FUNCTION: Keeps the client.
-	 * WHY: Models are built when they're first needed.
-	 * PRE: client isn't null.
-	 * POST: Nothing is built yet.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if client is null.
-	 */
+	/** Makes an empty store. */
 	ItemModels(Client client)
 	{
 		this.client = Checks.notNull(client, "client");
 	}
 
-	/**
-	 * WHAT: How one thing looks: everything about it that doesn't change from frame to frame.
-	 * FUNCTION: Holds the item and its paint. model() turns the size and the moment into a model.
-	 * WHY: The kit moves it; this only answers what to show.
-	 * PRE: Made by look() or holder().
-	 * POST: The setters change it; nothing else does.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** How one thing looks: everything about it that doesn't change from frame to frame. */
 	final class Look implements PropLook
 	{
 		/** The item. */
@@ -141,15 +111,7 @@ final class ItemModels
 		/** How long it takes to cool. */
 		private double coolSeconds = 1;
 
-		/**
-		 * WHAT: Describes an item in its own colours or painted.
-		 * FUNCTION: Stores the three things.
-		 * WHY: See Look.
-		 * PRE: version is 0 or more.
-		 * POST: It's full size, cold and ordinary.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Describes an item in its own colours or painted. */
 		private Look(int itemId, Matter matter, int version)
 		{
 			this.itemId = itemId;
@@ -157,45 +119,21 @@ final class ItemModels
 			this.version = version;
 		}
 
-		/**
-		 * WHAT: Sets how big it is.
-		 * FUNCTION: Stores the scale.
-		 * WHY: Big fish shrink a little to fit their crate, and everything is smaller on a raft.
-		 * PRE: full is above 0.
-		 * POST: It's set.
-		 * RETURN: this, so the setters chain
-		 * THROWS: IllegalArgumentException if full isn't above 0.
-		 */
+		/** Sets how big it is. */
 		Look sized(double full)
 		{
 			scale = Checks.above(full, 0, "full");
 			return this;
 		}
 
-		/**
-		 * WHAT: Makes it a rare find.
-		 * FUNCTION: Stores the kind; null makes it ordinary.
-		 * WHY: Only the new item changes, never what went into it.
-		 * PRE: None.
-		 * POST: It's set.
-		 * RETURN: this
-		 * THROWS: Nothing.
-		 */
+		/** Makes it a rare find. */
 		Look rare(RareTier found)
 		{
 			tier = found;
 			return this;
 		}
 
-		/**
-		 * WHAT: Makes it red hot, and has it cool.
-		 * FUNCTION: Stores when it starts to cool and how long that takes.
-		 * WHY: Fresh bars and hammered metal glow.
-		 * PRE: seconds is above 0.
-		 * POST: It's set.
-		 * RETURN: this
-		 * THROWS: IllegalArgumentException if seconds isn't above 0.
-		 */
+		/** Makes it red hot, and has it cool. */
 		Look cooling(double start, double seconds)
 		{
 			coolStart = Checks.finite(start, "start");
@@ -203,15 +141,7 @@ final class ItemModels
 			return this;
 		}
 
-		/**
-		 * WHAT: The model for this frame.
-		 * FUNCTION: Rounds the size and the heat to their steps, picks the frame of a moving find, and looks it up.
-		 * WHY: See ItemModels.
-		 * PRE: size is above 0, where 1 is full size.
-		 * POST: The model is in the store.
-		 * RETURN: the model, or null if there is none
-		 * THROWS: Nothing.
-		 */
+		/** The model for this frame. */
 		@Override
 		public Model model(double size, double now)
 		{
@@ -223,29 +153,13 @@ final class ItemModels
 		}
 	}
 
-	/**
-	 * WHAT: Describes an item.
-	 * FUNCTION: Makes its Look. The version repeats every VERSION_COUNT items.
-	 * WHY: See Look.
-	 * PRE: paint is null for the game's own colours. index counts the items, from 0.
-	 * POST: Nothing is built yet.
-	 * RETURN: the look, ready for its setters
-	 * THROWS: IllegalArgumentException if index is below 0.
-	 */
+	/** Describes an item. */
 	Look look(int itemId, Matter paint, int index)
 	{
 		return new Look(itemId, paint, Checks.atLeast(index, 0, "index") % VERSION_COUNT);
 	}
 
-	/**
-	 * WHAT: Describes a container.
-	 * FUNCTION: As look(), but its height has its own scale, and the packing crate's ice turns to wood.
-	 * WHY: Containers are made wider and lower than the items they come from, so you can see into them.
-	 * PRE: holder isn't null. growth and pileScale are above 0.
-	 * POST: Nothing is built yet.
-	 * RETURN: the look
-	 * THROWS: NullPointerException if holder is null.
-	 */
+	/** Describes a container. */
 	Look holder(Holder holder, double growth, double pileScale)
 	{
 		Look look = new Look(Checks.notNull(holder, "holder").itemId, holder.matter, HOLDER_VERSION);
@@ -254,29 +168,13 @@ final class ItemModels
 		return look;
 	}
 
-	/**
-	 * WHAT: The two colours an item has the most of.
-	 * FUNCTION: Read along with its mesh.
-	 * WHY: The bits that fly off an item when it lands match it, whatever item it is.
-	 * PRE: Client thread.
-	 * POST: They're remembered.
-	 * RETURN: {commonest, second}, as 0xRRGGBB; null if the item has no model
-	 * THROWS: Nothing.
-	 */
+	/** The two colours an item has the most of. */
 	int[] colours(int itemId)
 	{
 		return mesh(itemId) == null ? null : colours.get(itemId);
 	}
 
-	/**
-	 * WHAT: An item's shape.
-	 * FUNCTION: Measures it once and remembers it.
-	 * WHY: The packing needs its length and height.
-	 * PRE: None.
-	 * POST: The shape is remembered. When there is none, the next call looks again, as it may load later.
-	 * RETURN: the shape, or null if the item has no model or it isn't loaded
-	 * THROWS: Nothing.
-	 */
+	/** An item's shape. */
 	ItemMesh mesh(int itemId)
 	{
 		ItemMesh known = meshes.get(itemId);
@@ -302,30 +200,14 @@ final class ItemModels
 		}
 	}
 
-	/**
-	 * WHAT: Measures a loaded model.
-	 * FUNCTION: Hands its numbers to ItemMesh.
-	 * WHY: Both mesh() and the paint need it.
-	 * PRE: data has at least one side.
-	 * POST: Nothing changes.
-	 * RETURN: the shape
-	 * THROWS: As ItemMesh.of().
-	 */
+	/** Measures a loaded model. */
 	private static ItemMesh measure(ModelData data)
 	{
 		return ItemMesh.of(data.getVerticesX(), data.getVerticesY(), data.getVerticesZ(), data.getFaceIndices1(),
 			data.getFaceIndices2(), data.getFaceIndices3());
 	}
 
-	/**
-	 * WHAT: Loads an item's model in its own colours.
-	 * FUNCTION: Finds the model, copies it so the game's own isn't changed, and swaps the item's colours in.
-	 * WHY: Many items share one model and differ only in those colours.
-	 * PRE: None.
-	 * POST: Nothing changes in the game.
-	 * RETURN: a copy that may be changed, or null if the item has no model or it isn't loaded yet
-	 * THROWS: Whatever the game throws for a broken model; the callers catch it.
-	 */
+	/** Loads an item's model in its own colours. */
 	private ModelData load(int itemId)
 	{
 		ItemComposition item = client.getItemDefinition(itemId);
@@ -345,15 +227,7 @@ final class ItemModels
 		return data;
 	}
 
-	/**
-	 * WHAT: One lit model.
-	 * FUNCTION: Looks it up, or builds it and stores it.
-	 * WHY: See ItemModels.
-	 * PRE: sizeStep is 1 or more, heat 0 to PropModels.HEAT_STEPS, frame below RareTier.FRAME_COUNT.
-	 * POST: The model is in the store, unless there is none.
-	 * RETURN: the model, or null
-	 * THROWS: Nothing; what goes wrong is logged and nothing is shown.
-	 */
+	/** One lit model. */
 	private Model model(Look look, int sizeStep, int heat, int frame)
 	{
 		int wide = Math.max(SMALLEST_SCALE,
@@ -395,15 +269,7 @@ final class ItemModels
 		}
 	}
 
-	/**
-	 * WHAT: Colours a model.
-	 * FUNCTION: A rare find gets its own colours. Anything else gets its paint, if it has one, and its heat.
-	 * WHY: Every side is set directly, so no colour is ever changed twice.
-	 * PRE: data's colours are its own copy; mesh is its shape.
-	 * POST: The colours are changed.
-	 * RETURN: Nothing.
-	 * THROWS: As Paint.
-	 */
+	/** Colours a model. */
 	private static void dye(ModelData data, ItemMesh mesh, Look look, int heat, int frame)
 	{
 		short[] sides = data.getFaceColors();
@@ -438,29 +304,13 @@ final class ItemModels
 		}
 	}
 
-	/**
-	 * WHAT: How many lit models are kept.
-	 * FUNCTION: The size of the store.
-	 * WHY: The tests check that it stays below its limit.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 0 to MOST_MODELS
-	 * THROWS: Nothing.
-	 */
+	/** How many lit models are kept. */
 	int storedCount()
 	{
 		return store.size();
 	}
 
-	/**
-	 * WHAT: Forgets every model and shape.
-	 * FUNCTION: Empties all three maps.
-	 * WHY: Called when the plugin stops, so it leaves nothing in memory.
-	 * PRE: None.
-	 * POST: All three are empty.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Forgets every model and shape. */
 	void clear()
 	{
 		store.clear();

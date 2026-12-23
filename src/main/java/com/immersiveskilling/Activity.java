@@ -482,15 +482,7 @@ enum Activity
 		return 0x9EC8FF;
 	}
 
-	/**
-	 * WHAT: Whether something chopped is stacked as a woodpile.
-	 * FUNCTION: Looks for log, bark or root in the name.
-	 * WHY: Long things stack; a Sulliuscep's caps go in a basket instead.
-	 * PRE: itemName may be null.
-	 * POST: Nothing changes.
-	 * RETURN: true for logs, bark and roots
-	 * THROWS: Nothing.
-	 */
+	/** Whether something chopped is stacked as a woodpile. */
 	static boolean isStacked(String itemName)
 	{
 		String name = itemName == null ? "" : itemName.toLowerCase(Locale.ROOT);

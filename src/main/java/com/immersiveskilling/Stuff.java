@@ -30,14 +30,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * WHAT: How something behaves when it's thrown on a pile: a log thuds, a gem skips, a fish flaps.
- * FUNCTION: Each kind holds its flight: how much it bounces, how often, and how far it turns. of() picks the kind
- * from the skill and the item's name.
- * WHY: One arc for everything is what made the old piles look stiff. Weight and material are what the eye expects.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * How something behaves when it's thrown on a pile: a log thuds, a gem skips, a fish flaps. One arc for everything is
+ * what made the old piles look stiff. Weight and material are what the eye expects.
  */
 enum Stuff
 {
@@ -112,30 +106,13 @@ enum Stuff
 	/** How it flies. */
 	final FlightFeel feel;
 
-	/**
-	 * WHAT: Makes a kind from its flight.
-	 * FUNCTION: Hands the numbers to the kit.
-	 * WHY: See the enum.
-	 * PRE: As FlightFeel's constructor.
-	 * POST: The kind is ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: As FlightFeel's constructor.
-	 */
+	/** Makes a kind from its flight. */
 	Stuff(double bounceKeep, int bounces, double turns, boolean wriggles)
 	{
 		feel = new FlightFeel(bounceKeep, bounces, turns, wriggles);
 	}
 
-	/**
-	 * WHAT: The kind an item is.
-	 * FUNCTION: Goes by the skill, and by the name where one skill gives different things.
-	 * WHY: Mining gives rocks and gems, and Crafting gives gems, glass, pottery and leather. Pottery lands as softly
-	 * and dustily as leather does.
-	 * PRE: activity isn't null; name may be.
-	 * POST: Nothing changes.
-	 * RETURN: the kind; never null
-	 * THROWS: NullPointerException if activity is null.
-	 */
+	/** The kind an item is. */
 	static Stuff of(Activity activity, String name)
 	{
 		switch (activity)
@@ -168,17 +145,7 @@ enum Stuff
 		}
 	}
 
-	/**
-	 * WHAT: What an item is made of, for the HD look's paint.
-	 * FUNCTION: As of(), but by what you see rather than how it lands. Meat keeps the game's own colours, jewellery is
-	 * metal, and a butterfly named after a gem isn't one.
-	 * WHY: A cooked shark lands like food and still looks like a fish.
-	 * PRE: activity isn't null; name may be.
-	 * POST: Nothing changes.
-	 * RETURN: the material, or null when it could be anything and the name doesn't say; it then keeps the colours the
-	 * game gave it
-	 * THROWS: NullPointerException if activity is null.
-	 */
+	/** What an item is made of, for the HD look's paint. */
 	static Matter matterOf(Activity activity, String name)
 	{
 		switch (activity)
@@ -239,15 +206,7 @@ enum Stuff
 		}
 	}
 
-	/**
-	 * WHAT: What an ingredient is made of, by its name alone.
-	 * FUNCTION: Goes through the words that give a material away.
-	 * WHY: What goes into your work can be anything, whichever skill you're training.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the material, or null when the name doesn't say; it then keeps the game's own colours
-	 * THROWS: Nothing.
-	 */
+	/** What an ingredient is made of, by its name alone. */
 	static Matter matterByName(String name)
 	{
 		for (Map.Entry<Pattern, Matter> each : MADE_OF.entrySet())
@@ -260,15 +219,7 @@ enum Stuff
 		return null;
 	}
 
-	/**
-	 * WHAT: Whether a name has one of a pattern's words.
-	 * FUNCTION: Looks for the pattern anywhere in it.
-	 * WHY: Names may be missing while an item is still loading.
-	 * PRE: pattern isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: true if found; false for a null name
-	 * THROWS: Nothing.
-	 */
+	/** Whether a name has one of a pattern's words. */
 	static boolean is(Pattern pattern, String name)
 	{
 		return name != null && pattern.matcher(name).find();

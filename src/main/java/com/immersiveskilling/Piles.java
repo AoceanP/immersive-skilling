@@ -43,15 +43,9 @@ import java.util.Set;
 import net.runelite.api.gameval.ItemID;
 
 /**
- * WHAT: Looks after every pile: makes it, throws things on it, and clears it away when you leave.
- * FUNCTION: add() sends one item to the right pile. watch() runs every game tick and notices that you walked off.
- * update() runs every frame and plays what's due.
- * WHY: This was spread over the plugin. Here the rules are in one place: one pile for each spot you stand on, counts
- * that are always right, a rare find that's never lost on a full pile, and nothing that jumps.
- * PRE: Client thread only.
- * POST: Never more than MOST_PILES piles.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own while running.
+ * Looks after every pile: makes it, throws things on it, and clears it away when you leave. This was spread over the
+ * plugin. Here the rules are in one place: one pile for each spot you stand on, counts that are always right, a rare
+ * find that's never lost on a full pile, and nothing that jumps.
  */
 final class Piles
 {
@@ -106,15 +100,7 @@ final class Piles
 	/** How far along an item its sparkles reach, as a share of its length. */
 	private static final double SPARKLE_SHARE = 0.35;
 
-	/**
-	 * WHAT: Something that just landed.
-	 * FUNCTION: Holds what, where and when.
-	 * WHY: The dust, splash or flash plays at that moment and place, not when the item set off.
-	 * PRE: Made by Piles.
-	 * POST: It never changes.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** Something that just landed. */
 	static final class Landing
 	{
 		/** The pile it landed on. */
@@ -126,15 +112,7 @@ final class Piles
 		/** When. */
 		final double time;
 
-		/**
-		 * WHAT: Stores one landing.
-		 * FUNCTION: Sets the fields.
-		 * WHY: See Landing.
-		 * PRE: Nothing is null.
-		 * POST: It's ready.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Stores one landing. */
 		Landing(Pile pile, Arrival item, double[] at, double time)
 		{
 			this.pile = pile;
@@ -144,59 +122,19 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: What the plugin does when something happens to a pile.
-	 * FUNCTION: One method per event.
-	 * WHY: Piles moves things; the sparkles, the imp and the panel are the plugin's.
-	 * PRE: Called on the client thread.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** What the plugin does when something happens to a pile. */
 	interface Listener
 	{
-		/**
-		 * WHAT: Something is on its way.
-		 * FUNCTION: Notes where and when it will land.
-		 * WHY: The rarest find sends a star ahead of it.
-		 * PRE: landing isn't null.
-		 * POST: Not applicable.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Something is on its way. */
 		void launched(Landing landing);
 
-		/**
-		 * WHAT: Something landed.
-		 * FUNCTION: Plays its effect.
-		 * WHY: See Landing.
-		 * PRE: landing isn't null.
-		 * POST: The effect has started.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Something landed. */
 		void landed(Landing landing);
 
-		/**
-		 * WHAT: A pile is about to be cleared because you left.
-		 * FUNCTION: May send the imp for it.
-		 * WHY: The pile then waits until the imp has landed on it.
-		 * PRE: pile isn't null.
-		 * POST: The imp is on its way, or not.
-		 * RETURN: how many seconds the pile should wait, 0 for not at all
-		 * THROWS: Nothing.
-		 */
+		/** A pile is about to be cleared because you left. */
 		double leaving(Pile pile);
 
-		/**
-		 * WHAT: Where a new pile goes.
-		 * FUNCTION: Asks SpotFinder about the place you're in.
-		 * WHY: It needs the game's maps, which the plugin has.
-		 * PRE: taken has the tiles of the other piles.
-		 * POST: Nothing changes.
-		 * RETURN: the tile {x, y}, or null for at your heels
-		 * THROWS: Nothing.
-		 */
+		/** Where a new pile goes. */
 		int[] spotFor(Arrival item, Set<Long> taken);
 	}
 
@@ -219,15 +157,7 @@ final class Piles
 	/** The most items a pile shows. */
 	private int cap = 6;
 
-	/**
-	 * WHAT: Starts with no piles.
-	 * FUNCTION: Stores what it works with.
-	 * WHY: See Piles.
-	 * PRE: Nothing is null.
-	 * POST: It's ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if something is null.
-	 */
+	/** Starts with no piles. */
 	Piles(Props props, ItemModels models, Listener listener)
 	{
 		this.props = Checks.notNull(props, "props");
@@ -235,35 +165,14 @@ final class Piles
 		this.listener = Checks.notNull(listener, "listener");
 	}
 
-	/**
-	 * WHAT: Sets the look and the size of new piles.
-	 * FUNCTION: Stores both.
-	 * WHY: They're settings. The plugin clears the piles when one changes, so a pile never mixes two looks.
-	 * PRE: most is 1 or more.
-	 * POST: New piles use them.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalArgumentException if most is below 1.
-	 */
+	/** Sets the look and the size of new piles. */
 	void setUp(boolean hd, int most)
 	{
 		detailed = hd;
 		cap = Checks.atLeast(most, 1, "most");
 	}
 
-	/**
-	 * WHAT: Throws an item on its pile.
-	 * FUNCTION: In order:
-	 * 1. Finds the pile, or makes one and its container.
-	 * 2. Counts the item, whether or not there's room to show it.
-	 * 3. Picks its place. On a full pile it lands on top and sinks in. A rare find always stays: the top item leaves.
-	 * 4. Sets it off, and has everything around the landing hop and the container rock as it lands.
-	 * WHY: See Piles.
-	 * PRE: item has a place to come from and what it came out of; facing is {east, north}, the way you look; heading is
-	 * the same in game turns.
-	 * POST: The item is on its way and its landing is planned.
-	 * RETURN: the pile it goes to
-	 * THROWS: NullPointerException if something is null.
-	 */
+	/** Throws an item on its pile. */
 	Pile add(Arrival item, double[] facing, int heading, int plane)
 	{
 		Checks.notNull(Checks.notNull(item, "item").from, "item.from");
@@ -293,16 +202,7 @@ final class Piles
 		return pile;
 	}
 
-	/**
-	 * WHAT: The pile an item belongs on.
-	 * FUNCTION: The same skill on the same floor, from where you stand now, or made for the same tree or rock.
-	 * WHY: A fishing spot moves and a rock runs out while you stand still, and the pile should stay the same one.
-	 * Walking around one tree shouldn't start another pile either.
-	 * PRE: item isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: the pile, or null for a new one
-	 * THROWS: Nothing.
-	 */
+	/** The pile an item belongs on. */
 	private Pile find(Arrival item, int plane)
 	{
 		long stand = PileLayout.key(item.standX, item.standY);
@@ -327,47 +227,20 @@ final class Piles
 		return near;
 	}
 
-	/**
-	 * WHAT: A name for what an item came from.
-	 * FUNCTION: The tile of its middle, or "" when there's no such thing.
-	 * WHY: See find().
-	 * PRE: item isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: the name
-	 * THROWS: Nothing.
-	 */
+	/** A name for what an item came from. */
 	static String resourceKey(Arrival item)
 	{
 		return item.workSize <= 0 ? "" : (int) Math.floor(item.work[0] / GameUnits.TILE_SIZE) + ","
 			+ (int) Math.floor(item.work[1] / GameUnits.TILE_SIZE);
 	}
 
-	/**
-	 * WHAT: The middle of a tile.
-	 * FUNCTION: The tile's corner plus half a tile.
-	 * WHY: Everything stands in the middle of its tile.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: local units
-	 * THROWS: Nothing.
-	 */
+	/** The middle of a tile. */
 	private static double middle(int tile)
 	{
 		return tile * (double) GameUnits.TILE_SIZE + GameUnits.HALF_TILE;
 	}
 
-	/**
-	 * WHAT: Makes a pile.
-	 * FUNCTION: In order:
-	 * 1. Clears the one unused the longest if there are too many.
-	 * 2. Asks for a tile that no other pile has. With none free, it goes at your heels, smaller.
-	 * 3. Turns it square to the grid and puts its container down.
-	 * WHY: See Piles.
-	 * PRE: As add().
-	 * POST: The pile is in the list.
-	 * RETURN: the pile
-	 * THROWS: Nothing of its own.
-	 */
+	/** Makes a pile. */
 	private Pile make(Arrival item, double[] facing, int heading, int plane)
 	{
 		if (piles.size() >= MOST_PILES)
@@ -394,16 +267,7 @@ final class Piles
 		return pile;
 	}
 
-	/**
-	 * WHAT: Puts a pile's container down.
-	 * FUNCTION: The HD look has one for almost everything, grown to fit the first item. The original look only has the
-	 * fishing basket. It springs open into place.
-	 * WHY: See Holder.
-	 * PRE: pile is new.
-	 * POST: The container is there, unless this pile has none.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing of its own.
-	 */
+	/** Puts a pile's container down. */
 	private void putDownHolder(Pile pile, Arrival item)
 	{
 		ItemModels.Look look = null;
@@ -434,15 +298,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: How an item is packed on a pile.
-	 * FUNCTION: Works it out once for each kind of item.
-	 * WHY: See Packing.
-	 * PRE: mesh is the item's shape.
-	 * POST: It's remembered for the next one.
-	 * RETURN: the packing
-	 * THROWS: Nothing of its own.
-	 */
+	/** How an item is packed on a pile. */
 	private Packing packingFor(Pile pile, int itemId, ItemMesh mesh)
 	{
 		return pile.packings.computeIfAbsent(itemId, id -> pile.holder != null
@@ -451,15 +307,7 @@ final class Piles
 				: pile.activity == Activity.FISHING ? PileLayout.Shape.BASKET : PileLayout.Shape.HEAP, mesh, cap));
 	}
 
-	/**
-	 * WHAT: Has the top item leave, so a rare find can stay.
-	 * FUNCTION: Picks the highest ordinary item, or the highest of all if every one is rare.
-	 * WHY: A rare find used to vanish into a full pile.
-	 * PRE: Something lies on the pile.
-	 * POST: That item is leaving and off the list.
-	 * RETURN: the place that's free now
-	 * THROWS: Nothing.
-	 */
+	/** Has the highest ordinary item leave, or the highest of all if every one is rare, so a rare find can stay. */
 	private static int makeRoom(Pile pile, double now)
 	{
 		Pile.Resting top = Collections.max(pile.resting, Comparator.comparing((Pile.Resting each) -> each.tier == null)
@@ -469,15 +317,7 @@ final class Piles
 		return top.index;
 	}
 
-	/**
-	 * WHAT: Sets one item off.
-	 * FUNCTION: Builds its look and its toss, starts it, and plans its landing.
-	 * WHY: Kept apart so add() only decides.
-	 * PRE: index is its place. stays is false for one that sinks into a full pile.
-	 * POST: As add().
-	 * RETURN: Nothing.
-	 * THROWS: Nothing of its own.
-	 */
+	/** Sets one item off. */
 	private void send(Pile pile, Arrival item, Packing packing, ItemMesh mesh, int index, boolean stays)
 	{
 		double[] slot = packing.slot(index);
@@ -528,15 +368,7 @@ final class Piles
 		listener.launched(landing);
 	}
 
-	/**
-	 * WHAT: Has a pile feel a landing.
-	 * FUNCTION: Everything on it hops, less and later the further away it is, and the container rocks.
-	 * WHY: The old piles all hopped at once, by the same amount, before the item had landed.
-	 * PRE: lands is when; heft is 0 to 1.
-	 * POST: The hops are planned.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Has a pile feel a landing. */
 	private static void bump(Pile pile, double[] at, double lands, double heft)
 	{
 		for (Pile.Resting each : pile.resting)
@@ -551,16 +383,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Notices that you walked off, came back or changed floors.
-	 * FUNCTION: A pile on another floor or boat goes at once. One you left, or haven't used for a while, is marked to
-	 * go in STAY_SECONDS. Coming back before that takes the mark off.
-	 * WHY: A pile that vanished the moment you stepped away was over before you'd seen it.
-	 * PRE: (x, y) is where you are, in local units. fadeAfter is in seconds, 0 for never.
-	 * POST: Marks are set or taken off.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Notices that you walked off, came back or changed floors. */
 	void watch(double x, double y, int plane, int view, boolean walkAway, double fadeAfter, double now)
 	{
 		for (Pile each : new ArrayList<>(piles))
@@ -577,15 +400,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Plays what's due.
-	 * FUNCTION: Reports everything that has landed, and clears every pile whose time is up.
-	 * WHY: Both happen between game ticks, so this runs every frame.
-	 * PRE: now is in seconds.
-	 * POST: What was due has happened.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing of its own.
-	 */
+	/** Plays what's due. */
 	void update(double now)
 	{
 		List<Landing> due = new ArrayList<>();
@@ -612,15 +427,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Clears one pile.
-	 * FUNCTION: Takes it off the list. Its things leave one by one from the top, the container last.
-	 * WHY: The old order was bottom first, so the top hung in the air.
-	 * PRE: pile is in the list.
-	 * POST: It's gone from the list; its models follow within a second or so.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Clears one pile. */
 	private void clear(Pile pile, double at)
 	{
 		piles.remove(pile);
@@ -632,15 +439,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Has every pile go in a moment.
-	 * FUNCTION: Marks them all to go in STAY_SECONDS. Another item for a pile takes its mark off.
-	 * WHY: Opening the bank means you're done with them, but you still get to see them.
-	 * PRE: now is in seconds.
-	 * POST: They go by themselves, unless you keep working.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Has every pile go within STAY_SECONDS. */
 	void leaveAll(double now)
 	{
 		for (Pile each : piles)
@@ -650,15 +449,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Clears every pile, one thing after another.
-	 * FUNCTION: As clear(), for all of them.
-	 * WHY: For a changed setting and the panel's button.
-	 * PRE: now is in seconds.
-	 * POST: No piles.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Clears every pile, one thing after another. */
 	void clearAll(double now)
 	{
 		for (Pile each : new ArrayList<>(piles))
@@ -667,15 +458,7 @@ final class Piles
 		}
 	}
 
-	/**
-	 * WHAT: Forgets every pile.
-	 * FUNCTION: Empties the lists and leaves the models alone.
-	 * WHY: For logging out and loading, when the plugin removes every model itself.
-	 * PRE: None.
-	 * POST: No piles, and nothing left to land.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Forgets every pile. */
 	void forget()
 	{
 		piles.clear();
@@ -683,29 +466,13 @@ final class Piles
 		last = null;
 	}
 
-	/**
-	 * WHAT: Every pile there is.
-	 * FUNCTION: Hands out a view that can't be changed.
-	 * WHY: The labels and the sparkles go through them.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the piles, oldest first
-	 * THROWS: Nothing.
-	 */
+	/** Every pile there is. */
 	List<Pile> all()
 	{
 		return Collections.unmodifiableList(piles);
 	}
 
-	/**
-	 * WHAT: The pile the last item went to.
-	 * FUNCTION: Returns it.
-	 * WHY: The pop and the panel's status show it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the pile, or null
-	 * THROWS: Nothing.
-	 */
+	/** The pile the last item went to. */
 	Pile last()
 	{
 		return last;

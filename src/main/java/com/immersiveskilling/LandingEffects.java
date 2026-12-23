@@ -36,14 +36,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * WHAT: What an item throws up when it lands on a pile, in the HD look.
- * FUNCTION: Every material has its own short list of bursts. A burst can take its colour from the item itself.
- * WHY: Sawdust off a log, water off a fish and sparks off a hot bar tell you what landed. That's the plugin's own
- * touch: the material reacts.
- * PRE: Client thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
+ * What an item throws up when it lands on a pile, in the HD look. Sawdust off a log, water off a fish and sparks off a
+ * hot bar tell you what landed. That's the plugin's own touch: the material reacts.
  */
 final class LandingEffects
 {
@@ -63,15 +57,7 @@ final class LandingEffects
 	/** White. */
 	private static final int WHITE_RGB = 0xFFFFFF;
 
-	/**
-	 * WHAT: Where a burst gets its colour.
-	 * FUNCTION: Each names a part of the item, or the recipe.
-	 * WHY: Splinters look like the log they came off, but water always looks like water.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** Where a burst gets its colour. */
 	private enum Tint
 	{
 		/** The burst's own colours. */
@@ -86,15 +72,7 @@ final class LandingEffects
 		SPARKLE
 	}
 
-	/**
-	 * WHAT: One burst and where its colour comes from.
-	 * FUNCTION: Holds both.
-	 * WHY: Lists of these are the whole of each landing.
-	 * PRE: None.
-	 * POST: It never changes.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** One burst and where its colour comes from. */
 	private static final class Part
 	{
 		/** The burst. */
@@ -102,15 +80,7 @@ final class LandingEffects
 		/** Its colour. */
 		private final Tint tint;
 
-		/**
-		 * WHAT: Makes a part.
-		 * FUNCTION: Stores both.
-		 * WHY: As the class.
-		 * PRE: Neither is null.
-		 * POST: It's ready.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Makes a part. */
 		private Part(HdBurst burst, Tint tint)
 		{
 			this.burst = burst;
@@ -166,118 +136,53 @@ final class LandingEffects
 		add(Stuff.SALVAGE, bits(3), Tint.SECOND);
 	}
 
-	/**
-	 * WHAT: Never made.
-	 * FUNCTION: Does nothing.
-	 * WHY: The class is a table and one method.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Never made. */
 	private LandingEffects()
 	{
 	}
 
-	/**
-	 * WHAT: Adds one burst to a material's landing.
-	 * FUNCTION: Puts it at the end of its list.
-	 * WHY: It keeps the table above short.
-	 * PRE: None of them is null.
-	 * POST: The burst is in the list.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds one burst to a material's landing. */
 	private static void add(Stuff stuff, HdBurst burst, Tint tint)
 	{
 		LANDINGS.computeIfAbsent(stuff, each -> new ArrayList<>()).add(new Part(burst, tint));
 	}
 
-	/**
-	 * WHAT: Low puffs of dust.
-	 * FUNCTION: Fills in a burst that spreads along the ground.
-	 * WHY: Most materials knock some up.
-	 * PRE: count is 1 or more; alpha is 0 to 1.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst, without a colour
-	 * THROWS: Nothing.
-	 */
+	/** Low puffs of dust. */
 	private static HdBurst puffs(int count, double alpha)
 	{
 		return new HdBurst(HdKind.SMOKE, count).flies(12, 54, 8, 8).falls(0, 2).lasts(0.5, 0.9).around(8, 3)
 			.grows(5, 21, alpha).thin(0.1, 0.3);
 	}
 
-	/**
-	 * WHAT: Small bits that hop off.
-	 * FUNCTION: Fills in a burst of grit.
-	 * WHY: Bark, ore and soil all shed them.
-	 * PRE: count is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst, without a colour
-	 * THROWS: Nothing.
-	 */
+	/** Small bits that hop off. */
 	private static HdBurst bits(int count)
 	{
 		return new HdBurst(HdKind.GRIT, count).flies(20, 90, 60, 150).falls(800, 0).lasts(1, 1).sized(1.4, 2.4)
 			.around(10, 6);
 	}
 
-	/**
-	 * WHAT: Drops of water.
-	 * FUNCTION: Fills in a burst that splashes up.
-	 * WHY: Fish and salvage come out of the water.
-	 * PRE: count is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst
-	 * THROWS: Nothing.
-	 */
+	/** Drops of water. */
 	private static HdBurst drops(int count)
 	{
 		return new HdBurst(HdKind.DROP, count).flies(16, 72, 70, 150).falls(800, 0).lasts(1.2, 1.2).sized(1.2, 1.9)
 			.around(8, 6).coloured(0xE8F7FF);
 	}
 
-	/**
-	 * WHAT: Sparkles that show one after another.
-	 * FUNCTION: Fills in a burst of small stars.
-	 * WHY: Metal and gems catch the light as they settle.
-	 * PRE: count is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst, without a colour
-	 * THROWS: Nothing.
-	 */
+	/** Sparkles that show one after another. */
 	private static HdBurst sparkles(int count)
 	{
 		return new HdBurst(HdKind.GLINT, count).lasts(0.35, 0.6).sized(5, 8).around(22, 20).tumbles(2, 0)
 			.timed(0, 0.35);
 	}
 
-	/**
-	 * WHAT: Shavings that float down.
-	 * FUNCTION: Fills in a burst of light dust that swings.
-	 * WHY: Carved wood sheds them.
-	 * PRE: count is 1 or more.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst, without a colour
-	 * THROWS: Nothing.
-	 */
+	/** Shavings that float down. */
 	private static HdBurst shavings(int count)
 	{
 		return new HdBurst(HdKind.DUST, count).flies(20, 90, 40, 110).falls(150, 2.4).lasts(0.8, 1.4).sized(1.6, 2.4)
 			.around(0, 8).sways(3, 15);
 	}
 
-	/**
-	 * WHAT: Plays an item's landing.
-	 * FUNCTION: Runs through its material's bursts, then adds what the item itself asks for: motes for magic wood,
-	 * sparkles for shiny ore, and ice for a fish on ice.
-	 * WHY: See LandingEffects.
-	 * PRE: colours is null, or the item's two commonest. amount is above 0.
-	 * POST: The bursts are playing. An item without colours only gets the bursts that have their own.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if effects or stuff is null.
-	 */
+	/** Plays an item's landing. */
 	static void play(HdEffects effects, Stuff stuff, String name, int[] colours, boolean onIce, double[] at,
 		double amount)
 	{
@@ -308,15 +213,7 @@ final class LandingEffects
 		}
 	}
 
-	/**
-	 * WHAT: The colour for a burst.
-	 * FUNCTION: Takes it from the item, mixed with dust or white where it asks for that.
-	 * WHY: See Tint.
-	 * PRE: colours isn't null unless tint is RECIPE.
-	 * POST: Nothing changes.
-	 * RETURN: a colour, or HdBurst.OWN_COLOURS
-	 * THROWS: Nothing.
-	 */
+	/** The colour for a burst. */
 	private static int tinted(Tint tint, int[] colours)
 	{
 		switch (tint)

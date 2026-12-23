@@ -48,13 +48,8 @@ import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 
 /**
- * WHAT: Answers SpotFinder's questions from the game: where you can walk, what stands where, and what the camera sees.
- * FUNCTION: Reads the walking map, the ground's height, the objects on each tile, and their outlines on screen.
- * WHY: SpotFinder has the rule and this has the game, so each can be read and tested on its own.
- * PRE: Client thread. Made for one decision and then thrown away.
- * POST: It only reads; nothing in the game changes.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own. The plugin's safely() catches what the game may throw.
+ * Answers SpotFinder's questions from the game: where you can walk, what stands where, and what the camera sees.
+ * SpotFinder has the rule and this has the game, so each can be read and tested on its own.
  */
 final class SceneGround implements SpotFinder.Ground
 {
@@ -91,15 +86,7 @@ final class SceneGround implements SpotFinder.Ground
 	/** The outlines found so far, because each one is a lot of work. */
 	private final Map<TileObject, Shape> outlines = new IdentityHashMap<>();
 
-	/**
-	 * WHAT: Looks at the place you're in.
-	 * FUNCTION: Keeps the maps of your floor and the way to the camera.
-	 * WHY: One decision asks about the same tiles many times.
-	 * PRE: at is where you stand. forms may give null for an unknown object. work is {east, north} in tiles.
-	 * POST: Nothing is read from the tiles yet.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if something is null.
-	 */
+	/** Looks at the place you're in. */
 	SceneGround(Client client, WorldView world, LocalPoint at, IntFunction<ObjectComposition> forms, double[] work)
 	{
 		this.client = Checks.notNull(client, "client");
@@ -118,30 +105,14 @@ final class SceneGround implements SpotFinder.Ground
 		camera = away < 1 ? Spots.of(0, 0) : Spots.of(dx / away, dy / away);
 	}
 
-	/**
-	 * WHAT: Counts only tiles that are certainly deck.
-	 * FUNCTION: Sets a flag that canStep() looks at.
-	 * WHY: Round a small boat every other tile is sea, and the game's walking map doesn't say so (issue #2).
-	 * PRE: The world is a boat's.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** From now on only tiles that are certainly deck can be stood on. For small boats, with sea all round. */
 	SceneGround onDeckOnly()
 	{
 		deckOnly = true;
 		return this;
 	}
 
-	/**
-	 * WHAT: Whether a tile is certainly deck.
-	 * FUNCTION: It must have a floor of its own: a painted or shaped tile, or something lying on it as ground.
-	 * WHY: Gear can hang over the side, so gear alone proves nothing. When in doubt the pile stays at your heels.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: true if it has a floor
-	 * THROWS: Nothing.
-	 */
+	/** Whether a tile is certainly deck. */
 	private boolean isDeck(int x, int y)
 	{
 		Tile tile = x < 0 || y < 0 || x >= tiles.length || y >= tiles[x].length ? null : tiles[x][y];
@@ -149,58 +120,26 @@ final class SceneGround implements SpotFinder.Ground
 			|| tile.getGroundObject() != null);
 	}
 
-	/**
-	 * WHAT: The way to the camera.
-	 * FUNCTION: Hands out a copy.
-	 * WHY: SpotFinder scores tiles behind you.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: {east, north}, one unit long, or {0, 0} when the camera is right above you
-	 * THROWS: Nothing.
-	 */
+	/** The way to the camera. */
 	double[] toCamera()
 	{
 		return camera.clone();
 	}
 
-	/**
-	 * WHAT: Whether the game knows where you can walk here.
-	 * FUNCTION: Checks that there is a walking map.
-	 * WHY: Without one there's nothing to choose from.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: true if there is one
-	 * THROWS: Nothing.
-	 */
+	/** Whether the game knows where you can walk here. */
 	boolean isMapped()
 	{
 		return flags != null;
 	}
 
-	/**
-	 * WHAT: A tile's walking flags.
-	 * FUNCTION: Reads the map; a tile outside it is completely closed.
-	 * WHY: Every check here can then ask about any tile.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the game's CollisionDataFlag bits
-	 * THROWS: Nothing.
-	 */
+	/** A tile's walking flags. */
 	private int flagsAt(int x, int y)
 	{
 		return flags == null || x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
 			? CollisionDataFlag.BLOCK_MOVEMENT_FULL : flags[x][y];
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: The tile you go to must be open on the side you come from. A diagonal needs both ways round open too.
-	 * WHY: It's the game's own rule for walking.
-	 * PRE: As Ground.
-	 * POST: Nothing changes.
-	 * RETURN: true if you can
-	 * THROWS: Nothing.
-	 */
+	/** See Ground. */
 	@Override
 	public boolean canStep(int x, int y, int dx, int dy)
 	{
@@ -221,15 +160,7 @@ final class SceneGround implements SpotFinder.Ground
 		return (flagsAt(x + dx, y + dy) & (side | CollisionDataFlag.BLOCK_MOVEMENT_FULL)) == 0;
 	}
 
-	/**
-	 * WHAT: Everything that stands on a tile.
-	 * FUNCTION: Collects its objects, wall, wall decoration and ground decoration.
-	 * WHY: The checks below each look at all of them.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: a new list; empty outside the scene
-	 * THROWS: Nothing.
-	 */
+	/** Everything that stands on a tile. */
 	private List<TileObject> thingsOn(int x, int y)
 	{
 		List<TileObject> found = new ArrayList<>();
@@ -248,15 +179,7 @@ final class SceneGround implements SpotFinder.Ground
 		return found;
 	}
 
-	/**
-	 * WHAT: Adds a thing to a list if there is one.
-	 * FUNCTION: Skips null.
-	 * WHY: Most tiles have no wall or decoration.
-	 * PRE: found isn't null.
-	 * POST: found has it, unless it was null.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds a thing to a list if there is one. */
 	private static void add(List<TileObject> found, TileObject thing)
 	{
 		if (thing != null)
@@ -265,15 +188,7 @@ final class SceneGround implements SpotFinder.Ground
 		}
 	}
 
-	/**
-	 * WHAT: The actions you can do on a thing.
-	 * FUNCTION: Looks up what it is right now and collects its actions.
-	 * WHY: They tell a door from a wall and a bank from a table.
-	 * PRE: thing isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: a new list; empty for scenery
-	 * THROWS: Nothing of its own.
-	 */
+	/** The actions you can do on a thing. */
 	private List<String> actionsOf(TileObject thing)
 	{
 		List<String> found = new ArrayList<>();
@@ -289,44 +204,20 @@ final class SceneGround implements SpotFinder.Ground
 		return found;
 	}
 
-	/**
-	 * WHAT: Whether a list of actions means you go through it or up to it.
-	 * FUNCTION: Tries WAY_THROUGH on each.
-	 * WHY: See isWayThrough().
-	 * PRE: actions isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: true if one matches
-	 * THROWS: Nothing.
-	 */
+	/** Whether a list of actions means you go through it or up to it. */
 	static boolean leadsSomewhere(List<String> actions)
 	{
 		return actions.stream().anyMatch(each -> WAY_THROUGH.matcher(each).matches());
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: Checks the actions of everything on the tile.
-	 * WHY: See Ground.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: true if one is a way through
-	 * THROWS: Nothing of its own.
-	 */
+	/** See Ground. */
 	@Override
 	public boolean isWayThrough(int x, int y)
 	{
 		return thingsOn(x, y).stream().anyMatch(each -> leadsSomewhere(actionsOf(each)));
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: Counts the ground decoration and the objects you can walk over.
-	 * WHY: Whatever is on a tile you can stand on is low: grass, flowers, bones.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 0 or more
-	 * THROWS: Nothing.
-	 */
+	/** See Ground. */
 	@Override
 	public int clutter(int x, int y)
 	{
@@ -338,16 +229,7 @@ final class SceneGround implements SpotFinder.Ground
 		return count;
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: Adds DOOR_SCORE for each way through and THING_SCORE for anything else you use from beside it. What
-	 * you're working on now is left out.
-	 * WHY: See Ground.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 0 or more
-	 * THROWS: Nothing of its own.
-	 */
+	/** See Ground. */
 	@Override
 	public double useScore(int x, int y)
 	{
@@ -366,15 +248,7 @@ final class SceneGround implements SpotFinder.Ground
 		return score;
 	}
 
-	/**
-	 * WHAT: Whether a thing is what you're working on.
-	 * FUNCTION: Compares its middle with the middle of your work.
-	 * WHY: The pile belongs beside your own tree.
-	 * PRE: thing isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: true if they're less than half a tile apart
-	 * THROWS: Nothing.
-	 */
+	/** Whether a thing is what you're working on. */
 	private boolean isWork(TileObject thing)
 	{
 		LocalPoint middle = thing.getLocalLocation();
@@ -382,15 +256,7 @@ final class SceneGround implements SpotFinder.Ground
 			middle.getY() - work[1] * GameUnits.TILE_SIZE) < GameUnits.HALF_TILE;
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: The highest corner less the lowest.
-	 * WHY: See Ground.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: local units; 0 outside the scene
-	 * THROWS: Nothing.
-	 */
+	/** See Ground. */
 	@Override
 	public double slope(int x, int y)
 	{
@@ -406,16 +272,7 @@ final class SceneGround implements SpotFinder.Ground
 		return high - low;
 	}
 
-	/**
-	 * WHAT: See Ground.
-	 * FUNCTION: Finds the middle of the pile on screen. Then it walks towards the camera, three tiles wide, and checks
-	 * whether anything's outline covers that point.
-	 * WHY: The outline is what you really see, so a thin pole doesn't count as a wall.
-	 * PRE: None.
-	 * POST: The outlines it needed are remembered.
-	 * RETURN: true if something covers it; false when the tile isn't on screen
-	 * THROWS: Nothing of its own.
-	 */
+	/** See Ground. */
 	@Override
 	public boolean isHidden(int x, int y)
 	{
@@ -440,15 +297,7 @@ final class SceneGround implements SpotFinder.Ground
 		return false;
 	}
 
-	/**
-	 * WHAT: Whether something on a tile covers a point of the screen.
-	 * FUNCTION: Checks the outline of each object and wall there.
-	 * WHY: See isHidden().
-	 * PRE: seen isn't null.
-	 * POST: As isHidden().
-	 * RETURN: true if one does
-	 * THROWS: Nothing of its own.
-	 */
+	/** Whether something on a tile covers a point of the screen. */
 	private boolean covers(int x, int y, Point seen)
 	{
 		for (TileObject each : thingsOn(x, y))

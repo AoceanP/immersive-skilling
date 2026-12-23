@@ -34,13 +34,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * WHAT: Tests which container an item goes in, how big it gets and how things sit in it.
- * FUNCTION: Measures boxes of known sizes made by FakeGame.
- * WHY: "What if a shark is bigger than the crate" was asked before this was built.
- * PRE: None.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: AssertionError when a check fails.
+ * Tests which container an item goes in, how big it gets and how things sit in it. "What if a shark is bigger than the
+ * crate" was asked before this was built.
  */
 public class PackingTest
 {
@@ -60,15 +55,7 @@ public class PackingTest
 	/** Measures the pretend models. */
 	private ItemModels models;
 
-	/**
-	 * WHAT: Makes three items and every container.
-	 * FUNCTION: Boxes of known sizes.
-	 * WHY: Every test measures them.
-	 * PRE: None.
-	 * POST: models is ready.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Makes three items and every container. */
 	@Before
 	public void setUp()
 	{
@@ -83,15 +70,7 @@ public class PackingTest
 		models = new ItemModels(game.getClient());
 	}
 
-	/**
-	 * WHAT: A model's size is read off its corners.
-	 * FUNCTION: Measures the small box.
-	 * WHY: Everything else is built on these numbers.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A model's size is read off its corners. */
 	@Test
 	public void modelsAreMeasured()
 	{
@@ -103,15 +82,7 @@ public class PackingTest
 		assertNull("No such item", models.mesh(BIGGEST_PILE));
 	}
 
-	/**
-	 * WHAT: A big item gets a bigger container, and no container leaves its tile.
-	 * FUNCTION: Compares the crate for an ore and a shark, then tries every container with a huge item.
-	 * WHY: The shark hardly has to shrink then.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A big item gets a bigger container, and no container leaves its tile. */
 	@Test
 	public void containersGrowForBigItems()
 	{
@@ -128,15 +99,7 @@ public class PackingTest
 		}
 	}
 
-	/**
-	 * WHAT: A shark stays close to its real size, and a huge item is made to fit.
-	 * FUNCTION: Packs both in the crate.
-	 * WHY: "It should be as close to the in-game version."
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A shark stays close to its real size, and a huge item is made to fit. */
 	@Test
 	public void itemsKeepTheirSize()
 	{
@@ -146,15 +109,7 @@ public class PackingTest
 		assertTrue(huge.length * packed(HUGE_ITEM, 6).scale <= Packing.EDGE_REACH * 2 + TINY_SLACK);
 	}
 
-	/**
-	 * WHAT: Fewer big items are shown than small ones, but always two or more when the setting allows.
-	 * FUNCTION: Packs both at every pile size.
-	 * WHY: Six sharks in one crate would be a tower.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Fewer big items are shown than small ones, but always two or more when the setting allows. */
 	@Test
 	public void bigItemsShowFewer()
 	{
@@ -166,15 +121,7 @@ public class PackingTest
 		}
 	}
 
-	/**
-	 * WHAT: Everything stays inside the tile and above the bottom of the container.
-	 * FUNCTION: Checks each corner of each item in each place, in and out of a container.
-	 * WHY: On a raft the next tile is the sea.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Everything stays inside the tile and above the bottom of the container. */
 	@Test
 	public void nothingPokesOut()
 	{
@@ -194,15 +141,7 @@ public class PackingTest
 		}
 	}
 
-	/**
-	 * WHAT: Each skill has a container that suits it, and logs none.
-	 * FUNCTION: Asks for one of each.
-	 * WHY: "Something meaningful for each skill."
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Each skill has a container that suits it, and logs none. */
 	@Test
 	public void everySkillHasItsOwnContainer()
 	{
@@ -221,15 +160,7 @@ public class PackingTest
 		assertThrows(NullPointerException.class, () -> Holder.of(null, "Yew logs"));
 	}
 
-	/**
-	 * WHAT: An item lands and is painted as what it's made of.
-	 * FUNCTION: Asks for one of each kind.
-	 * WHY: A cooked shark lands like food and still looks like a fish.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** An item lands and is painted as what it's made of. */
 	@Test
 	public void itemsAreMadeOfTheRightThing()
 	{
@@ -262,15 +193,7 @@ public class PackingTest
 		assertNull(Stuff.matterByName(null));
 	}
 
-	/**
-	 * WHAT: The game's own containers are the ones named.
-	 * FUNCTION: Compares a few ids.
-	 * WHY: A wrong id would show some other item.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The game's own containers are the ones named. */
 	@Test
 	public void containersAreRealItems()
 	{
@@ -279,15 +202,7 @@ public class PackingTest
 		assertEquals(ItemID.SLAYER_HERB_SACK_OPEN, Holder.HERB_SACK.itemId);
 	}
 
-	/**
-	 * WHAT: Bad input is refused.
-	 * FUNCTION: Asks for a pile of none and a place before the first.
-	 * WHY: The message says what was wrong.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Bad input is refused. */
 	@Test
 	public void badInputIsRefused()
 	{
@@ -296,15 +211,7 @@ public class PackingTest
 		assertThrows(NullPointerException.class, () -> Packing.loose(null, models.mesh(SMALL_ITEM), 1));
 	}
 
-	/**
-	 * WHAT: An item packed in the ice crate.
-	 * FUNCTION: Grows the crate for it first, as Piles does.
-	 * WHY: Shared by the tests.
-	 * PRE: The item exists.
-	 * POST: Nothing changes.
-	 * RETURN: how it's packed
-	 * THROWS: As Packing.inside().
-	 */
+	/** An item packed in the ice crate. */
 	private Packing packed(int itemId, int cap)
 	{
 		ItemMesh crate = models.mesh(FIRST_HOLDER + Holder.ICE_CRATE.ordinal());
@@ -312,15 +219,7 @@ public class PackingTest
 		return Packing.inside(Holder.ICE_CRATE, Holder.ICE_CRATE.growthFor(crate, mesh.length), mesh, cap);
 	}
 
-	/**
-	 * WHAT: Checks every place in a packing.
-	 * FUNCTION: Turns the item's box as it lies and looks at its four corners.
-	 * WHY: Shared by nothingPokesOut().
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError if a corner is out.
-	 */
+	/** Checks every place in a packing. */
 	private void check(Packing packing, int itemId, double bottom)
 	{
 		ItemMesh mesh = models.mesh(itemId);

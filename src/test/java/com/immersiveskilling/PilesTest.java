@@ -43,13 +43,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * WHAT: Tests the piles: what lands where, what stays and when a pile goes.
- * FUNCTION: Runs them against FakeGame, with made-up times instead of a clock, and notes what they report.
- * WHY: The piles are the heart of the plugin, and most of its bug reports were about them.
- * PRE: None.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: AssertionError when a check fails.
+ * Tests the piles: what lands where, what stays and when a pile goes. The piles are the heart of the plugin, and most
+ * of its bug reports were about them.
  */
 public class PilesTest
 {
@@ -90,15 +85,7 @@ public class PilesTest
 	/** The tiles that were taken when the last pile looked for one. */
 	private Set<Long> takenThen;
 
-	/**
-	 * WHAT: Makes a game with a few items and the containers.
-	 * FUNCTION: Every item is a box of about its real size.
-	 * WHY: Every test starts from the same place.
-	 * PRE: None.
-	 * POST: piles is empty, in the HD look.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Makes a game with a few items and the containers. */
 	@Before
 	public void setUp()
 	{
@@ -119,15 +106,7 @@ public class PilesTest
 		nextSpot = tile(YOUR_TILE + 1, YOUR_TILE);
 	}
 
-	/**
-	 * WHAT: An item lands on a pile of its own, on the spot it was given.
-	 * FUNCTION: Adds one log and lets it land.
-	 * WHY: This is what every gathering skill does.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** An item lands on a pile of its own, on the spot it was given. */
 	@Test
 	public void itemsLandOnThePile()
 	{
@@ -142,15 +121,7 @@ public class PilesTest
 		assertEquals(1, game.shownCount());
 	}
 
-	/**
-	 * WHAT: The same spot keeps one pile, even when the fishing spot moves.
-	 * FUNCTION: Fishes twice from one tile, with the spot in another place the second time.
-	 * WHY: A moving spot used to start a second basket.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The same spot keeps one pile, even when the fishing spot moves. */
 	@Test
 	public void oneContainerPerStandingSpot()
 	{
@@ -160,15 +131,7 @@ public class PilesTest
 		assertEquals(1, piles.all().size());
 	}
 
-	/**
-	 * WHAT: Another rock from another tile has a pile of its own, and the same rock from beside it doesn't.
-	 * FUNCTION: Mines rock A, steps aside and mines it again, then mines rock B from further off.
-	 * WHY: One pile for each thing you work on.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Another rock from another tile has a pile of its own, and the same rock from beside it doesn't. */
 	@Test
 	public void eachResourceKeepsItsOwnPile()
 	{
@@ -184,15 +147,7 @@ public class PilesTest
 			takenThen.contains(PileLayout.key(YOUR_TILE + 1, YOUR_TILE)));
 	}
 
-	/**
-	 * WHAT: A pile's label counts everything, whole batches too, and names each kind.
-	 * FUNCTION: Adds 3 coal and then more iron than fit.
-	 * WHY: The hover text used to stop at the pile size and name only the last item.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A pile's label counts everything, whole batches too, and names each kind. */
 	@Test
 	public void labelsCountEveryItem()
 	{
@@ -205,15 +160,7 @@ public class PilesTest
 		assertTrue(pile.resting.size() <= PILE_SIZE);
 	}
 
-	/**
-	 * WHAT: On a full pile an ordinary item sinks in and goes, and a rare one always stays.
-	 * FUNCTION: Fills a pile, adds one more of each and lets them land.
-	 * WHY: A golden item on a full pile used to vanish.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** On a full pile an ordinary item sinks in and goes, and a rare one always stays. */
 	@Test
 	public void rareFindsStayOnAFullPile()
 	{
@@ -236,16 +183,7 @@ public class PilesTest
 		assertEquals(1, pile.resting.stream().filter(each -> each.tier == RareTier.CRYSTAL).count());
 	}
 
-	/**
-	 * WHAT: Clearing the piles takes items still in the air along, also one meant for a full pile.
-	 * FUNCTION: Fills a pile, throws one more, clears everything while that one is in the air and waits until the pile
-	 * has left.
-	 * WHY: Changing the look or the pile size clears every pile. The extra item used to fly on and sink into nothing.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Clearing the piles takes items still in the air along, also one meant for a full pile. */
 	@Test
 	public void clearingTakesFlyingItemsAlong()
 	{
@@ -267,15 +205,7 @@ public class PilesTest
 		assertEquals("And nothing lands", before, landed.size());
 	}
 
-	/**
-	 * WHAT: A pile you leave stays for 2.5 seconds, and coming back in time keeps it.
-	 * FUNCTION: Walks away, comes back, walks away again and waits.
-	 * WHY: A pile that went the moment you stepped off was over before you'd seen it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A pile you leave stays for 2.5 seconds, and coming back in time keeps it. */
 	@Test
 	public void pilesStayAWhileAfterYouLeave()
 	{
@@ -297,15 +227,7 @@ public class PilesTest
 		assertEquals("Nothing is left behind", 0, game.shownCount());
 	}
 
-	/**
-	 * WHAT: With "Clear only at logout" a pile waits for you within 20 tiles.
-	 * FUNCTION: Walks 12 and then 30 tiles away.
-	 * WHY: Far off it can't be seen any more.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** With "Clear only at logout" a pile waits for you within 20 tiles. */
 	@Test
 	public void pilesCanWaitForYou()
 	{
@@ -318,15 +240,7 @@ public class PilesTest
 		assertTrue(piles.all().isEmpty());
 	}
 
-	/**
-	 * WHAT: A pile nobody uses fades when you asked for it.
-	 * FUNCTION: Waits past the time it was given.
-	 * WHY: It's a setting.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A pile nobody uses fades when you asked for it. */
 	@Test
 	public void unusedPilesFade()
 	{
@@ -339,15 +253,7 @@ public class PilesTest
 		assertTrue(piles.all().isEmpty());
 	}
 
-	/**
-	 * WHAT: Opening the bank sends every pile off in a moment, unless you go on working.
-	 * FUNCTION: Marks them, then adds to one of two.
-	 * WHY: You still see what you gathered.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Opening the bank sends every pile off in a moment, unless you go on working. */
 	@Test
 	public void theBankSendsPilesOff()
 	{
@@ -364,15 +270,7 @@ public class PilesTest
 		assertSame(kept, piles.all().get(0));
 	}
 
-	/**
-	 * WHAT: An item that lands just before a pile would go keeps it.
-	 * FUNCTION: Adds one a moment before the time is up, with no tick in between.
-	 * WHY: Ticks are 0.6 seconds apart, so a pile could go with your new item still in the air.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** An item that lands just before a pile would go keeps it. */
 	@Test
 	public void aLastMomentItemKeepsThePile()
 	{
@@ -383,15 +281,7 @@ public class PilesTest
 		assertEquals(1, piles.all().size());
 	}
 
-	/**
-	 * WHAT: Stairs and boats clear a pile at once.
-	 * FUNCTION: Watches from another floor and from another worldview.
-	 * WHY: The spot means nothing there.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Stairs and boats clear a pile at once. */
 	@Test
 	public void anotherFloorClearsAtOnce()
 	{
@@ -404,15 +294,7 @@ public class PilesTest
 		assertNull(piles.last());
 	}
 
-	/**
-	 * WHAT: There are never more than four piles, and the one unused longest makes room.
-	 * FUNCTION: Works five rocks far apart.
-	 * WHY: Too many would clutter the ground.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** There are never more than four piles, and the one unused longest makes room. */
 	@Test
 	public void fourPilesAtMost()
 	{
@@ -429,15 +311,7 @@ public class PilesTest
 		assertFalse(piles.all().contains(first));
 	}
 
-	/**
-	 * WHAT: With no good tile, a small pile goes behind your heels on your own.
-	 * FUNCTION: Answers null for the spot, facing north.
-	 * WHY: A pile must never stand in a wall or the sea.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** With no good tile, a small pile goes at your heels, on your own tile. */
 	@Test
 	public void noRoomMeansASmallPileAtYourHeels()
 	{
@@ -448,15 +322,7 @@ public class PilesTest
 		assertEquals((YOUR_TILE + 0.5) * TILE_SIZE - Piles.HEEL_BACK, pile.y, TINY_SLACK);
 	}
 
-	/**
-	 * WHAT: The HD look has containers, and the original one only the fishing basket.
-	 * FUNCTION: Adds fish, ore and logs in both looks.
-	 * WHY: Original brings back the old style.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The HD look has containers, and the original one only the fishing basket. */
 	@Test
 	public void theLookPicksTheContainer()
 	{
@@ -471,15 +337,7 @@ public class PilesTest
 		assertNull(piles.add(ore(ItemID.COAL, "Coal", YOUR_TILE, 2), FACING_NORTH, 0, 0).holderProp);
 	}
 
-	/**
-	 * WHAT: An item with no model is counted and nothing else happens.
-	 * FUNCTION: Adds an item the game doesn't know.
-	 * WHY: One odd item must never break a pile.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** An item with no model is counted and nothing else happens. */
 	@Test
 	public void itemsWithoutAModelAreCounted()
 	{
@@ -490,15 +348,7 @@ public class PilesTest
 		assertTrue(landed.isEmpty());
 	}
 
-	/**
-	 * WHAT: A pile waits for the imp before it goes.
-	 * FUNCTION: Leaves with an imp that takes a second.
-	 * WHY: The imp is meant to take it along.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A pile waits for the imp before it goes. */
 	@Test
 	public void thePileWaitsForTheImp()
 	{
@@ -513,15 +363,7 @@ public class PilesTest
 		assertEquals(0, game.shownCount());
 	}
 
-	/**
-	 * WHAT: Clearing the props forgets the piles, and nothing lands afterwards.
-	 * FUNCTION: Forgets them with a log in the air.
-	 * WHY: Logging out mid-throw must leave nothing behind.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Clearing the props forgets the piles, and nothing lands afterwards. */
 	@Test
 	public void forgettingStopsEverything()
 	{
@@ -533,15 +375,7 @@ public class PilesTest
 		assertEquals(0, game.shownCount());
 	}
 
-	/**
-	 * WHAT: Everything on a pile stays inside its tile, in every look and size.
-	 * FUNCTION: Fills piles of each size with the biggest and the smallest items.
-	 * WHY: On a raft the next tile is the sea.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Everything on a pile stays inside its tile, in every look and size. */
 	@Test
 	public void pilesStayInsideTheirTile()
 	{
@@ -566,15 +400,7 @@ public class PilesTest
 		}
 	}
 
-	/**
-	 * WHAT: Both answers of a switch.
-	 * FUNCTION: An array of the two.
-	 * WHY: To loop over the looks.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: false and true
-	 * THROWS: Nothing.
-	 */
+	/** Both answers of a switch. */
 	private static boolean[] both()
 	{
 		boolean[] answers = new boolean[2];
@@ -582,15 +408,7 @@ public class PilesTest
 		return answers;
 	}
 
-	/**
-	 * WHAT: A tile.
-	 * FUNCTION: Puts the two numbers together.
-	 * WHY: Short.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y}
-	 * THROWS: Nothing.
-	 */
+	/** A tile. */
 	private static int[] tile(int x, int y)
 	{
 		int[] made = new int[2];
@@ -599,57 +417,25 @@ public class PilesTest
 		return made;
 	}
 
-	/**
-	 * WHAT: Some logs from the tree in front of you.
-	 * FUNCTION: Fills in an Arrival.
-	 * WHY: Shared by the tests.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the logs
-	 * THROWS: Nothing.
-	 */
+	/** Some logs from the tree in front of you. */
 	private static Arrival log(double now)
 	{
 		return place(new Arrival(Activity.WOODCUTTING, ItemID.YEW_LOGS, "Yew logs"), YOUR_TILE, now);
 	}
 
-	/**
-	 * WHAT: A lobster from the spot at a tile.
-	 * FUNCTION: Fills in an Arrival.
-	 * WHY: Shared by the tests.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the lobster
-	 * THROWS: Nothing.
-	 */
+	/** A lobster from the spot at a tile. */
 	private static Arrival fish(int spotX, double now)
 	{
 		return place(new Arrival(Activity.FISHING, ItemID.RAW_LOBSTER, "Raw lobster"), spotX, now);
 	}
 
-	/**
-	 * WHAT: Some ore from the rock at a tile.
-	 * FUNCTION: Fills in an Arrival.
-	 * WHY: Shared by the tests.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the ore
-	 * THROWS: Nothing.
-	 */
+	/** Some ore from the rock at a tile. */
 	private static Arrival ore(int itemId, String name, int rockX, double now)
 	{
 		return place(new Arrival(Activity.MINING, itemId, name), rockX, now);
 	}
 
-	/**
-	 * WHAT: Says where an item comes from and where you stand.
-	 * FUNCTION: The thing is one tile big and just north of you.
-	 * WHY: Shared by the ones above.
-	 * PRE: None.
-	 * POST: The item is filled in.
-	 * RETURN: the item
-	 * THROWS: Nothing.
-	 */
+	/** Says where an item comes from and where you stand. */
 	private static Arrival place(Arrival item, int workX, double now)
 	{
 		double[] start = new double[3];
@@ -661,15 +447,7 @@ public class PilesTest
 		return item.from(start, 50).outOf(start[0], start[1], 1).count(1, null, now);
 	}
 
-	/**
-	 * WHAT: Runs the piles and the props frame by frame.
-	 * FUNCTION: Fifty frames a second.
-	 * WHY: As the game does.
-	 * PRE: to is after from.
-	 * POST: Everything due by then has happened.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Runs the piles and the props frame by frame. */
 	private void run(double from, double to)
 	{
 		for (double now = from; now <= to; now += 0.02)
@@ -679,70 +457,30 @@ public class PilesTest
 		}
 	}
 
-	/**
-	 * WHAT: Tells the piles where you are.
-	 * FUNCTION: On your usual row, on the ground floor.
-	 * WHY: Shared by the tests.
-	 * PRE: x is in local units.
-	 * POST: Piles may be marked to go.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Tells the piles where you are. */
 	private void watch(double x, double now, boolean walkAway, double fadeAfter)
 	{
 		piles.watch(x, YOUR_TILE * TILE_SIZE, 0, props.getView(), walkAway, fadeAfter, now);
 	}
 
-	/**
-	 * WHAT: Notes what the piles report.
-	 * FUNCTION: Adds each call to its list.
-	 * WHY: The tests read them afterwards.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** Notes what the piles report. */
 	private final class Notes implements Piles.Listener
 	{
-		/**
-		 * WHAT: Notes an item that set off.
-		 * FUNCTION: Adds it to the list.
-		 * WHY: See Notes.
-		 * PRE: None.
-		 * POST: launched has it.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Notes an item that set off. */
 		@Override
 		public void launched(Piles.Landing landing)
 		{
 			launched.add(landing);
 		}
 
-		/**
-		 * WHAT: Notes an item that landed.
-		 * FUNCTION: Adds it to the list.
-		 * WHY: See Notes.
-		 * PRE: None.
-		 * POST: landed has it.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Notes an item that landed. */
 		@Override
 		public void landed(Piles.Landing landing)
 		{
 			landed.add(landing);
 		}
 
-		/**
-		 * WHAT: Notes a pile that goes.
-		 * FUNCTION: Adds it to the list.
-		 * WHY: See Notes.
-		 * PRE: None.
-		 * POST: left has it.
-		 * RETURN: how long the imp takes
-		 * THROWS: Nothing.
-		 */
+		/** Notes a pile that goes. */
 		@Override
 		public double leaving(Pile pile)
 		{
@@ -750,15 +488,7 @@ public class PilesTest
 			return impSeconds;
 		}
 
-		/**
-		 * WHAT: Gives a new pile its tile.
-		 * FUNCTION: Returns nextSpot and keeps what was taken.
-		 * WHY: The rule itself is SpotFinder's, tested on its own.
-		 * PRE: None.
-		 * POST: takenThen is set.
-		 * RETURN: the tile, or null
-		 * THROWS: Nothing.
-		 */
+		/** Gives a new pile its tile. */
 		@Override
 		public int[] spotFor(Arrival item, Set<Long> taken)
 		{

@@ -29,15 +29,8 @@ import com.immersiveskilling.kit.core.HeatColor;
 import com.immersiveskilling.kit.core.Motion;
 
 /**
- * WHAT: Gives every side of an item its own colour.
- * FUNCTION: matter() shades an item by what it's made of. rare() draws it in the colours of a rare find. Both take
- * the item's own colours and give back new ones, in the game's own colour format.
- * WHY: RuneLite lets a plugin change the colour of each side of a model, but not put pictures on it. So detail has to
- * come from giving neighbouring sides slightly different shades.
- * PRE: Colours are packed the game's way: 6 bits of hue, 3 of saturation and 7 of lightness.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * Gives every side of an item its own colour. RuneLite lets a plugin change the colour of each side of a model, but not
+ * put pictures on it. So detail has to come from giving neighbouring sides slightly different shades.
  */
 final class Paint
 {
@@ -106,29 +99,12 @@ final class Paint
 	/** How far out of step two cracks or stars can be, in full beats. */
 	private static final double BEAT_SPREAD = 3;
 
-	/**
-	 * WHAT: Not used.
-	 * FUNCTION: Private, so nobody makes one.
-	 * WHY: Everything here is a plain sum.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Not used. */
 	private Paint()
 	{
 	}
 
-	/**
-	 * WHAT: Shades an item by what it's made of.
-	 * FUNCTION: Finds the item's commonest and brightest colours, picks the material's rule for each side, and adds
-	 * up that side's grain, height, light and shine.
-	 * WHY: See Matter.
-	 * PRE: colours has one entry per side of mesh. seed makes two of the same item differ a little.
-	 * POST: Nothing changes; the array given isn't touched.
-	 * RETURN: a new packed colour for each side
-	 * THROWS: NullPointerException if something is null; IllegalArgumentException if the counts differ.
-	 */
+	/** Shades an item by what it's made of. */
 	static short[] matter(ItemMesh mesh, short[] colours, Matter matter, int seed)
 	{
 		Checks.notNull(matter, "matter");
@@ -158,15 +134,7 @@ final class Paint
 		return painted;
 	}
 
-	/**
-	 * WHAT: Paints one side.
-	 * FUNCTION: Works out its new hue, saturation and lightness from the rule, then mixes in white where it shines.
-	 * WHY: One place for the sum, whatever the material.
-	 * PRE: side is a side of mesh; own is its random number, 0 to 1.
-	 * POST: Nothing changes.
-	 * RETURN: the packed colour
-	 * THROWS: Nothing.
-	 */
+	/** Paints one side. */
 	private static short shade(ItemMesh mesh, int side, short colour, Tone tone, double own)
 	{
 		double hue = HeatColor.hue(colour) / (double) HUE_STEPS;
@@ -197,18 +165,7 @@ final class Paint
 		return shine > 0 ? packed(blend(rgb(plain), WHITE_RGB, shine)) : plain;
 	}
 
-	/**
-	 * WHAT: Draws an item in the colours of a rare find.
-	 * FUNCTION: Works out how light each side should be from the item's own light and dark parts, the way it faces
-	 * and a little grain. Then it mixes the find's dark and bright colours by that much. Molten's cracks and
-	 * Celestial's stars go up and down with the frame instead.
-	 * WHY: The item changes completely but keeps its shape and shading, so you still see what you found.
-	 * PRE: colours has one entry per side of mesh; frame is 0 to RareTier.FRAME_COUNT - 1.
-	 * POST: Nothing changes; the array given isn't touched.
-	 * RETURN: a new packed colour for each side
-	 * THROWS: NullPointerException if something is null; IllegalArgumentException if frame is out of range or
-	 * the counts differ.
-	 */
+	/** Draws an item in the colours of a rare find. */
 	static short[] rare(ItemMesh mesh, short[] colours, RareTier tier, int frame)
 	{
 		Checks.notNull(tier, "tier");
@@ -236,15 +193,7 @@ final class Paint
 		return painted;
 	}
 
-	/**
-	 * WHAT: The colour of one side of a rare find.
-	 * FUNCTION: See rare().
-	 * WHY: Kept apart so rare() only does the shading.
-	 * PRE: shade and own are 0 to 1.
-	 * POST: Nothing changes.
-	 * RETURN: the colour as 0xRRGGBB
-	 * THROWS: Nothing.
-	 */
+	/** The colour of one side of a rare find. */
 	private static int rareRgb(RareTier tier, double shade, double own, int frame)
 	{
 		double beat = HALF_STEP + HALF_STEP
@@ -262,15 +211,7 @@ final class Paint
 		return blend(tier.darkRgb, tier.brightRgb, mix);
 	}
 
-	/**
-	 * WHAT: Turns one ice-coloured side to wood and leaves the others alone.
-	 * FUNCTION: A side with more blue than red gets a brown as light as its blue was.
-	 * WHY: The packing crate is the fish crate with straw-coloured wood where the ice was.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the packed colour to use
-	 * THROWS: Nothing.
-	 */
+	/** Turns one ice-coloured side to wood and leaves the others alone. */
 	static short iceToWood(short colour, int darkRgb, int lightRgb)
 	{
 		int rgb = rgb(colour);
@@ -279,15 +220,7 @@ final class Paint
 			: colour;
 	}
 
-	/**
-	 * WHAT: Mixes two colours.
-	 * FUNCTION: Moves red, green and blue the same share of the way.
-	 * WHY: Every rare find runs from a dark colour to a bright one.
-	 * PRE: share is 0 to 1.
-	 * POST: Nothing changes.
-	 * RETURN: the colour as 0xRRGGBB
-	 * THROWS: Nothing.
-	 */
+	/** Mixes two colours. */
 	private static int blend(int from, int to, double share)
 	{
 		int mixed = 0;
@@ -300,15 +233,7 @@ final class Paint
 		return mixed;
 	}
 
-	/**
-	 * WHAT: Packs a colour the game's way.
-	 * FUNCTION: Rounds hue and lightness to their steps, cuts saturation down to its step, and wraps the hue.
-	 * WHY: Only colours the game can store are ever used.
-	 * PRE: hue is any number, where 1 is all the way round; the others are clamped to 0 to 1.
-	 * POST: Nothing changes.
-	 * RETURN: the packed colour
-	 * THROWS: Nothing.
-	 */
+	/** Packs a colour the game's way. */
 	private static short pack(double hue, double saturation, double light)
 	{
 		int h = Math.floorMod((int) Math.round(hue * HUE_STEPS), HUE_STEPS);
@@ -316,15 +241,7 @@ final class Paint
 		return HeatColor.pack(h, s, (int) Math.round(Motion.clamp(light) * LIGHTEST_STEP));
 	}
 
-	/**
-	 * WHAT: A screen colour, packed the game's way.
-	 * FUNCTION: Works out its hue, saturation and lightness, then packs them.
-	 * WHY: Mixing with white and the rare finds' colours are both easier as red, green and blue.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the nearest packed colour
-	 * THROWS: Nothing.
-	 */
+	/** A screen colour, packed the game's way. */
 	static short packed(int rgb)
 	{
 		double r = (rgb >> RED_SHIFT & CHANNEL_MASK) / FULL_CHANNEL;
@@ -341,15 +258,7 @@ final class Paint
 		return pack(part / WHEEL_PARTS, span / (1 - Math.abs(2 * light - 1)), light);
 	}
 
-	/**
-	 * WHAT: A packed colour, as the screen would show it.
-	 * FUNCTION: Turns hue, saturation and lightness back into red, green and blue.
-	 * WHY: The other half of packed().
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the colour as 0xRRGGBB
-	 * THROWS: Nothing.
-	 */
+	/** A packed colour, as the screen would show it. */
 	static int rgb(short colour)
 	{
 		double part = HeatColor.hue(colour) / (double) HUE_STEPS * WHEEL_PARTS;

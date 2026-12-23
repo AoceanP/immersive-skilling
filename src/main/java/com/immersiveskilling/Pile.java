@@ -33,13 +33,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * WHAT: One pile: where it is, what it's in, what lies on it, and how many of each thing you've really got.
- * FUNCTION: Piles fills it. label() writes the words you see when you hover it.
- * WHY: The number of things shown is kept apart from the number you got, so the label is right on a full pile too.
- * PRE: Made by Piles.
- * POST: Piles changes it as items land.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * One pile: where it is, what it's in, what lies on it, and how many of each thing you've really got. The number of
+ * things shown is kept apart from the number you got, so the label is right on a full pile too.
  */
 final class Pile
 {
@@ -96,15 +91,7 @@ final class Pile
 	/** True once you've opened the bank, so coming closer again doesn't keep it. */
 	boolean isDone;
 
-	/**
-	 * WHAT: One thing lying on a pile.
-	 * FUNCTION: Holds its model, place and kind.
-	 * WHY: A rare find swaps with the top one, and the sparkles need to know where things are.
-	 * PRE: Made by Piles.
-	 * POST: It never changes.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** One thing lying on a pile. */
 	static final class Resting
 	{
 		/** Its model in the world. */
@@ -124,15 +111,7 @@ final class Pile
 		/** When it lies still. */
 		final double restsAt;
 
-		/**
-		 * WHAT: Stores one thing.
-		 * FUNCTION: Sets the fields.
-		 * WHY: See Resting.
-		 * PRE: prop and at aren't null.
-		 * POST: It's ready.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Stores one thing. */
 		Resting(Prop prop, int index, double[] at, RareTier tier, Matter matter, double[] size, double restsAt)
 		{
 			this.prop = prop;
@@ -146,15 +125,7 @@ final class Pile
 		}
 	}
 
-	/**
-	 * WHAT: Makes an empty pile.
-	 * FUNCTION: Stores its place.
-	 * WHY: Piles picks the place first and fills it after.
-	 * PRE: scale is above 0.
-	 * POST: Nothing lies on it.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Makes an empty pile. */
 	Pile(int id, Activity activity, String resource, long stand, double x, double y, int plane, int view, int turn,
 		double scale)
 	{
@@ -170,30 +141,14 @@ final class Pile
 		this.scale = scale;
 	}
 
-	/**
-	 * WHAT: Counts what you got.
-	 * FUNCTION: Adds to that kind and to the total.
-	 * WHY: See Pile.
-	 * PRE: many is 1 or more.
-	 * POST: Both are higher.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Counts what you got. */
 	void count(String name, int many)
 	{
 		kinds.merge(name, many, Integer::sum);
 		total += many;
 	}
 
-	/**
-	 * WHAT: The words you see when you hover it.
-	 * FUNCTION: Lists each kind with its number, the most first. After LABEL_KINDS it says how many more there are.
-	 * WHY: "5 Iron ore, 1 Coal" is what's really there. It used to name only the last thing.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the words; "" for an empty pile
-	 * THROWS: Nothing.
-	 */
+	/** The words you see when you hover it. */
 	String label()
 	{
 		List<Map.Entry<String, Integer>> sorted = new ArrayList<>(kinds.entrySet());

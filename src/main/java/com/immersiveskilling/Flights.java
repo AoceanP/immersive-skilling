@@ -32,13 +32,8 @@ import com.immersiveskilling.kit.props.PropPose;
 import com.immersiveskilling.kit.props.Toss;
 
 /**
- * WHAT: Every flight that isn't onto a pile: things going in, the new item coming out, runes, loot and throws.
- * FUNCTION: Each method builds one path from where it starts to where it ends.
- * WHY: All the timing is in one place, so the skills match each other.
- * PRE: Places are {east, north, height} in local units.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * The flights that need more than a plain toss: things going in, the new item coming out, runes, loot, throws and
+ * salvage hauled aboard. All the timing is in one place, so the skills match each other.
  */
 final class Flights
 {
@@ -182,28 +177,12 @@ final class Flights
 	/** How long it takes to grow to its full size. */
 	private static final double IMP_GROW_SECONDS = 0.1;
 
-	/**
-	 * WHAT: Not used.
-	 * FUNCTION: Private, so nobody makes one.
-	 * WHY: Everything here builds something else.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Not used. */
 	private Flights()
 	{
 	}
 
-	/**
-	 * WHAT: Something going in: bars onto the anvil, a herb into the vial.
-	 * FUNCTION: A short, low throw that shrinks as it lands.
-	 * WHY: You see what the new item is made of.
-	 * PRE: As Leap.thrown().
-	 * POST: Nothing changes.
-	 * RETURN: the path, GO_IN_SECONDS long
-	 * THROWS: As Leap.thrown().
-	 */
+	/** Something going in: bars onto the anvil, a herb into the vial. */
 	static PropPath goIn(double[] from, double[] work)
 	{
 		return Leap.thrown(from, work, GO_IN_PEAK, GO_IN_SECONDS)
@@ -211,15 +190,7 @@ final class Flights
 			.turning(Leap.turns(GO_IN_START_TURN), Leap.turns(GO_IN_TURN_RATE));
 	}
 
-	/**
-	 * WHAT: The new item: it lifts out, hangs for a breath, then drops into your hand.
-	 * FUNCTION: A soft spring up with a slow bob, then Leap.caught().
-	 * WHY: It's the moment you made something, so it gets a second to be seen.
-	 * PRE: Both places are {east, north, height}.
-	 * POST: Nothing changes.
-	 * RETURN: the path, REVEAL_SECONDS long
-	 * THROWS: As Leap.caught().
-	 */
+	/** The new item: it lifts out, hangs for a breath, then drops into your hand. */
 	static PropPath reveal(double[] work, double[] hand)
 	{
 		Checks.notNull(work, "work");
@@ -243,44 +214,20 @@ final class Flights
 		};
 	}
 
-	/**
-	 * WHAT: How far the new item has lifted.
-	 * FUNCTION: A spring that goes a hair past its height and settles, plus a bob.
-	 * WHY: The hang and the flight that follows must agree on the height, or it would jump.
-	 * PRE: age is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: local units above where it started
-	 * THROWS: Nothing.
-	 */
+	/** How far the new item has lifted. The hang and the drop after it both use this, or it would jump. */
 	private static double hangHeight(double age)
 	{
 		return REVEAL_LIFT * (1 - Math.exp(-age * REVEAL_CALM) * Math.cos(age * REVEAL_CALM))
 			+ BOB_HEIGHT * Math.sin(age * BOB_RATE);
 	}
 
-	/**
-	 * WHAT: How much of something is left as your hand closes on it.
-	 * FUNCTION: 1 until HAND_SHRINK_SECONDS before the end, then down to HAND_LEAST_SIZE.
-	 * WHY: Everything you take goes the same way.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: HAND_LEAST_SIZE to 1
-	 * THROWS: Nothing.
-	 */
+	/** How much of something is left as your hand closes on it. */
 	private static double intoHand(double left)
 	{
 		return Motion.lerp(HAND_LEAST_SIZE, 1, Motion.smooth(left / HAND_SHRINK_SECONDS));
 	}
 
-	/**
-	 * WHAT: One rune: out of the altar into a turning ring, then into your hand.
-	 * FUNCTION: The ring opens while it turns. After its stay, the rune peels off with Leap.caught().
-	 * WHY: They leave one after another, so you can count them.
-	 * PRE: altar is {east, north, height of the ground}. index is 0 or more and below count.
-	 * POST: Nothing changes.
-	 * RETURN: the path, runeSeconds(index) long
-	 * THROWS: IllegalArgumentException if count is below 1.
-	 */
+	/** One rune: out of the altar into a turning ring, then into your hand. */
 	static PropPath rune(double[] altar, double[] hand, int index, int count)
 	{
 		double start = index * 2 * Math.PI / Checks.atLeast(count, 1, "count");
@@ -305,29 +252,13 @@ final class Flights
 		};
 	}
 
-	/**
-	 * WHAT: How long one rune's flight is.
-	 * FUNCTION: Its stay plus the flight to your hand.
-	 * WHY: The plugin removes it then.
-	 * PRE: index is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: seconds
-	 * THROWS: Nothing.
-	 */
+	/** How long one rune's flight is. */
 	static double runeSeconds(int index)
 	{
 		return RUNE_STAY + index * RUNE_STAY_GAP + RUNE_TAKE_SECONDS;
 	}
 
-	/**
-	 * WHAT: Where a rune is in the ring.
-	 * FUNCTION: The ring opens, turns and rises, each at its own pace, and every rune bobs a little out of step.
-	 * WHY: See rune().
-	 * PRE: As rune().
-	 * POST: Nothing changes.
-	 * RETURN: {east, north, height}
-	 * THROWS: Nothing.
-	 */
+	/** Where a rune is in the ring. */
 	private static double[] ringAt(double[] altar, double start, double age, int index)
 	{
 		double angle = start + RING_TURN * Motion.easeOut(Motion.clamp(age / RING_TURN_SECONDS));
@@ -337,15 +268,7 @@ final class Flights
 				+ RUNE_BOB * Math.sin(age * RUNE_BOB_RATE + index));
 	}
 
-	/**
-	 * WHAT: Something flying to you: loot, a hunter's catch, a find.
-	 * FUNCTION: A high throw that shrinks into your hand.
-	 * WHY: It shows where it came from and who has it now.
-	 * PRE: As Leap.thrown().
-	 * POST: Nothing changes.
-	 * RETURN: the path, LOOT_SECONDS long
-	 * THROWS: As Leap.thrown().
-	 */
+	/** Something flying to you: loot, a hunter's catch, a find. */
 	static PropPath toYou(double[] from, double[] hand)
 	{
 		return Leap.thrown(from, hand, LOOT_PEAK, LOOT_SECONDS)
@@ -353,15 +276,7 @@ final class Flights
 			.turning(0, Leap.turns(LOOT_TURN_RATE));
 	}
 
-	/**
-	 * WHAT: Something you throw: a log on the fire, ore on a belt, cargo onto a table.
-	 * FUNCTION: A high throw that turns over and shrinks a little as it lands.
-	 * WHY: See toYou().
-	 * PRE: As Leap.thrown().
-	 * POST: Nothing changes.
-	 * RETURN: the path, THROW_SECONDS long
-	 * THROWS: As Leap.thrown().
-	 */
+	/** Something you throw: a log on the fire, ore on a belt, cargo onto a table. */
 	static PropPath fromYou(double[] from, double[] to)
 	{
 		return Leap.thrown(from, to, THROW_PEAK, THROW_SECONDS)
@@ -369,15 +284,7 @@ final class Flights
 			.turning(Leap.turns(THROW_START_TURN), Leap.turns(THROW_TURN_RATE));
 	}
 
-	/**
-	 * WHAT: A bone sinking into the ground, or an item rising out of your hand.
-	 * FUNCTION: Goes straight from one height to another while it turns, and shrinks at the end.
-	 * WHY: Burying and spells have no throw in them.
-	 * PRE: As Leap.caught(). turnsEachSecond counts whole turns.
-	 * POST: Nothing changes.
-	 * RETURN: the path
-	 * THROWS: As Leap.caught().
-	 */
+	/** A bone sinking into the ground, or an item rising out of your hand. */
 	static PropPath drift(double[] from, double[] to, double seconds, double turnsEachSecond)
 	{
 		return Leap.caught(from, to, 0, seconds)
@@ -385,15 +292,7 @@ final class Flights
 			.turning(0, turnsEachSecond * GameUnits.FULL_TURN);
 	}
 
-	/**
-	 * WHAT: Something that lies there a while, then is picked up.
-	 * FUNCTION: Follows the first path until then, and leaps from wherever that left it into your hand.
-	 * WHY: A bar cools on the ground before you take it, and coins bounce before you sweep them up.
-	 * PRE: until is how long it lies there, above 0.
-	 * POST: Nothing changes.
-	 * RETURN: the path; it's over TAKE_SECONDS after until
-	 * THROWS: NullPointerException if first or hand is null.
-	 */
+	/** Something that lies there a while, then is picked up. */
 	static PropPath pickedUp(PropPath first, double until, double[] hand)
 	{
 		PropPose rest = new PropPose();
@@ -413,15 +312,7 @@ final class Flights
 		};
 	}
 
-	/**
-	 * WHAT: The imp that takes a pile away.
-	 * FUNCTION: It drops onto the top of the pile, waits a blink, then rides it down to the ground.
-	 * WHY: It used to land on the ground, inside the pile.
-	 * PRE: top is how high the pile is, 0 or more. facing is the way the imp looks.
-	 * POST: Nothing changes.
-	 * RETURN: the path; it's over after IMP_SECONDS
-	 * THROWS: Nothing.
-	 */
+	/** The imp that takes a pile away. */
 	static PropPath imp(double x, double y, double top, double facing)
 	{
 		return (age, pose) ->
@@ -436,30 +327,14 @@ final class Flights
 		};
 	}
 
-	/**
-	 * WHAT: Salvage: up out of the sea on the hook, then swung onto the deck.
-	 * FUNCTION: Rises for HAUL_SECONDS, swaying a little, then follows the toss, which swings in from a standstill.
-	 * WHY: It used to appear in the air above the deck.
-	 * PRE: sea is where it leaves the water. toss starts straight above that.
-	 * POST: Nothing changes.
-	 * RETURN: the path; it rests HAUL_SECONDS after the toss does
-	 * THROWS: NullPointerException if something is null.
-	 */
+	/** Salvage: up out of the sea on the hook, then swung onto the deck. */
 	static PropPath haul(double[] sea, double top, Toss toss)
 	{
 		Checks.notNull(sea, "sea");
 		Checks.notNull(toss, "toss");
 		return new PropPath()
 		{
-			/**
-			 * WHAT: Where it is at a moment.
-			 * FUNCTION: See haul().
-			 * WHY: The kit asks once a frame.
-			 * PRE: age is 0 or more.
-			 * POST: pose is filled in.
-			 * RETURN: Nothing.
-			 * THROWS: Nothing.
-			 */
+			/** Where it is at a moment. */
 			@Override
 			public void at(double age, PropPose pose)
 			{
@@ -486,15 +361,7 @@ final class Flights
 				pose.size = 1;
 			}
 
-			/**
-			 * WHAT: When it lies still.
-			 * FUNCTION: The haul plus the toss.
-			 * WHY: The kit lets it be stirred from then on.
-			 * PRE: None.
-			 * POST: Nothing changes.
-			 * RETURN: seconds from the start
-			 * THROWS: Nothing.
-			 */
+			/** When it lies still. */
 			@Override
 			public double restsAt()
 			{

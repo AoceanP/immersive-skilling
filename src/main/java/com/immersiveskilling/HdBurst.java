@@ -34,13 +34,8 @@ import com.immersiveskilling.kit.paint.Shapes;
 import com.immersiveskilling.kit.particles.Particle;
 
 /**
- * WHAT: A recipe for one burst of the HD look: how many bits, how fast, how long they last, and what they look like.
- * FUNCTION: The setters fill it in and hand it back, so a whole recipe reads as one line. play() makes the bits.
- * WHY: The landings, the rare finds and the small bursts are all lists of these. A list is easy to read and to tune.
- * PRE: Fill it in before the first play(), and don't change it after that.
- * POST: Playing it never changes it.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
+ * A recipe for one burst of the HD look: how many bits, how fast, how long they last, and what they look like. The
+ * landings, the rare finds and the small bursts are all lists of these. A list is easy to read and to tune.
  */
 final class HdBurst
 {
@@ -59,15 +54,7 @@ final class HdBurst
 	/** How much of its speed a chip keeps when it bounces. */
 	private static final double CHIP_BOUNCE = 0.28;
 
-	/**
-	 * WHAT: The shapes a chip can have.
-	 * FUNCTION: Each picks another of the kit's outlines.
-	 * WHY: Wood splits into chips and splinters, and stone into shards.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** The shapes a chip can have. */
 	enum Cut
 	{
 		/** No outline, for everything that isn't a chip. */
@@ -143,15 +130,7 @@ final class HdBurst
 	/** ... and how wide. */
 	private double broad;
 
-	/**
-	 * WHAT: Starts a recipe.
-	 * FUNCTION: Stores what and how many.
-	 * WHY: Everything else has a setter.
-	 * PRE: kind isn't null; count is 1 or more.
-	 * POST: The bits stay where they start until speed() or up() is called.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if kind is null; IllegalArgumentException if count is below 1.
-	 */
+	/** Starts a recipe. */
 	HdBurst(HdKind kind, int count)
 	{
 		this.kind = Checks.notNull(kind, "kind");
@@ -162,15 +141,7 @@ final class HdBurst
 		life[1] = 1;
 	}
 
-	/**
-	 * WHAT: Sets how fast the bits fly.
-	 * FUNCTION: Each gets its own speed in between, sideways in any direction and upwards.
-	 * WHY: Sparks shoot off and dust hardly moves.
-	 * PRE: Local units a second.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets how fast the bits fly. */
 	HdBurst flies(double sidewaysLow, double sidewaysHigh, double upLow, double upHigh)
 	{
 		speed[0] = sidewaysLow;
@@ -180,15 +151,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets what pulls and slows them.
-	 * FUNCTION: Stores both.
-	 * WHY: Chips fall and steam doesn't.
-	 * PRE: pull may be below 0 for something that rises faster and faster. air is 0 or more.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets what pulls and slows them. */
 	HdBurst falls(double pull, double air)
 	{
 		gravity = pull;
@@ -196,15 +159,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets how long they last.
-	 * FUNCTION: Each gets its own time in between.
-	 * WHY: If they all went out at once you'd see it.
-	 * PRE: Seconds, above 0.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets how long they last. */
 	HdBurst lasts(double low, double high)
 	{
 		life[0] = low;
@@ -212,15 +167,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets how big they are.
-	 * FUNCTION: Each gets its own size in between. For a chip it's its length.
-	 * WHY: As lasts().
-	 * PRE: Above 0.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets how big they are. */
 	HdBurst sized(double low, double high)
 	{
 		size[0] = low;
@@ -228,30 +175,14 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets their colours.
-	 * FUNCTION: Each picks one.
-	 * WHY: Two or three shades look like a material. One looks like paint.
-	 * PRE: At least one 0xRRGGBB.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets their colours. */
 	HdBurst coloured(int... rgbs)
 	{
 		colours = rgbs.clone();
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets where they start.
-	 * FUNCTION: Anywhere within that far of the middle and up to that high above it.
-	 * WHY: Dust comes off a whole pile, not off one point.
-	 * PRE: 0 or more, in local units.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets where they start. */
 	HdBurst around(double wide, double high)
 	{
 		spreadWide = wide;
@@ -259,15 +190,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets when they start.
-	 * FUNCTION: The first one after a wait, and the rest one by one over the seconds after it.
-	 * WHY: Embers keep rising for a while, and a second ring follows the first.
-	 * PRE: 0 or more, in seconds.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets when they start. */
 	HdBurst timed(double first, double over)
 	{
 		wait = first;
@@ -275,15 +198,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Has them swing from side to side.
-	 * FUNCTION: Stores how fast and how far.
-	 * WHY: Leaves and sawdust float down.
-	 * PRE: 0 or more.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Has them swing from side to side. */
 	HdBurst sways(double rate, double reach)
 	{
 		swayRate = rate;
@@ -291,15 +206,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Has them turn and tumble.
-	 * FUNCTION: Each turns at up to that speed, either way.
-	 * WHY: Chips and leaves show both their sides.
-	 * PRE: Radians a second, 0 or more.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Has them turn and tumble. */
 	HdBurst tumbles(double turning, double flipping)
 	{
 		spin = turning;
@@ -307,15 +214,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets how a puff or a ring grows, and how strong it is.
-	 * FUNCTION: Stores its first size, its last size and its strength.
-	 * WHY: Dust spreads and thins out.
-	 * PRE: Local units, and a strength of 0 to 1.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets how a puff or a ring grows, and how strong it is. */
 	HdBurst grows(double start, double end, double strength)
 	{
 		startRadius = start;
@@ -324,15 +223,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Makes a puff thin: no light on top, and quick to show and go.
-	 * FUNCTION: Stores when it's fully there and when it starts to go.
-	 * WHY: Dust that an item knocks up is thinner than smoke.
-	 * PRE: Both are shares of its life, 0 to 1.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Makes a puff thin: no light on top, and quick to show and go. */
 	HdBurst thin(double in, double outFrom)
 	{
 		flat = true;
@@ -341,15 +232,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Pushes every bit the same way.
-	 * FUNCTION: Adds this to each one's own speed.
-	 * WHY: Chips fly away from what you hit, not in a circle round it.
-	 * PRE: Local units a second.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Pushes every bit the same way. */
 	HdBurst pushed(double east, double north)
 	{
 		pushEast = east;
@@ -357,45 +240,21 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets a chip's shape.
-	 * FUNCTION: Stores it.
-	 * WHY: See Cut.
-	 * PRE: shape isn't null.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: NullPointerException if shape is null.
-	 */
+	/** Sets a chip's shape. */
 	HdBurst cut(Cut shape)
 	{
 		cut = Checks.notNull(shape, "shape");
 		return this;
 	}
 
-	/**
-	 * WHAT: Has a spark cool through colours.
-	 * FUNCTION: Stores them.
-	 * WHY: Hot metal goes from white to red.
-	 * PRE: None; null keeps one colour.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Has a spark cool through colours. */
 	HdBurst cools(Ramp through)
 	{
 		ramp = through;
 		return this;
 	}
 
-	/**
-	 * WHAT: Gives them a trail of light, and a flicker.
-	 * FUNCTION: Stores both.
-	 * WHY: For embers, motes and a falling star.
-	 * PRE: 0 or more.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Gives them a trail of light, and a flicker. */
 	HdBurst trails(int spots, double flickering)
 	{
 		trail = spots;
@@ -403,15 +262,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets the size of a beam or a shimmer of heat.
-	 * FUNCTION: Stores its height and width.
-	 * WHY: Only those two kinds need it.
-	 * PRE: Above 0, in local units.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets the size of a beam or a shimmer of heat. */
 	HdBurst stands(double height, double breadth)
 	{
 		tall = height;
@@ -419,15 +270,7 @@ final class HdBurst
 		return this;
 	}
 
-	/**
-	 * WHAT: Plays it.
-	 * FUNCTION: Makes as many bits as the amount asks for, each when its turn comes. One bit stays one bit.
-	 * WHY: "Few" and "Lots" change how many there are, never what they look like.
-	 * PRE: effects isn't null; the spot is real numbers; amount is above 0; rgb is a colour or OWN_COLOURS.
-	 * POST: The bits are made, or waiting for their turn, as far as the kit's cap allows.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if effects is null.
-	 */
+	/** Plays it. */
 	void play(HdEffects effects, double x, double y, double z, double amount, int rgb)
 	{
 		Checks.notNull(effects, "effects");
@@ -438,29 +281,13 @@ final class HdBurst
 		}
 	}
 
-	/**
-	 * WHAT: Whether it's a ring on the ground.
-	 * FUNCTION: Asks the kit about its kind.
-	 * WHY: Rings are played at ground height.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: true for a ring
-	 * THROWS: Nothing.
-	 */
+	/** Whether it's a ring on the ground. */
 	boolean isRing()
 	{
 		return kind.isRing();
 	}
 
-	/**
-	 * WHAT: Makes one bit.
-	 * FUNCTION: Picks its start, speed, life, size and colour. Then it sets the parts that only its kind uses.
-	 * WHY: Every bit is a little different, like real ones.
-	 * PRE: As play().
-	 * POST: The bit is in the world, unless the kit is full or rings are off.
-	 * RETURN: the bit, or null if there was no room for it
-	 * THROWS: Nothing.
-	 */
+	/** Makes one bit. */
 	Particle<HdKind> make(HdEffects effects, double x, double y, double z, int rgb)
 	{
 		double heading = effects.between(0, 2 * Math.PI);
@@ -511,15 +338,7 @@ final class HdBurst
 		return p;
 	}
 
-	/**
-	 * WHAT: Gives a chip its outline.
-	 * FUNCTION: Cuts it to its length, makes its back darker, and lets it bounce once.
-	 * WHY: The kit draws a chip only when it has an outline.
-	 * PRE: cut isn't NONE.
-	 * POST: The chip can be drawn.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Gives a chip its outline. */
 	private void shape(HdEffects effects, Particle<HdKind> p, HdLook look, double length)
 	{
 		// A chip is about as wide as a third of its length, and a curl half of that.

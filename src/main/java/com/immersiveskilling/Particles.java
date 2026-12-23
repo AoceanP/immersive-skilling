@@ -236,52 +236,20 @@ final class Particles
 	 */
 	volatile boolean rings = true;
 
-	/**
-	 * WHAT: Something else that plays the bursts instead.
-	 * FUNCTION: While one is set, every burst and single goes to it, and nothing is added here.
-	 * WHY: The HD look draws the same bursts in its own way. The code that asks for them needn't know which look is on.
-	 * PRE: Called on the client thread, with arguments that were already checked.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** Something else that plays the bursts instead. */
 	interface Stand
 	{
-		/**
-		 * WHAT: Plays a spray.
-		 * FUNCTION: As Particles.burst(), with the amount already worked in.
-		 * WHY: See Stand.
-		 * PRE: count is 0 or more. rgb is 0xRRGGBB, or HdBurst.OWN_COLOURS for the kind's own colours.
-		 * POST: It's playing.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Plays a spray. */
 		void burst(Kind kind, double x, double y, double z, int count, int rgb);
 
-		/**
-		 * WHAT: Plays one still shape.
-		 * FUNCTION: As Particles.single().
-		 * WHY: See Stand.
-		 * PRE: size and life are above 0.
-		 * POST: It's playing.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Plays one still shape. */
 		void single(Kind kind, double x, double y, double z, int rgb, double size, double life);
 	}
 
 	/** What plays the bursts instead, or null while the original look is on. */
 	private Stand stand;
 
-	/**
-	 * WHAT: Sets what plays the bursts instead.
-	 * FUNCTION: Stores it.
-	 * WHY: The look is a setting that can change at any time.
-	 * PRE: Client thread. null brings back the original look.
-	 * POST: The next burst goes there.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sets what plays the bursts instead. */
 	void setStand(Stand other)
 	{
 		stand = other;

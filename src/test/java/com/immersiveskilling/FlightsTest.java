@@ -37,13 +37,8 @@ import com.immersiveskilling.kit.props.Toss;
 import org.junit.Test;
 
 /**
- * WHAT: Tests how items fly: out of the work, into your hand, onto the altar and out of the sea.
- * FUNCTION: Walks along each path in small steps and checks where it starts, where it ends and that it never jumps.
- * WHY: "The animations must be smooth": a jump between two frames is what looks broken.
- * PRE: None.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: AssertionError when a check fails.
+ * Tests how items fly: out of the work, into your hand, onto the altar and out of the sea. "The animations must be
+ * smooth": a jump between two frames is what looks broken.
  */
 public class FlightsTest
 {
@@ -58,15 +53,7 @@ public class FlightsTest
 	/** Where your hand is. */
 	private static final double[] YOUR_HAND = place(1128, 2000, Flights.HAND_HEIGHT);
 
-	/**
-	 * WHAT: Every flight starts and ends where it should, without a jump.
-	 * FUNCTION: Walks along each of them.
-	 * WHY: See the class.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Every flight starts and ends where it should, without a jump. */
 	@Test
 	public void flightsAreSmooth()
 	{
@@ -81,15 +68,7 @@ public class FlightsTest
 		}
 	}
 
-	/**
-	 * WHAT: A drifting item turns as many times a second as it was told.
-	 * FUNCTION: Turns 0.45 of the way round each second.
-	 * WHY: The turn used to be read as game units, so it hardly moved.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A drifting item turns as many times a second as it was told. */
 	@Test
 	public void driftingItemsTurn()
 	{
@@ -99,15 +78,7 @@ public class FlightsTest
 		assertEquals("Half way round", GameUnits.FULL_TURN / 2.0, Leap.turns(Math.PI), TINY_SLACK);
 	}
 
-	/**
-	 * WHAT: Alch coins and the like are swept up from wherever they lie, without a jump.
-	 * FUNCTION: Picks up something that was falling until then.
-	 * WHY: The two parts are different flights.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Alch coins and the like are swept up from wherever they lie, without a jump. */
 	@Test
 	public void pickingUpContinuesTheFall()
 	{
@@ -116,15 +87,7 @@ public class FlightsTest
 		check(whole, 1.1 + Flights.TAKE_SECONDS, YOUR_HAND, YOUR_HAND);
 	}
 
-	/**
-	 * WHAT: Salvage hangs from the hook before it swings onto the deck.
-	 * FUNCTION: Follows it out of the sea to where it's thrown from, and on.
-	 * WHY: The hook lifts it; you don't throw it from the water.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Salvage hangs from the hook before it swings onto the deck. */
 	@Test
 	public void salvageComesOutOfTheSea()
 	{
@@ -138,15 +101,7 @@ public class FlightsTest
 		assertTrue("It starts low", pose.z < 100);
 	}
 
-	/**
-	 * WHAT: The imp drops onto the pile, waits and rides down with it.
-	 * FUNCTION: Reads its height as it lands and at the end.
-	 * WHY: "It lands on top of the crate, after the wait."
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The imp drops onto the pile, waits and rides down with it. */
 	@Test
 	public void theImpLandsOnTop()
 	{
@@ -157,15 +112,7 @@ public class FlightsTest
 		check(path, Flights.IMP_SECONDS, null, null);
 	}
 
-	/**
-	 * WHAT: Numbers that make no sense are refused.
-	 * FUNCTION: Tries no time, a size of nothing and a missing end.
-	 * WHY: The message says what was wrong.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Numbers that make no sense are refused. */
 	@Test
 	public void badFlightsAreRefused()
 	{
@@ -175,15 +122,7 @@ public class FlightsTest
 		assertThrows(IllegalArgumentException.class, () -> Flights.rune(WORK_PLACE, YOUR_HAND, 0, 0));
 	}
 
-	/**
-	 * WHAT: A flying item is shown for its flight and then it's gone.
-	 * FUNCTION: Sends one that exists and one that doesn't.
-	 * WHY: One unknown item must never break a skill.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A flying item is shown for its flight and then it's gone. */
 	@Test
 	public void flyingItemsComeAndGo()
 	{
@@ -209,15 +148,7 @@ public class FlightsTest
 		assertEquals("An unknown item shows nothing", 0, game.shownCount());
 	}
 
-	/**
-	 * WHAT: A place.
-	 * FUNCTION: An array of the three.
-	 * WHY: Short.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y, z}
-	 * THROWS: Nothing.
-	 */
+	/** A place. */
 	private static double[] place(double x, double y, double z)
 	{
 		double[] made = new double[3];
@@ -227,15 +158,7 @@ public class FlightsTest
 		return made;
 	}
 
-	/**
-	 * WHAT: Walks along a path.
-	 * FUNCTION: Compares each frame with the one before, and both ends with what's expected.
-	 * WHY: Shared by the tests.
-	 * PRE: from and to may be null for not checked.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError if it jumps or misses.
-	 */
+	/** Walks along a path. */
 	private static void check(PropPath path, double seconds, double[] from, double[] to)
 	{
 		PropPose pose = new PropPose();

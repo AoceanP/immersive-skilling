@@ -27,16 +27,8 @@ package com.immersiveskilling;
 import com.immersiveskilling.kit.core.Checks;
 
 /**
- * WHAT: Turns a place in the world into the same place as seen from a boat.
- * FUNCTION: A boat has its own little map, which moves and turns over the big one. The game can say where a spot on
- * the boat is in the world. Asking that for three spots gives the boat's place and its turn, and from those the way
- * back is worked out.
- * WHY: Fish live in the world, but everything on a boat is drawn on the boat's own map. Without this a catch could only
- * come from a guessed spot beside you.
- * PRE: The boat's map is moved and turned, never stretched out of shape.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
+ * Turns a place in the world into the same place as seen from a boat. Fish live in the world, but everything on a boat
+ * is drawn on the boat's own map. Without this a catch could only come from a guessed spot beside you.
  */
 final class BoatMap
 {
@@ -54,16 +46,7 @@ final class BoatMap
 	/** The area those two span, which says how to turn them round. */
 	private final double area;
 
-	/**
-	 * WHAT: Learns how the boat lies.
-	 * FUNCTION: Keeps one spot, and how far a step east and a step north on the boat get you in the world.
-	 * WHY: The boat moves, so this is made anew each time.
-	 * PRE: origin is a spot on the boat's map. zero, eastOf and northOf are where that spot, the one step units east of
-	 * it and the one step units north of it are in the world. Each is {east, north}.
-	 * POST: toBoat() can be asked.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: IllegalArgumentException if step isn't above 0, or the three spots are in one line.
-	 */
+	/** Learns how the boat lies. */
 	BoatMap(double[] origin, double[] zero, double[] eastOf, double[] northOf, double step)
 	{
 		Checks.above(step, 0, "step");
@@ -75,15 +58,7 @@ final class BoatMap
 		Checks.above(Math.abs(area), LEAST_AREA, "area");
 	}
 
-	/**
-	 * WHAT: Where a place in the world is on the boat's map.
-	 * FUNCTION: Solves for how many steps east and north on the boat get you there.
-	 * WHY: See BoatMap.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: {east, north} on the boat's map, which may well be outside the boat
-	 * THROWS: Nothing.
-	 */
+	/** Where a place in the world is on the boat's map. */
 	double[] toBoat(double x, double y)
 	{
 		double dx = x - zero[0];

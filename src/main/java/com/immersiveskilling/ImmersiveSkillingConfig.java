@@ -873,17 +873,7 @@ public interface ImmersiveSkillingConfig extends Config
 		return true;
 	}
 
-	/**
-	 * WHAT: The HD look: painted items, containers for your piles and richer effects.
-	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
-	 * never changed it.
-	 * WHY: Off brings back the look from before 1.11.0. Only the look changes: which item flies, where it lands, how
-	 * it moves and how long it stays are the same in both.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: your choice
-	 * THROWS: Nothing.
-	 */
+	/** The HD look: painted items, containers for your piles and richer effects. */
 	@ConfigItem(
 		keyName = "hdLook",
 		name = "HD look",
@@ -2179,16 +2169,7 @@ public interface ImmersiveSkillingConfig extends Config
 		return RareChance.ONE_IN_512;
 	}
 
-	/**
-	 * WHAT: The four other kinds of rare finds: silver, crystal, molten and celestial.
-	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default for anyone who
-	 * never changed it.
-	 * WHY: Off leaves only golden ones, as it was before 1.11.0.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: your choice
-	 * THROWS: Nothing.
-	 */
+	/** The four other kinds of rare finds: silver, crystal, molten and celestial. */
 	@ConfigItem(
 		keyName = "moreRareFinds",
 		name = "More rare finds",

@@ -28,14 +28,8 @@ import com.immersiveskilling.kit.core.Checks;
 import com.immersiveskilling.kit.hd.HdEffects;
 
 /**
- * WHAT: The big effect each skill plays when you get an item.
- * FUNCTION: One method for each. In the HD look it plays the kit's own recipe, and in the original look exactly the
- * bursts the plugin always had.
- * WHY: The rest of the plugin asks for "a chop here" and needn't know which look is on.
- * PRE: Client thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
+ * The big effect each skill plays when you get an item. The rest of the plugin asks for "a chop here" and needn't know
+ * which look is on.
  */
 final class SkillEffects
 {
@@ -65,58 +59,26 @@ final class SkillEffects
 	/** True while the HD look is on. */
 	private boolean detailed;
 
-	/**
-	 * WHAT: Plays effects through these two.
-	 * FUNCTION: Stores them.
-	 * WHY: See SkillEffects.
-	 * PRE: Neither is null.
-	 * POST: The original look is on until setDetailed() says otherwise.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if either is null.
-	 */
+	/** Plays effects through these two. */
 	SkillEffects(Particles particles, HdEffects hd)
 	{
 		this.particles = Checks.notNull(particles, "particles");
 		this.hd = Checks.notNull(hd, "hd");
 	}
 
-	/**
-	 * WHAT: Sets the look.
-	 * FUNCTION: Stores it.
-	 * WHY: It's a setting.
-	 * PRE: None.
-	 * POST: The next effect uses it.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sets the look. */
 	void setDetailed(boolean on)
 	{
 		detailed = on;
 	}
 
-	/**
-	 * WHAT: How much more than the normal amount is asked for.
-	 * FUNCTION: The part above 1.
-	 * WHY: The kit's recipes have one size. "Lots" adds some of the plugin's own bits on top.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 0 or more
-	 * THROWS: Nothing.
-	 */
+	/** How much more than the normal amount is asked for. */
 	static double extra(double amount)
 	{
 		return Math.max(0, amount - 1);
 	}
 
-	/**
-	 * WHAT: Throws the bits on top that "Lots" asks for.
-	 * FUNCTION: Nothing at the normal amount or below.
-	 * WHY: See extra().
-	 * PRE: n is 0 or more.
-	 * POST: The bits are playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Throws the bits on top that "Lots" asks for. */
 	private void more(Particles.Kind kind, double x, double y, double z, int n, double amount)
 	{
 		if (extra(amount) > 0)
@@ -125,29 +87,13 @@ final class SkillEffects
 		}
 	}
 
-	/**
-	 * WHAT: The brighter of an item's two colours.
-	 * FUNCTION: The one whose strongest and weakest parts are furthest apart.
-	 * WHY: Ore is half grey rock. Chips of it should show the ore.
-	 * PRE: colours is null or has two entries.
-	 * POST: Nothing changes.
-	 * RETURN: a colour; plain rock for null
-	 * THROWS: Nothing.
-	 */
+	/** The more colourful of an item's two colours, or plain rock grey without them. */
 	static int vivid(int[] colours)
 	{
 		return colours == null ? PLAIN_ROCK_RGB : spread(colours[0]) >= spread(colours[1]) ? colours[0] : colours[1];
 	}
 
-	/**
-	 * WHAT: How colourful a colour is.
-	 * FUNCTION: Its strongest part less its weakest.
-	 * WHY: 0 is grey.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 0 to 255
-	 * THROWS: Nothing.
-	 */
+	/** How colourful a colour is. */
 	private static int spread(int rgb)
 	{
 		int red = rgb >> Byte.SIZE * 2 & EffectsOverlay.CHANNEL_MAX;
@@ -156,15 +102,7 @@ final class SkillEffects
 		return Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue));
 	}
 
-	/**
-	 * WHAT: An axe bites a tree.
-	 * FUNCTION: Chips fly off the trunk towards you, and leaves come down from above.
-	 * WHY: Woodcutting.
-	 * PRE: from is {edgeX, edgeY, midX, midY, size}, as source() gives it. heading points at you.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** An axe bites a tree. */
 	void chop(double[] from, double heading, double amount)
 	{
 		double midX = from[ImmersiveSkillingPlugin.SEEN_MID_X];
@@ -180,15 +118,7 @@ final class SkillEffects
 		particles.burst(Particles.Kind.FALLING_LEAF, midX, midY, CANOPY_HEIGHT, 3, amount);
 	}
 
-	/**
-	 * WHAT: Something comes out of the water.
-	 * FUNCTION: A splash with rings. In the HD look a fish leaps too when there's no real one to show.
-	 * WHY: Fishing.
-	 * PRE: (x, y) is on the water. heading points at you.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Something comes out of the water. */
 	void splash(double x, double y, double heading, boolean leaps, double amount)
 	{
 		if (detailed)
@@ -209,16 +139,7 @@ final class SkillEffects
 		particles.single(Particles.Kind.RIPPLE, x, y, 0, WATER_RING_RGB, 120, 1.4);
 	}
 
-	/**
-	 * WHAT: A pickaxe hits a rock.
-	 * FUNCTION: Dust, sparks and stone. In the HD look the stone has the ore's colour, and a nugget flies out when
-	 * there's no real ore to show.
-	 * WHY: Mining.
-	 * PRE: (x, y) is on the face of the rock. heading points at you.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** A pickaxe hits a rock. */
 	void mine(double x, double y, double heading, int oreRgb, boolean nugget, double amount)
 	{
 		if (detailed)
@@ -237,16 +158,7 @@ final class SkillEffects
 		particles.burst(Particles.Kind.STONE, x, y, PICK_HEIGHT, 6, amount);
 	}
 
-	/**
-	 * WHAT: One swing between two items, in the HD look.
-	 * FUNCTION: Woodcutting has chips each time and a few leaves now and then, Mining chips of the ore you're on,
-	 * Smithing sparks, and Fishing a small splash every other time.
-	 * WHY: You swing many times for one item, and each swing should hit something.
-	 * PRE: heading points at you. beat counts the swings. The original look has its own, in the plugin.
-	 * POST: The swing is playing.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if activity is null.
-	 */
+	/** One swing between two items, in the HD look. */
 	void swing(Activity activity, double x, double y, double heading, int oreRgb, int beat)
 	{
 		switch (Checks.notNull(activity, "activity"))
@@ -275,15 +187,7 @@ final class SkillEffects
 		}
 	}
 
-	/**
-	 * WHAT: A hammer hits hot metal.
-	 * FUNCTION: Sparks and a flash.
-	 * WHY: Smithing.
-	 * PRE: top is the height of the anvil.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** A hammer hits hot metal. */
 	void forge(double x, double y, double top, double amount)
 	{
 		if (detailed)
@@ -297,15 +201,7 @@ final class SkillEffects
 		particles.single(Particles.Kind.GLOW, x, y, top + 10, 0xFFD27A, 60, 0.3);
 	}
 
-	/**
-	 * WHAT: Food cooks.
-	 * FUNCTION: Steam, and over a real fire a flare of heat with a few sparks.
-	 * WHY: Cooking.
-	 * PRE: top is the height of the food. onRange is true when there's a fire or range.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Food cooks. */
 	void cook(double x, double y, double top, boolean onRange, double amount)
 	{
 		if (detailed && onRange)
@@ -325,15 +221,7 @@ final class SkillEffects
 		}
 	}
 
-	/**
-	 * WHAT: Runes are made at an altar.
-	 * FUNCTION: Magic gathers and bursts.
-	 * WHY: Runecraft.
-	 * PRE: (x, y) is the middle of the altar.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Runes are made at an altar. */
 	void runes(double x, double y, double amount)
 	{
 		if (detailed)
@@ -347,15 +235,7 @@ final class SkillEffects
 		particles.single(Particles.Kind.RIPPLE, x, y, 0, ALTAR_RING_RGB, 160, 0.9);
 	}
 
-	/**
-	 * WHAT: A level up.
-	 * FUNCTION: Gold light around you.
-	 * WHY: Every skill.
-	 * PRE: (x, y) is where you stand.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** A level up. */
 	void levelUp(double x, double y, double amount)
 	{
 		if (detailed)
@@ -370,15 +250,7 @@ final class SkillEffects
 		particles.burst(Particles.Kind.SPARK, x, y, 100, 10, amount);
 	}
 
-	/**
-	 * WHAT: The original look's flourish for a rare find, in the find's own colour.
-	 * FUNCTION: Light, rings and glints where it is, and a ring round you.
-	 * WHY: The original look has all five kinds too. Gold is exactly as it was.
-	 * PRE: tier isn't null. (x, y) is the find, and (youX, youY) is where you stand.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if tier is null.
-	 */
+	/** The original look's flourish for a rare find, in the find's own colour. */
 	void flourish(RareTier tier, double x, double y, double youX, double youY, double amount)
 	{
 		boolean gold = Checks.notNull(tier, "tier") == RareTier.GOLDEN;

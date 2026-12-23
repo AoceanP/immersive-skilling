@@ -27,14 +27,8 @@ package com.immersiveskilling;
 import net.runelite.api.gameval.ItemID;
 
 /**
- * WHAT: The containers the HD look puts things in: an ice crate for fish, an open bag for ore, and so on.
- * FUNCTION: Each is one of the game's own item models with a size for this plugin. of() picks one, and
- * growthFor() makes it bigger for a big item.
- * WHY: Every skill gets the thing you'd really use. They're the game's own models, so they fit the world.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * The containers the HD look puts things in: an ice crate for fish, an open bag for ore, and so on. Every skill gets
+ * the thing you'd really use. They're the game's own models, so they fit the world.
  */
 enum Holder
 {
@@ -77,15 +71,7 @@ enum Holder
 	/** What it's made of, for the paint. */
 	final Matter matter;
 
-	/**
-	 * WHAT: Makes a container.
-	 * FUNCTION: Stores its model and sizes.
-	 * WHY: See the enum.
-	 * PRE: Every number is above 0.
-	 * POST: The container is ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Makes a container. */
 	Holder(int itemId, double width, double normalGrowth, double tallness, double restHeight, Matter matter)
 	{
 		this.itemId = itemId;
@@ -96,15 +82,7 @@ enum Holder
 		this.matter = matter;
 	}
 
-	/**
-	 * WHAT: The container an item goes in.
-	 * FUNCTION: Goes by the skill, and by the name where one skill gives different things.
-	 * WHY: Herbs in a sack and cabbages in a basket look right; the other way round doesn't.
-	 * PRE: activity isn't null; name may be.
-	 * POST: Nothing changes.
-	 * RETURN: the container, or null for logs and roots, which are stacked on the ground
-	 * THROWS: NullPointerException if activity is null.
-	 */
+	/** The container an item goes in. */
 	static Holder of(Activity activity, String name)
 	{
 		switch (activity)
@@ -129,15 +107,7 @@ enum Holder
 		}
 	}
 
-	/**
-	 * WHAT: The container for something crafted.
-	 * FUNCTION: Goes by how it behaves: gems, glass, wood or cloth.
-	 * WHY: Crafting makes more kinds of things than any other skill.
-	 * PRE: stuff isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: the container
-	 * THROWS: Nothing.
-	 */
+	/** The container for something crafted. */
 	private static Holder craftedIn(Stuff stuff)
 	{
 		return stuff == Stuff.GEM ? GEM_SACK
@@ -145,30 +115,14 @@ enum Holder
 			: stuff == Stuff.SHAVINGS ? WOODEN_TUB : HARVEST_BASKET;
 	}
 
-	/**
-	 * WHAT: How much bigger than its model this container is for a given item.
-	 * FUNCTION: Its normal size, or enough to hold most of the item, but never past its tile.
-	 * WHY: A shark is far longer than the normal crate. The crate grows first, so the shark hardly has to shrink.
-	 * PRE: own is the container's own shape; longest is 0 or more.
-	 * POST: Nothing changes.
-	 * RETURN: the growth, where 1 is the model's own size
-	 * THROWS: NullPointerException if own is null.
-	 */
+	/** How much bigger than its model this container is for a given item. */
 	double growthFor(ItemMesh own, double longest)
 	{
 		double wanted = Math.max(normalGrowth, Math.min(WIDEST / width, longest / width * LENGTH_SHARE));
 		return Math.min(CORNER_REACH / own.reach, wanted);
 	}
 
-	/**
-	 * WHAT: How wide the opening is.
-	 * FUNCTION: Its width at that growth, less the rim.
-	 * WHY: What fits side by side depends on it.
-	 * PRE: growth is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: the width in local units
-	 * THROWS: Nothing.
-	 */
+	/** How wide the opening is. */
 	double openingAt(double growth)
 	{
 		return width * growth * OPEN_SHARE;

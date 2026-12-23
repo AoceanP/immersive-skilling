@@ -41,15 +41,8 @@ import net.runelite.api.RuneLiteObject;
 import net.runelite.api.WorldView;
 
 /**
- * WHAT: A pretend game for tests: just enough of RuneLite's Client to hold props and models.
- * FUNCTION: getClient() is a stand-in made with java.lang.reflect.Proxy. It answers a few calls and
- * throws for any other, so a test notices if the code starts asking the game for something new. Its objects are real
- * RuneLiteObjects. Its models print as their face colours and size, such as "[7, 9] at [64, 64, 64]".
- * WHY: Props can then be tested frame by frame without the game running.
- * PRE: One thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: UnsupportedOperationException from any call it doesn't know.
+ * A pretend game for tests: just enough of RuneLite's Client to hold props and models. Props can then be tested frame
+ * by frame without the game running.
  */
 public final class FakeGame
 {
@@ -123,43 +116,19 @@ public final class FakeGame
 	/** How many times a model has been loaded. */
 	private int loads;
 
-	/**
-	 * WHAT: Makes a pretend game with only the main world in it.
-	 * FUNCTION: Adds the top-level worldview.
-	 * WHY: Every test starts from the same empty world.
-	 * PRE: None.
-	 * POST: There are no items, creatures or objects.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Makes a pretend game with only the main world in it. */
 	public FakeGame()
 	{
 		addView(WorldView.TOPLEVEL);
 	}
 
-	/**
-	 * WHAT: The stand-in client to hand to the tested classes.
-	 * FUNCTION: Returns the field.
-	 * WHY: The kit's classes take a Client.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the client
-	 * THROWS: Nothing.
-	 */
+	/** The stand-in client to hand to the tested classes. */
 	public Client getClient()
 	{
 		return client;
 	}
 
-	/**
-	 * WHAT: Adds a worldview, such as a boat.
-	 * FUNCTION: Stores a flat one at GROUND_HEIGHT under its id.
-	 * WHY: Props can live on a boat.
-	 * PRE: None.
-	 * POST: The view exists.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds a worldview, such as a boat. */
 	public void addView(int id)
 	{
 		int[][][] heights = new int[MAP_FLOORS][MAP_TILES + 1][MAP_TILES + 1];
@@ -190,30 +159,13 @@ public final class FakeGame
 		}));
 	}
 
-	/**
-	 * WHAT: Adds one of the game's own models.
-	 * FUNCTION: Stores its face colours; the array itself is kept, so a test can check it's never changed.
-	 * WHY: Items and creatures point at models by id.
-	 * PRE: None.
-	 * POST: The model can be loaded.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds one of the game's own models. */
 	public void addModel(int id, short[] faces)
 	{
 		models.put(id, faces);
 	}
 
-	/**
-	 * WHAT: Adds an item of a given size, with a model of its own.
-	 * FUNCTION: Makes a box of that size, its foot on the ground, whose six sides (two faces each) wear
-	 * the given colour.
-	 * WHY: Piles and containers are fitted to the size of what's in them.
-	 * PRE: Sizes are above 0.
-	 * POST: The item exists; its model has the item's own id.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds an item of a given size, with a model of its own. */
 	public void addBox(int id, double wide, double deep, double tall, int colour)
 	{
 		short[] faces = new short[BOX_FACES.length];
@@ -223,15 +175,7 @@ public final class FakeGame
 		addItem(id, id, null, null);
 	}
 
-	/**
-	 * WHAT: Adds an item that wears a model with its colours swapped.
-	 * FUNCTION: Stores a stand-in that answers with these values.
-	 * WHY: Bronze and rune versions of an item share one model.
-	 * PRE: from and to may be null for no swaps.
-	 * POST: The item exists.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds an item that wears a model with its colours swapped. */
 	public void addItem(int id, int model, short[] from, short[] to)
 	{
 		items.put(id, fake(ItemComposition.class, (proxy, method, args) ->
@@ -250,15 +194,7 @@ public final class FakeGame
 		}));
 	}
 
-	/**
-	 * WHAT: Adds a creature made of several models.
-	 * FUNCTION: Stores a stand-in that answers with these values.
-	 * WHY: Creatures are built from parts and have a width and a height.
-	 * PRE: parts may be null for a creature with no models; from and to may be null for no colour swaps.
-	 * POST: The creature exists.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Adds a creature made of several models. */
 	public void addCreature(int id, int[] parts, short[] from, short[] to, int width, int height)
 	{
 		creatures.put(id, fake(NPCComposition.class, (proxy, method, args) ->
@@ -281,43 +217,19 @@ public final class FakeGame
 		}));
 	}
 
-	/**
-	 * WHAT: How many objects are shown in the world now.
-	 * FUNCTION: The shown set's size.
-	 * WHY: Proves nothing is left behind.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the count
-	 * THROWS: Nothing.
-	 */
+	/** How many objects are shown in the world now. */
 	public int shownCount()
 	{
 		return shown.size();
 	}
 
-	/**
-	 * WHAT: How many times a model has been loaded.
-	 * FUNCTION: Returns the count.
-	 * WHY: Proves the cache saves work.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the count
-	 * THROWS: Nothing.
-	 */
+	/** How many times a model has been loaded. */
 	public int loadCount()
 	{
 		return loads;
 	}
 
-	/**
-	 * WHAT: Makes a stand-in for one of the game's interfaces.
-	 * FUNCTION: A Proxy that answers toString(), equals() and hashCode() plainly and hands the rest to handler.
-	 * WHY: The game's interfaces have hundreds of methods; tests need a few.
-	 * PRE: type is an interface.
-	 * POST: Nothing changes.
-	 * RETURN: the stand-in
-	 * THROWS: Nothing.
-	 */
+	/** Makes a stand-in for one of the game's interfaces. */
 	public static <T> T fake(Class<T> type, InvocationHandler handler)
 	{
 		Class<?>[] types = new Class<?>[1];
@@ -336,15 +248,7 @@ public final class FakeGame
 		}));
 	}
 
-	/**
-	 * WHAT: Answers one call to the client.
-	 * FUNCTION: A switch on the method's name.
-	 * WHY: Everything the tested classes may ask of the game is listed here.
-	 * PRE: None.
-	 * POST: Objects may be shown or hidden.
-	 * RETURN: the answer
-	 * THROWS: UnsupportedOperationException for a call it doesn't know.
-	 */
+	/** Answers one call to the client. */
 	private Object answer(String call, Object[] args)
 	{
 		switch (call)
@@ -378,30 +282,14 @@ public final class FakeGame
 		}
 	}
 
-	/**
-	 * WHAT: Loads one of the game's own models.
-	 * FUNCTION: Wraps its face colours, not cloned, or null if there's no such model.
-	 * WHY: The kit must clone before it changes anything.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the model's data, or null
-	 * THROWS: Nothing.
-	 */
+	/** Loads one of the game's own models. */
 	private ModelData load(int id)
 	{
 		short[] faces = models.get(id);
 		return faces == null ? null : data(faces, sizes.get(id), false, false);
 	}
 
-	/**
-	 * WHAT: One model's data, which can be cloned, recoloured, resized and lit.
-	 * FUNCTION: A stand-in over the face colours. It refuses to recolour or resize anything that wasn't cloned first.
-	 * WHY: Changing the game's own copy would recolour every such item in the game.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the data
-	 * THROWS: IllegalStateException, from its own methods, if something not cloned is changed.
-	 */
+	/** One model's data, which can be cloned, recoloured, resized and lit. */
 	private static ModelData data(short[] faces, float[] size, boolean ownColours, boolean ownShape)
 	{
 		int[] scale = new int[SCALE_DIRECTIONS];
@@ -457,15 +345,7 @@ public final class FakeGame
 		});
 	}
 
-	/**
-	 * WHAT: Where a box's corners are in one direction.
-	 * FUNCTION: A corner with the bit is on the far side, the others on the near side.
-	 * WHY: A model lists its corners one direction at a time.
-	 * PRE: bit is 1, 2 or 4.
-	 * POST: Nothing changes.
-	 * RETURN: one number per corner
-	 * THROWS: Nothing.
-	 */
+	/** Where a box's corners are in one direction. */
 	private static float[] corners(float size, int bit, boolean middled)
 	{
 		float[] at = new float[BOX_CORNERS];
@@ -476,15 +356,7 @@ public final class FakeGame
 		return at;
 	}
 
-	/**
-	 * WHAT: One corner of every face.
-	 * FUNCTION: Reads that column of BOX_FACES.
-	 * WHY: A model lists its faces one corner at a time.
-	 * PRE: nth is 0, 1 or 2.
-	 * POST: Nothing changes.
-	 * RETURN: one corner per face
-	 * THROWS: Nothing.
-	 */
+	/** One corner of every face. */
 	private static int[] cornersOf(int nth)
 	{
 		int[] found = new int[BOX_FACES.length];
@@ -495,15 +367,7 @@ public final class FakeGame
 		return found;
 	}
 
-	/**
-	 * WHAT: Refuses a change to something that wasn't cloned.
-	 * FUNCTION: Throws unless cloned is true.
-	 * WHY: See data().
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalStateException if cloned is false.
-	 */
+	/** Refuses a change to something that wasn't cloned. */
 	private static void needClone(boolean cloned)
 	{
 		if (!cloned)
@@ -512,15 +376,7 @@ public final class FakeGame
 		}
 	}
 
-	/**
-	 * WHAT: A finished model that prints as its label.
-	 * FUNCTION: A stand-in that only knows toString().
-	 * WHY: A test compares what an object wears by its text.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the model
-	 * THROWS: Nothing.
-	 */
+	/** A finished model that prints as its label. */
 	public static Model model(String label)
 	{
 		return fake(Model.class, (proxy, method, args) ->
@@ -533,15 +389,7 @@ public final class FakeGame
 		});
 	}
 
-	/**
-	 * WHAT: The error for a call the pretend game doesn't know.
-	 * FUNCTION: Names the call.
-	 * WHY: The message says what to add.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the error, for the caller to throw
-	 * THROWS: Nothing.
-	 */
+	/** The error for a call the pretend game doesn't know. */
 	private static UnsupportedOperationException unknown(String call)
 	{
 		return new UnsupportedOperationException("the fake game doesn't answer " + call + "()");

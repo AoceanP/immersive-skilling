@@ -25,13 +25,8 @@
 package com.immersiveskilling;
 
 /**
- * WHAT: One rule for painting the sides of an item: how light, how colourful and how shiny each one gets.
- * FUNCTION: A list of plain numbers with a named setter for each. Paint reads them for every side.
- * WHY: Bark, stone, scales and metal need the same sums with other numbers, so each material is only a list.
- * PRE: Set up once, when Matter loads.
- * POST: Never changed after that.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * One rule for painting the sides of an item: how light, how colourful and how shiny each one gets. Bark, stone, scales
+ * and metal need the same sums with other numbers, so each material is only a list.
  */
 final class Tone
 {
@@ -68,29 +63,13 @@ final class Tone
 	/** ... and the random number, 0 to 1, a side needs to be one of them. */
 	double sparkleFrom = 1;
 
-	/**
-	 * WHAT: Starts a rule with only its lightness.
-	 * FUNCTION: Stores it; everything else adds nothing until it's set.
-	 * WHY: Most materials only need two or three of the numbers.
-	 * PRE: base is above 0, where 1 is the item's own lightness.
-	 * POST: The rule can be used as it is.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Starts a rule with only its lightness. */
 	Tone(double base)
 	{
 		this.base = base;
 	}
 
-	/**
-	 * WHAT: Lets the hue wander and adds colour.
-	 * FUNCTION: Stores both.
-	 * WHY: Leaves and bark are never one exact colour.
-	 * PRE: None.
-	 * POST: Both are set.
-	 * RETURN: this, so the setters chain
-	 * THROWS: Nothing.
-	 */
+	/** Lets the hue wander and adds colour. */
 	Tone tinted(double swing, double added)
 	{
 		hueSwing = swing;
@@ -98,30 +77,14 @@ final class Tone
 		return this;
 	}
 
-	/**
-	 * WHAT: Makes the item darker at the bottom and lighter at the top.
-	 * FUNCTION: Stores how much is added at the very top.
-	 * WHY: It sits the item on the ground, as a soft shadow would.
-	 * PRE: None.
-	 * POST: It's set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Makes the item darker at the bottom and lighter at the top. */
 	Tone rising(double atTop)
 	{
 		heightLight = atTop;
 		return this;
 	}
 
-	/**
-	 * WHAT: Makes each side a little different from the next.
-	 * FUNCTION: Stores how much, and the middle of the range.
-	 * WHY: It's the grain of the wood and the roughness of the rock.
-	 * PRE: middle is 0 to 1.
-	 * POST: Both are set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Makes each side a little different from the next. */
 	Tone grained(double amount, double middle)
 	{
 		grain = amount;
@@ -129,15 +92,7 @@ final class Tone
 		return this;
 	}
 
-	/**
-	 * WHAT: Lightens the sides that face the light.
-	 * FUNCTION: Stores how much, and how much facing up and facing west count.
-	 * WHY: The game's light comes from above and the west, so this follows it.
-	 * PRE: None.
-	 * POST: All three are set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Lightens the sides that face the light. */
 	Tone lit(double amount, double up, double west)
 	{
 		light = amount;
@@ -146,15 +101,7 @@ final class Tone
 		return this;
 	}
 
-	/**
-	 * WHAT: Adds a bright patch where the light would bounce off.
-	 * FUNCTION: Stores how white it gets, how small it is, and the way a side must face.
-	 * WHY: Wet scales, polished metal and ripe fruit all have one.
-	 * PRE: power is 1 or more.
-	 * POST: All five are set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Adds a bright patch where the light would bounce off. */
 	Tone shiny(double amount, double power, double up, double west, double south)
 	{
 		shine = amount;
@@ -165,15 +112,7 @@ final class Tone
 		return this;
 	}
 
-	/**
-	 * WHAT: Makes the odd side flash white.
-	 * FUNCTION: Stores how white, and the random number a side needs.
-	 * WHY: Cut gems and ice have a few sides that catch the light, wherever they face.
-	 * PRE: from is 0 to 1.
-	 * POST: Both are set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Makes the odd side flash white. */
 	Tone sparkling(double amount, double from)
 	{
 		sparkle = amount;

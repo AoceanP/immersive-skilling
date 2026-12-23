@@ -35,16 +35,7 @@ import java.awt.geom.Point2D;
 import java.util.EnumMap;
 import java.util.Map;
 
-/**
- * WHAT: The small signs of life on a pile, in the HD look.
- * FUNCTION: Ore and gems catch the light, a fresh fish drips, an ice crate smokes, and a rare find glows for as long as
- * it lies there.
- * WHY: A pile that just lies there looks like a picture.
- * PRE: Client thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
- */
+/** The small signs of life on a pile, in the HD look. A pile that just lies there looks like a picture. */
 final class PileLife
 {
 	/** How long a fish drips after it has landed, in seconds. */
@@ -108,15 +99,7 @@ final class PileLife
 		SPARKLES.put(Matter.FRUIT, new Sparkle(0.15, 0xFFF6E0));
 	}
 
-	/**
-	 * WHAT: How often something sparkles, and in what colour.
-	 * FUNCTION: Holds both.
-	 * WHY: Gems do it often and fruit hardly ever.
-	 * PRE: None.
-	 * POST: It never changes.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** How often something sparkles, and in what colour. */
 	private static final class Sparkle
 	{
 		/** Times a second. */
@@ -124,15 +107,7 @@ final class PileLife
 		/** The star itself. */
 		private final HdBurst star;
 
-		/**
-		 * WHAT: Makes one.
-		 * FUNCTION: Stores the rate and fills in the star.
-		 * WHY: As the class.
-		 * PRE: rate is above 0.
-		 * POST: It's ready.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Makes one. */
 		private Sparkle(double rate, int rgb)
 		{
 			this.rate = rate;
@@ -143,29 +118,13 @@ final class PileLife
 	/** The kit's effects. */
 	private final HdEffects effects;
 
-	/**
-	 * WHAT: Shows signs of life through these effects.
-	 * FUNCTION: Stores them.
-	 * WHY: See PileLife.
-	 * PRE: effects isn't null.
-	 * POST: It's ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if effects is null.
-	 */
+	/** Shows signs of life through these effects. */
 	PileLife(HdEffects effects)
 	{
 		this.effects = Checks.notNull(effects, "effects");
 	}
 
-	/**
-	 * WHAT: Lets one pile live for one frame.
-	 * FUNCTION: Rolls for each thing that lies still: a sparkle, a drip, an ember or a star. An ice crate also smokes.
-	 * WHY: See PileLife.
-	 * PRE: dt is how long the frame took, in seconds. amount is the Effect amount.
-	 * POST: At most a bit or two is added.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if pile is null.
-	 */
+	/** Lets one pile live for one frame. */
 	void update(Pile pile, double now, double dt, double amount)
 	{
 		double often = dt * amount;
@@ -197,29 +156,13 @@ final class PileLife
 		}
 	}
 
-	/**
-	 * WHAT: Whether a pile's fish just came out of the water.
-	 * FUNCTION: Only a fishing pile's did.
-	 * WHY: Cooked fish doesn't drip.
-	 * PRE: pile isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: true for a fishing pile
-	 * THROWS: Nothing.
-	 */
+	/** Whether a pile's fish just came out of the water. */
 	private static boolean isRaw(Pile pile)
 	{
 		return pile.activity == Activity.FISHING;
 	}
 
-	/**
-	 * WHAT: Puts one bit somewhere on an item.
-	 * FUNCTION: Picks a spot within its reach.
-	 * WHY: Sparkles shouldn't all show in the same place.
-	 * PRE: None is null.
-	 * POST: The bit is there, if there was room.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Puts one bit somewhere on an item. */
 	private void onto(HdBurst bit, Pile.Resting item, double height)
 	{
 		double angle = effects.between(0, 2 * Math.PI);
@@ -228,15 +171,7 @@ final class PileLife
 			item.at[2] + height, 1, HdBurst.OWN_COLOURS);
 	}
 
-	/**
-	 * WHAT: A rare find's own signs of life.
-	 * FUNCTION: Embers off a molten one, and stars round a celestial one.
-	 * WHY: Those two stay special after their moment is over.
-	 * PRE: item has a tier.
-	 * POST: At most one bit is added.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** A rare find's own signs of life. */
 	private void rare(Pile.Resting item, double often)
 	{
 		if (item.tier == RareTier.MOLTEN && effects.chance(EMBER_RATE * often))
@@ -249,15 +184,7 @@ final class PileLife
 		}
 	}
 
-	/**
-	 * WHAT: A puff of cold over the edge of an ice crate.
-	 * FUNCTION: It slides out at a random side and sinks.
-	 * WHY: Cold air is heavy, and that's how you see it's ice.
-	 * PRE: pile isn't null.
-	 * POST: The puff is there, if there was room.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** A puff of cold over the edge of an ice crate. */
 	private void cold(Pile pile)
 	{
 		double angle = effects.between(0, 2 * Math.PI);
@@ -270,15 +197,7 @@ final class PileLife
 			COLD_HEIGHT * pile.scale, 1, HdBurst.OWN_COLOURS);
 	}
 
-	/**
-	 * WHAT: Draws the glow on a pile's rare finds.
-	 * FUNCTION: A soft light in the kind's colour that breathes, and a star now and then.
-	 * WHY: You can still see which one it is once its moment is over.
-	 * PRE: g isn't null.
-	 * POST: The glow is drawn.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Draws the glow on a pile's rare finds. */
 	static void drawGlow(Graphics2D g, HdPainter painter, Pile pile, double now)
 	{
 		for (Pile.Resting each : pile.resting)

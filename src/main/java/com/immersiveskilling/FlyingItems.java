@@ -30,16 +30,7 @@ import com.immersiveskilling.kit.props.PropGroup;
 import com.immersiveskilling.kit.props.PropPath;
 import com.immersiveskilling.kit.props.Props;
 
-/**
- * WHAT: Sends items through the air along the paths in Flights.
- * FUNCTION: Picks the item's look (painted in the HD look, and in a rare find's colours when it is one), sets it off
- * and has it go away when its path is over.
- * WHY: Every skill does this, so it's done in one place.
- * PRE: Client thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
- */
+/** Sends items through the air along the paths in Flights. It's done in one place for all of them. */
 final class FlyingItems
 {
 	/** Moves the models. */
@@ -53,72 +44,32 @@ final class FlyingItems
 	/** How many have been sent, so two in a row don't look the same. */
 	private int sent;
 
-	/**
-	 * WHAT: Sends items through these.
-	 * FUNCTION: Stores them.
-	 * WHY: See FlyingItems.
-	 * PRE: Neither is null.
-	 * POST: The original look is on until setDetailed() says otherwise.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if either is null.
-	 */
+	/** Sends items through these. */
 	FlyingItems(Props props, ItemModels models)
 	{
 		this.props = Checks.notNull(props, "props");
 		this.models = Checks.notNull(models, "models");
 	}
 
-	/**
-	 * WHAT: Sets the look.
-	 * FUNCTION: Stores it.
-	 * WHY: It's a setting.
-	 * PRE: None.
-	 * POST: The next item uses it.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sets the look. */
 	void setDetailed(boolean on)
 	{
 		detailed = on;
 	}
 
-	/**
-	 * WHAT: Sets the rare find that new items are, until it's cleared again.
-	 * FUNCTION: Stores it.
-	 * WHY: One roll covers everything one action makes.
-	 * PRE: tier may be null, for none.
-	 * POST: made() and hot() use it. used() never does.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sets the rare find that new items are, until it's cleared again. */
 	void setRare(RareTier tier)
 	{
 		rare = tier;
 	}
 
-	/**
-	 * WHAT: The look of an item.
-	 * FUNCTION: Painted as this material in the HD look, and in the game's own colours in the original one.
-	 * WHY: Shared by the methods below.
-	 * PRE: paint may be null, for the game's own colours in both.
-	 * POST: The count goes up.
-	 * RETURN: the look
-	 * THROWS: Nothing.
-	 */
+	/** The look of an item. */
 	private ItemModels.Look look(int itemId, Matter paint)
 	{
 		return models.look(itemId, detailed ? paint : null, sent++);
 	}
 
-	/**
-	 * WHAT: Sends an item you got or made.
-	 * FUNCTION: It's in the rare find's colours when there is one.
-	 * WHY: See FlyingItems.
-	 * PRE: path isn't null. seconds is how long it takes. start is when it sets off, now or later.
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sends an item you got or made. */
 	void made(int itemId, Matter paint, PropPath path, double seconds, double start, int plane)
 	{
 		// Any material will do for a rare find: it's painted in the find's own colours.
@@ -126,45 +77,20 @@ final class FlyingItems
 		send(look(itemId, any).rare(rare), path, seconds, start, plane);
 	}
 
-	/**
-	 * WHAT: Sends something red-hot.
-	 * FUNCTION: As made(), but it glows and cools over coolSeconds from coolStart. A rare one doesn't glow, so you see
-	 * its own colours.
-	 * WHY: Bars and what you hammer from them.
-	 * PRE: As made(). coolSeconds is above 0.
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalArgumentException if a time isn't a real number.
-	 */
+	/** Sends something red-hot. */
 	void hot(int itemId, PropPath path, double seconds, double start, int plane, double coolStart, double coolSeconds)
 	{
 		ItemModels.Look look = look(itemId, Matter.METAL).rare(rare);
 		send(rare == null ? look.cooling(coolStart, coolSeconds) : look, path, seconds, start, plane);
 	}
 
-	/**
-	 * WHAT: Sends something you used up.
-	 * FUNCTION: Its name says what it's made of. It's never in a rare find's colours.
-	 * WHY: Only what comes out of your work is rare, not what went in.
-	 * PRE: As made().
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: true if it is
-	 * THROWS: Nothing.
-	 */
+	/** Sends something you used up. */
 	boolean used(int itemId, String name, PropPath path, double seconds, double start, int plane)
 	{
 		return send(look(itemId, Stuff.matterByName(name)), path, seconds, start, plane);
 	}
 
-	/**
-	 * WHAT: Sets one item off.
-	 * FUNCTION: Launches it in the group of flying things, and has it go when its path is over.
-	 * WHY: Shared by the methods above.
-	 * PRE: As made().
-	 * POST: It's on its way, unless there's no model.
-	 * RETURN: true if it is
-	 * THROWS: Nothing.
-	 */
+	/** Sets one item off. */
 	private boolean send(ItemModels.Look look, PropPath path, double seconds, double start, int plane)
 	{
 		Prop prop = props.launch(look, PropGroup.FLOATING, plane, path, start);

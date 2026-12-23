@@ -184,16 +184,7 @@ final class RareLog
 		final String item;
 		final RareTier tier;
 
-		/**
-		 * WHAT: Records one rare moment.
-		 * FUNCTION: It stores the four values.
-		 * WHY: Made by record() and by load().
-		 * PRE: time is milliseconds since 1970; skill and item are already cleaned of the save file's separators;
-		 * tier isn't null.
-		 * POST: The entry exists.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Records one rare moment. */
 		Entry(long time, String skill, String item, RareTier tier)
 		{
 			this.time = time;
@@ -208,19 +199,7 @@ final class RareLog
 	/** How many of each kind, except golden ones: those are the rest of the total. */
 	private final Map<RareTier, Integer> byTier = new EnumMap<>(RareTier.class);
 
-	/**
-	 * WHAT: Records a rare moment and says which goals it unlocked.
-	 * FUNCTION: It notes totalBefore and skillsBefore, then bySkill.merge(..., 1, Integer::sum) adds one to that
-	 * skill and recent.add(0, ...) puts the moment at the front. The while loop trims recent back to RECENT_KEPT.
-	 * Finally, any goal where had is false but the new progress reaches the target goes into unlocked.
-	 * WHY: The plugin celebrates each new achievement the moment it happens, so it needs to know exactly which ones
-	 * this rare moment tipped over the line.
-	 * PRE: skill is the skill's name, such as "Woodcutting"; item may be null; tier is which kind it was; time is
-	 * milliseconds since 1970.
-	 * POST: The counts and the latest list are updated.
-	 * RETURN: the achievements unlocked by this one, usually none
-	 * THROWS: NullPointerException if skill or tier is null.
-	 */
+	/** Records a rare moment and says which goals it unlocked. */
 	synchronized List<Achievement> record(String skill, String item, RareTier tier, long time)
 	{
 		Checks.notNull(skill, "skill");
@@ -267,15 +246,7 @@ final class RareLog
 		return n;
 	}
 
-	/**
-	 * WHAT: How many of one kind you've found.
-	 * FUNCTION: Golden ones aren't counted by themselves: they're the total less all the others.
-	 * WHY: The panel's tiles. Finds from before there were other kinds are golden this way.
-	 * PRE: tier isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: the count
-	 * THROWS: NullPointerException if tier is null.
-	 */
+	/** How many of one kind you've found. */
 	synchronized int count(RareTier tier)
 	{
 		if (Checks.notNull(tier, "tier") != RareTier.GOLDEN)
@@ -510,16 +481,7 @@ final class RareLog
 		return log;
 	}
 
-	/**
-	 * WHAT: Reads how many of each kind there were.
-	 * FUNCTION: Goes through "Silver:3,Molten:1". A part it can't read is skipped, and so is any that would make more
-	 * finds than there are in all.
-	 * WHY: Logs saved before 1.11.0 have no such part: every find in them was golden.
-	 * PRE: log has its counts by skill already.
-	 * POST: log has its counts by kind.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Reads how many of each kind there were. */
 	private static void loadTiers(RareLog log, String text)
 	{
 		int left = log.total();

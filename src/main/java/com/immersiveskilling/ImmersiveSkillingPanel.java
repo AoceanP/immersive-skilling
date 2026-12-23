@@ -558,15 +558,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return fold(title, what, body);
 	}
 
-	/**
-	 * WHAT: The button that switches between the HD look and the original one.
-	 * FUNCTION: It says what pressing it does: "Use original look" while HD is on, and "Use HD look" while it's off.
-	 * WHY: It's right at the top, so nobody who misses the old look has to search for it.
-	 * PRE: Swing thread.
-	 * POST: Its words follow the setting.
-	 * RETURN: the button
-	 * THROWS: Nothing.
-	 */
+	/** The button that switches between the HD look and the original one. */
 	private JLabel lookButton()
 	{
 		JLabel look = button("", "Switches between the HD look and the original one. Nothing else changes",
@@ -579,15 +571,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		return look;
 	}
 
-	/**
-	 * WHAT: One tile for each kind of rare find: its colour, its name, its odds and how many you have.
-	 * FUNCTION: The odds follow "How rare". Kinds that are switched off say "Off", and none found shows as a dash.
-	 * WHY: It shows at a glance what there is to find.
-	 * PRE: Swing thread.
-	 * POST: The tiles follow the settings and the log.
-	 * RETURN: the tiles
-	 * THROWS: Nothing.
-	 */
+	/** One tile for each kind of rare find: its colour, its name, its odds and how many you have. */
 	private JPanel rareKinds()
 	{
 		JPanel kinds = new JPanel(new DynamicGridLayout(0, 1, 0, 2));

@@ -43,13 +43,8 @@ import net.runelite.api.gameval.ItemID;
 import org.junit.Test;
 
 /**
- * WHAT: Tests the five kinds of rare find, how they're logged and painted, and the chat lines that name a catch.
- * FUNCTION: Rolls them with a seeded random, saves and loads logs, and paints a box.
- * WHY: The odds are shown to players, so they have to be true, and an old log must never be lost.
- * PRE: None.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: AssertionError when a check fails.
+ * Tests the five kinds of rare find, how they're logged and painted, and the chat lines that name a catch. The odds are
+ * shown to players, so they have to be true, and an old log must never be lost.
  */
 public class RareFindsTest
 {
@@ -63,15 +58,7 @@ public class RareFindsTest
 	private static final String SAVED_BY_1_10 =
 		"Mining:1,Woodcutting:1;1730000000000|Mining|Iron ore^1720000000000|Woodcutting|Yew logs";
 
-	/**
-	 * WHAT: The five kinds have the odds that were agreed on.
-	 * FUNCTION: Reads them at each setting.
-	 * WHY: The panel and the README show them.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The five kinds have the odds that were agreed on. */
 	@Test
 	public void oddsAreAsPromised()
 	{
@@ -85,15 +72,7 @@ public class RareFindsTest
 		assertEquals(10_000, RareTier.CELESTIAL.oddsWhen(1024));
 	}
 
-	/**
-	 * WHAT: Rolling gives each kind as often as its odds say.
-	 * FUNCTION: Rolls four million times and counts.
-	 * WHY: One roll picks one kind, and a mistake there would skew them all.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Rolling gives each kind as often as its odds say. */
 	@Test
 	public void rollsMatchTheOdds()
 	{
@@ -114,15 +93,7 @@ public class RareFindsTest
 		}
 	}
 
-	/**
-	 * WHAT: With "More rare finds" off there are only golden ones, as before 1.11.0.
-	 * FUNCTION: Goes through every roll in small steps.
-	 * WHY: It's how the plugin always was.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** With "More rare finds" off there are only golden ones, as before 1.11.0. */
 	@Test
 	public void onlyGoldenWhenAsked()
 	{
@@ -136,15 +107,7 @@ public class RareFindsTest
 		assertThrows(IllegalArgumentException.class, () -> RareTier.pick(2, USUAL_ODDS, true));
 	}
 
-	/**
-	 * WHAT: The log counts each kind, and saving keeps it.
-	 * FUNCTION: Records four kinds, saves and loads.
-	 * WHY: It's kept for each account.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The log counts each kind, and saving keeps it. */
 	@Test
 	public void theLogKeepsEachKind()
 	{
@@ -164,16 +127,7 @@ public class RareFindsTest
 		assertEquals(log.save(), back.save());
 	}
 
-	/**
-	 * WHAT: A log saved before 1.11.0 loads as it was, with every find golden.
-	 * FUNCTION: Loads a log just as 1.10.0 wrote it, checks golden ones are still saved that way, and loads a damaged
-	 * one.
-	 * WHY: Nobody may lose their log to an update.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A log saved before 1.11.0 loads as it was, with every find golden. */
 	@Test
 	public void oldLogsAreAllGolden()
 	{
@@ -191,14 +145,8 @@ public class RareFindsTest
 	}
 
 	/**
-	 * WHAT: Each kind paints an item in its own colours, the two moving ones change with time, and the game's
+	 * Each kind paints an item in its own colours, the two moving ones change with time, and the game's
 	 * copy is untouched.
-	 * FUNCTION: Paints a box with every kind.
-	 * WHY: They should be told apart at a glance.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
 	 */
 	@Test
 	public void kindsLookDifferent()
@@ -221,15 +169,7 @@ public class RareFindsTest
 			() -> Paint.rare(mesh, plain, RareTier.GOLDEN, RareTier.FRAME_COUNT));
 	}
 
-	/**
-	 * WHAT: Every material paints the sides of an item in more than one shade and keeps its main colour.
-	 * FUNCTION: Paints a box as each.
-	 * WHY: One flat colour is what the original look has.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Every material paints the sides of an item in more than one shade and keeps its main colour. */
 	@Test
 	public void materialsHaveDepth()
 	{
@@ -250,15 +190,7 @@ public class RareFindsTest
 		assertThrows(NullPointerException.class, () -> Paint.matter(mesh, plain, null, 0));
 	}
 
-	/**
-	 * WHAT: A colour survives the trip to the game's own form and back.
-	 * FUNCTION: Packs a few and unpacks them.
-	 * WHY: The game has 64 hues, 8 strengths and 128 shades, so it's close, not exact.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** A colour survives the trip to the game's own form and back. */
 	@Test
 	public void coloursSurvivePacking()
 	{
@@ -278,15 +210,7 @@ public class RareFindsTest
 		assertNotEquals(Paint.packed(0x60A0E0), Paint.iceToWood(Paint.packed(0x60A0E0), 0x4A3018, 0xB08850));
 	}
 
-	/**
-	 * WHAT: The chat names your catch even when it goes into a barrel or a bag.
-	 * FUNCTION: Reads lines as the game writes them.
-	 * WHY: The item never reaches your pack then, and guessing showed the wrong fish.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** The chat names your catch even when it goes into a barrel or a bag. */
 	@Test
 	public void chatNamesTheCatch()
 	{
@@ -303,15 +227,7 @@ public class RareFindsTest
 		assertEquals(Skill.MINING, CatchLines.skillOf("You manage to mine some coal."));
 	}
 
-	/**
-	 * WHAT: Other lines are ignored, and an unknown catch is never guessed.
-	 * FUNCTION: Tries both and nothing at all.
-	 * WHY: A wrong item is worse than none.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: Nothing.
-	 * THROWS: AssertionError when a check fails.
-	 */
+	/** Other lines are ignored, and an unknown catch is never guessed. */
 	@Test
 	public void otherLinesAreIgnored()
 	{

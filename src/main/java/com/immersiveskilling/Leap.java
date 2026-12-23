@@ -31,14 +31,8 @@ import com.immersiveskilling.kit.props.PropPath;
 import com.immersiveskilling.kit.props.PropPose;
 
 /**
- * WHAT: The way an item flies when it doesn't end on a pile: thrown at something, or into your hand.
- * FUNCTION: thrown() moves steadily across like a real throw. caught() sets off gently and is still moving as your
- * hand closes on it. The setters choose its size, its turn, and how it appears and goes.
- * WHY: The old arcs slowed to a stop in the air before they ended, which looked like a glitch.
- * PRE: Built by thrown() or caught().
- * POST: The setters change it; nothing else does.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * The way an item flies when it doesn't end on a pile: thrown at something, or into your hand. The old arcs slowed to a
+ * stop in the air before they ended, which looked like a glitch.
  */
 final class Leap implements PropPath
 {
@@ -70,15 +64,7 @@ final class Leap implements PropPath
 	/** How far it turns each second. */
 	private double turnRate;
 
-	/**
-	 * WHAT: Stores a flight.
-	 * FUNCTION: Sets the fields.
-	 * WHY: thrown() and caught() say which kind they mean.
-	 * PRE: As thrown().
-	 * POST: The flight is ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: IllegalArgumentException if seconds isn't above 0; NullPointerException if a place is null.
-	 */
+	/** Stores a flight. */
 	private Leap(double[] from, double[] to, double peak, double seconds, boolean caught)
 	{
 		this.from = Checks.notNull(from, "from");
@@ -88,43 +74,19 @@ final class Leap implements PropPath
 		this.caught = caught;
 	}
 
-	/**
-	 * WHAT: A flight that ends on or in something.
-	 * FUNCTION: Makes one that moves steadily across.
-	 * WHY: Ore into a furnace, a log onto a fire.
-	 * PRE: Each place is {east, north, height}. seconds is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: the flight
-	 * THROWS: As the constructor.
-	 */
+	/** A flight that ends on or in something. */
 	static Leap thrown(double[] from, double[] to, double peak, double seconds)
 	{
 		return new Leap(from, to, peak, seconds, false);
 	}
 
-	/**
-	 * WHAT: A flight that ends in your hand.
-	 * FUNCTION: Makes one that sets off gently and speeds up.
-	 * WHY: It looks picked up rather than thrown.
-	 * PRE: As thrown().
-	 * POST: Nothing changes.
-	 * RETURN: the flight
-	 * THROWS: As the constructor.
-	 */
+	/** A flight that ends in your hand. */
 	static Leap caught(double[] from, double[] to, double peak, double seconds)
 	{
 		return new Leap(from, to, peak, seconds, true);
 	}
 
-	/**
-	 * WHAT: Sets its size and how it appears and goes.
-	 * FUNCTION: Stores the four numbers.
-	 * WHY: Things shrink into a pack or a furnace, so they never blink out.
-	 * PRE: Every number is 0 or more; least is at most 1.
-	 * POST: They're set.
-	 * RETURN: this, so the setters chain
-	 * THROWS: IllegalArgumentException if a number is out of range.
-	 */
+	/** Sets its size and how it appears and goes. */
 	Leap sized(double middle, double grow, double shrink, double least)
 	{
 		size = Checks.above(middle, 0, "middle");
@@ -134,15 +96,7 @@ final class Leap implements PropPath
 		return this;
 	}
 
-	/**
-	 * WHAT: Sets how it turns.
-	 * FUNCTION: Stores both numbers.
-	 * WHY: A slow turn shows off the item.
-	 * PRE: Both are in game turn units, where a whole turn is 2048.
-	 * POST: They're set.
-	 * RETURN: this
-	 * THROWS: Nothing.
-	 */
+	/** Sets how it turns. */
 	Leap turning(double start, double eachSecond)
 	{
 		startTurn = start;
@@ -150,15 +104,7 @@ final class Leap implements PropPath
 		return this;
 	}
 
-	/**
-	 * WHAT: Where it is at a moment.
-	 * FUNCTION: Moves it along the line, adds the arc, and works out its size and turn.
-	 * WHY: The kit asks once a frame.
-	 * PRE: age is 0 or more, in seconds.
-	 * POST: pose is filled in.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Where it is at a moment. */
 	@Override
 	public void at(double age, PropPose pose)
 	{
@@ -173,15 +119,7 @@ final class Leap implements PropPath
 		pose.size = size * grown * Motion.lerp(leastSize, 1, left);
 	}
 
-	/**
-	 * WHAT: Radians as game turns.
-	 * FUNCTION: Scales one full turn to the other.
-	 * WHY: The flights were tuned in radians.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the turn in game units
-	 * THROWS: Nothing.
-	 */
+	/** Radians as game turns. */
 	static double turns(double radians)
 	{
 		return radians / (2 * Math.PI) * GameUnits.FULL_TURN;

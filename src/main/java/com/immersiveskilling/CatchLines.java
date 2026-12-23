@@ -33,14 +33,9 @@ import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 
 /**
- * WHAT: Reads the game's own chat lines, such as "You catch a tuna.", and says which item they mean.
- * FUNCTION: A pattern per skill finds the name in the line, and a table turns the name into the item.
- * WHY: With a fish barrel, log basket, coal bag or gem bag open, nothing reaches your pack. The chat line is then the
- * only place the game says what you got. Guessing used to show the wrong item.
- * PRE: Not applicable.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * Reads the game's own chat lines, such as "You catch a tuna.", and says which item they mean. With a fish barrel, log
+ * basket, coal bag or gem bag open, nothing reaches your pack. The chat line is then the only place the game says what
+ * you got. Guessing used to show the wrong item.
  */
 final class CatchLines
 {
@@ -122,28 +117,12 @@ final class CatchLines
 		ITEM_NAMES.put("diamond", ItemID.UNCUT_DIAMOND);
 	}
 
-	/**
-	 * WHAT: Not used.
-	 * FUNCTION: Private, so nobody makes one.
-	 * WHY: Everything here is a plain lookup.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: Nothing.
-	 */
+	/** Not used. */
 	private CatchLines()
 	{
 	}
 
-	/**
-	 * WHAT: Which skill a chat line belongs to.
-	 * FUNCTION: Tries each skill's pattern.
-	 * WHY: Tells the plugin which skill's item the line names.
-	 * PRE: None; null is fine.
-	 * POST: Nothing changes.
-	 * RETURN: FISHING, WOODCUTTING or MINING, or null for any other line
-	 * THROWS: Nothing.
-	 */
+	/** Which skill a chat line belongs to. */
 	static Skill skillOf(String line)
 	{
 		String plain = plain(line);
@@ -152,15 +131,7 @@ final class CatchLines
 			: ORE_LINE.matcher(plain).find() ? Skill.MINING : null;
 	}
 
-	/**
-	 * WHAT: The item a chat line names.
-	 * FUNCTION: Takes the name out of the line, drops a word such as "raw" or "ore", and looks it up.
-	 * WHY: See the class.
-	 * PRE: None; null is fine.
-	 * POST: Nothing changes.
-	 * RETURN: the item's id, or NO_ITEM if the line names nothing in the table
-	 * THROWS: Nothing.
-	 */
+	/** The item a chat line names. */
 	static int itemIn(String line)
 	{
 		Skill skill = skillOf(line);
@@ -178,15 +149,7 @@ final class CatchLines
 		return ITEM_NAMES.getOrDefault(name, NO_ITEM);
 	}
 
-	/**
-	 * WHAT: A chat line without its colours.
-	 * FUNCTION: Removes every tag and turns the game's hard spaces into plain ones.
-	 * WHY: The patterns only look at the words.
-	 * PRE: None; null is fine.
-	 * POST: Nothing changes.
-	 * RETURN: the plain line, or "" for null
-	 * THROWS: Nothing.
-	 */
+	/** A chat line without its colours. */
 	private static String plain(String line)
 	{
 		return line == null ? "" : CHAT_TAG.matcher(line).replaceAll("").replace('\u00a0', ' ').trim();

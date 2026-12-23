@@ -602,26 +602,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
-	/**
-	 * WHAT: What happens around the piles: landings, rare moments, the imp, and where a new pile goes.
-	 * FUNCTION: Piles calls it as those things come up.
-	 * WHY: Piles only moves things. What you see and where there's room depend on the game and your settings.
-	 * PRE: Called on the client thread.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing of its own.
-	 */
+	/** What happens around the piles: landings, rare moments, the imp, and where a new pile goes. */
 	private final class PileEvents implements Piles.Listener
 	{
-		/**
-		 * WHAT: Notes the item that just set off to a pile.
-		 * FUNCTION: play() reads it for the pop. The rarest find also gets a star that falls ahead of it.
-		 * WHY: Its moment waits until it lands.
-		 * PRE: landing isn't null.
-		 * POST: sentNow is that landing.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Notes the item that just set off to a pile. */
 		@Override
 		public void launched(Piles.Landing landing)
 		{
@@ -638,16 +622,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 		}
 
-		/**
-		 * WHAT: Plays what an item's landing looks like.
-		 * FUNCTION: In the HD look its material's own effect, if that skill's effects are on, and a rare find's
-		 * moment on top.
-		 * WHY: A log should thud and a fish should splash.
-		 * PRE: landing isn't null.
-		 * POST: Effects may be playing.
-		 * RETURN: Nothing.
-		 * THROWS: Nothing.
-		 */
+		/** Plays what an item's landing looks like. */
 		@Override
 		public void landed(Piles.Landing landing)
 		{
@@ -669,16 +644,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 		}
 
-		/**
-		 * WHAT: Sends the imp for a pile you left, if you want it.
-		 * FUNCTION: It drops onto the top of the pile. A pile that's going because nobody used it, or because you
-		 * opened the bank, gets no imp.
-		 * WHY: Issue #11.
-		 * PRE: pile isn't null.
-		 * POST: The imp may be on its way.
-		 * RETURN: how long the pile should wait for it, in seconds; 0 without the imp
-		 * THROWS: Nothing.
-		 */
+		/** Sends the imp for a pile you left, if you want it. */
 		@Override
 		public double leaving(Pile pile)
 		{
@@ -698,15 +664,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return impCollect(pile.x, pile.y, top, pile.plane, at) ? Flights.IMP_LANDS : 0;
 		}
 
-		/**
-		 * WHAT: Where a new pile goes.
-		 * FUNCTION: Asks SpotFinder: the land rule on land, and the deck rule on a boat.
-		 * WHY: A pile must never stand in a wall, a tree, a doorway or the sea.
-		 * PRE: taken has the tiles of the other piles here.
-		 * POST: Nothing changes.
-		 * RETURN: the tile {x, y}, or null for a small one at your heels
-		 * THROWS: IllegalStateException, naming the id, if the game can't read an object this looks at.
-		 */
+		/** Where a new pile goes. */
 		@Override
 		public int[] spotFor(Arrival item, Set<Long> taken)
 		{
@@ -2479,17 +2437,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		updateStatus(activity);
 	}
 
-	/**
-	 * WHAT: Sends an item to the pile for where you're working.
-	 * FUNCTION: Describes it as an Arrival: the item, how many, the rare find it is, where it comes from and what
-	 * you're working on. Piles does the rest. It uses the pile you have there, or puts down a new one.
-	 * WHY: A pile that grows as you work is the heart of the plugin.
-	 * PRE: Client thread. from is {x, y, z}. src is {near side x, y, middle x, y, size}, with size 0 when nothing
-	 * was found and you work on the spot in front of you.
-	 * POST: The item is on its way and sentNow says where it lands, unless it has no model.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
-	 */
+	/** Sends an item to the pile for where you're working. */
 	private void addToPile(Activity activity, int itemId, LocalPoint at, double[] from, double peak, double[] src,
 		int plane, double now)
 	{
@@ -2553,73 +2501,33 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return shown == 0 ? 0 : Flights.GO_IN_SECONDS + (shown - 1) * Flights.GO_IN_GAP;
 	}
 
-	/**
-	 * WHAT: Where your hands are.
-	 * FUNCTION: Your spot, at HAND_HEIGHT.
-	 * WHY: Items fly there on their way into your pack.
-	 * PRE: at is where you stand.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y, z}
-	 * THROWS: Nothing.
-	 */
+	/** Where your hands are. */
 	private static double[] hand(LocalPoint at)
 	{
 		return Spots.of(at.getX(), at.getY(), HAND_HEIGHT);
 	}
 
-	/**
-	 * WHAT: Where your pack is.
-	 * FUNCTION: Your spot, at the height of your belt.
-	 * WHY: What you use up comes out of it.
-	 * PRE: at is where you stand.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y, z}
-	 * THROWS: Nothing.
-	 */
+	/** Where your pack is. */
 	private static double[] pack(LocalPoint at)
 	{
 		return Spots.of(at.getX(), at.getY(), Flights.PACK_HEIGHT);
 	}
 
-	/**
-	 * WHAT: Shows off something you made, then you take it.
-	 * FUNCTION: Sends it along Flights.reveal(): it rises from the work, turns, hangs a moment and flies to you.
-	 * WHY: You see each thing you make instead of it just being in your pack.
-	 * PRE: Client thread. from is {x, y, z}, where you made it.
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
-	 */
+	/** Shows off something you made, then you take it. */
 	private void showMade(Activity activity, int itemId, double[] from, LocalPoint at, int plane, double now)
 	{
 		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.reveal(from, hand(at)),
 			Flights.REVEAL_SECONDS, now, plane);
 	}
 
-	/**
-	 * WHAT: Something flies to you.
-	 * FUNCTION: Sends it along Flights.toYou().
-	 * WHY: Loot, catches and finds all come to you the same way.
-	 * PRE: Client thread. from is {x, y, z}.
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
-	 */
+	/** Something flies to you. */
 	private void flyToYou(Activity activity, int itemId, double[] from, LocalPoint at, int plane, double now)
 	{
 		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.toYou(from, hand(at)),
 			Flights.LOOT_SECONDS, now, plane);
 	}
 
-	/**
-	 * WHAT: Something flies from you to a place.
-	 * FUNCTION: Sends it along Flights.fromYou().
-	 * WHY: Logs, planks, bones and crates all leave you the same way.
-	 * PRE: Client thread. from and to are {x, y, z}.
-	 * POST: It's on its way, unless the item has no model.
-	 * RETURN: Nothing.
-	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
-	 */
+	/** Something flies from you to a place. */
 	private void flyFromYou(Activity activity, int itemId, double[] from, double[] to, int plane, double now)
 	{
 		flying.made(itemId, Stuff.matterOf(activity, itemName(itemId)), Flights.fromYou(from, to),
@@ -2681,16 +2589,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return same ? sourceSeen : new double[]{tx, ty, tx, ty, 0};
 	}
 
-	/**
-	 * WHAT: Where a fishing spot is on the map you're standing on.
-	 * FUNCTION: On the same map that's where the spot says it is. From a boat the spot is on the world's map, so
-	 * BoatMap turns it into the boat's own.
-	 * WHY: The catch has to come out of the spot itself, on land and at sea.
-	 * PRE: Client thread. view is yours; spot is what you're fishing.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y} in local units, or null when it can't be told
-	 * THROWS: Nothing.
-	 */
+	/** Where a fishing spot is on the map you're standing on. */
 	private double[] spotSeenFrom(WorldView view, Actor spot)
 	{
 		LocalPoint there = spot.getLocalLocation();
@@ -2722,15 +2621,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			there.getY());
 	}
 
-	/**
-	 * WHAT: A place as two numbers.
-	 * FUNCTION: Its x and y.
-	 * WHY: BoatMap works without the game, so it can be tested.
-	 * PRE: point isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y}
-	 * THROWS: Nothing.
-	 */
+	/** A place as two numbers. */
 	private static double[] pointOf(LocalPoint point)
 	{
 		return Spots.of(point.getX(), point.getY());
@@ -3414,16 +3305,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
-	/**
-	 * WHAT: The imp pops in, takes the pile and teleports away.
-	 * FUNCTION: Sends the imp's own model along Flights.imp(): it drops onto the pile and hops. impPuff() plays as
-	 * it comes and again as it goes.
-	 * WHY: Issue #11: a cute send-off for a pile when you walk away. It's off by default and only you see it.
-	 * PRE: Client thread. (x, y) is the pile and top is how high it is. at is where you are, so the imp faces you.
-	 * POST: The imp and its puffs are playing or queued.
-	 * RETURN: true if the imp is coming
-	 * THROWS: Nothing.
-	 */
+	/** The imp pops in, takes the pile and teleports away. */
 	private boolean impCollect(double x, double y, double top, int plane, LocalPoint at)
 	{
 		if (!config.enabled() || paused || props == null)
@@ -4319,18 +4201,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		updateStatus(Activity.AGILITY);
 	}
 
-	/**
-	 * WHAT: Rolls for a rare find.
-	 * FUNCTION: Two ways to get one: 1. The preview button set forceRare: it's the next kind in turn, and
-	 * rareIsPreview marks it so it isn't logged. 2. Otherwise, with Rare moments on, one roll picks a kind.
-	 * RareTier.pick() has the odds.
-	 * WHY: Rare finds are a tiny lottery on each item or action. The preview button needs one on demand, and shows
-	 * a different kind each time.
-	 * PRE: Client thread.
-	 * POST: The forced flag is cleared; rareIsPreview says whether this roll was the preview.
-	 * RETURN: the kind, or null for an ordinary item
-	 * THROWS: Nothing.
-	 */
+	/** Rolls for a rare find. */
 	private RareTier rollRare()
 	{
 		rareIsPreview = forceRare;
@@ -4345,20 +4216,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			: RareTier.pick(random.nextDouble(), config.rareChance().getOdds(), allKinds);
 	}
 
-	/**
-	 * WHAT: Everything around a rare find: its moment, its pop and the log.
-	 * FUNCTION: In the HD look its moment waits until the item lands on its pile (see PileEvents); without a pile
-	 * it plays here. The original look has its flourish straight away. Then a pop names the kind and its odds. A
-	 * real one is logged by rareLog.record(), saved with setRSProfileConfiguration() and counted for this session,
-	 * with a pop for any goal it unlocked. A preview (rareIsPreview) looks the same but is never
-	 * logged or counted.
-	 * WHY: A moment this rare should feel special and be remembered.
-	 * PRE: Client thread. itemName is what you found; at is where you stand. sentNow is set if the item went
-	 * to a pile.
-	 * POST: Effects and pops are added; for a real one the log is updated and saved; rareIsPreview is cleared.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Everything around a rare find: its moment, its pop and the log. */
 	private void rareFound(RareTier tier, Activity activity, String itemName, LocalPoint at, int plane, double now,
 		double amount)
 	{
@@ -4416,16 +4274,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		refreshPanel();
 	}
 
-	/**
-	 * WHAT: What a skill adds to a rare find.
-	 * FUNCTION: More of that skill's own bits where you work: leaves for Woodcutting, sparks for Mining, steam for
-	 * Cooking and so on.
-	 * WHY: A rare log should feel different from a rare fish.
-	 * PRE: Client thread. (x, y) is what you're working on; at is where you stand.
-	 * POST: Particles are added.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** What a skill adds to a rare find. */
 	private void rareTwist(Activity activity, double x, double y, LocalPoint at, double amount)
 	{
 		Particles p = overlay.getParticles();
@@ -4737,15 +4586,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			&& at != null && at.distanceTo(lastStandPoint) <= TILE_SIZE;
 	}
 
-	/**
-	 * WHAT: Whether each swing of a skill has its own HD effect.
-	 * FUNCTION: True for Woodcutting, Fishing, Mining and Smithing.
-	 * WHY: The others play the same small bits in both looks.
-	 * PRE: activity may be null.
-	 * POST: Nothing changes.
-	 * RETURN: true for those four
-	 * THROWS: Nothing.
-	 */
+	/** Whether each swing of a skill has its own HD effect. */
 	private static boolean isSwing(Activity activity)
 	{
 		return activity == Activity.WOODCUTTING || activity == Activity.FISHING || activity == Activity.MINING
@@ -5768,15 +5609,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		return def == null ? 1 : Math.max(1, def.getSizeX());
 	}
 
-	/**
-	 * WHAT: Whether a skill's own effects are switched on.
-	 * FUNCTION: Reads that skill's switch in the settings.
-	 * WHY: The HD look adds effects where things land. They belong to the same switch as the ones where you work.
-	 * PRE: activity isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: true when they are; false for a skill whose items never land on a pile
-	 * THROWS: Nothing.
-	 */
+	/** Whether a skill's own effects are switched on. */
 	private boolean effectsOn(Activity activity)
 	{
 		switch (activity)
@@ -5807,16 +5640,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 	}
 
-	/**
-	 * WHAT: Puts the look in your settings to use.
-	 * FUNCTION: Tells the overlay, the effects, the flying items and the piles. If the look itself changed, the
-	 * piles are cleared first.
-	 * WHY: The look can change at any time, and a pile must never be half one and half the other.
-	 * PRE: Client thread.
-	 * POST: Everything new is in that look.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Puts the look in your settings to use. */
 	private void syncLook()
 	{
 		if (props == null)
@@ -5836,17 +5660,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		piles.setUp(isHd, config.pileSize().getCount());
 	}
 
-	/**
-	 * WHAT: Runs the piles for one frame.
-	 * FUNCTION: piles.update() plays what lands and clears the ones whose time is up. In the HD look each pile
-	 * then gets its small signs of life: cold air, drips, embers and the twinkle of a rare find. If the pile in
-	 * the panel is gone, its count is taken off.
-	 * WHY: Things land between game ticks, so this runs every frame.
-	 * PRE: Client thread. now is in seconds.
-	 * POST: Landings that were due have played.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing of its own.
-	 */
+	/** Runs the piles for one frame. */
 	private void movePiles(double now)
 	{
 		double passed = Math.min(LONGEST_FRAME, Math.max(0, now - lastFrame));

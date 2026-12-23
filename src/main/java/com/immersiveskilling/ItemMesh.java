@@ -30,14 +30,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * WHAT: The shape of a model, measured once: how long and tall it is, and where each of its sides faces.
- * FUNCTION: of() reads the game's corners and sides. The paint uses the sides, and the packing uses the size.
- * WHY: Containers and paint both depend on the real shape. Measuring it means a shark is treated as a shark without
- * anybody writing its size down.
- * PRE: Built from a model that has at least one side.
- * POST: It never changes.
- * RETURN: Not applicable.
- * THROWS: Nothing.
+ * The shape of a model, measured once: how long and tall it is, and where each of its sides faces. Containers and
+ * paint both depend on the real shape. Measuring it means a shark is treated as a shark without anybody writing
+ * its size down.
  */
 final class ItemMesh
 {
@@ -83,18 +78,7 @@ final class ItemMesh
 	/** The height of its lowest point; below 0 for one that reaches under its own base. */
 	final double lowest;
 
-	/**
-	 * WHAT: Measures a model.
-	 * FUNCTION: In order:
-	 * 1. Finds the corners its sides use, and how far they reach each way.
-	 * 2. Works out the way each side faces from two of its edges.
-	 * 3. Notes how high each side is, and how far its surface is from the middle.
-	 * WHY: One pass gives both the paint and the packing what they need.
-	 * PRE: As of().
-	 * POST: Every field is set.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: As of().
-	 */
+	/** Measures a model. */
 	private ItemMesh(float[] x, float[] down, float[] y, int[] first, int[] second, int[] third)
 	{
 		int sides = Checks.atLeast(first.length, 1, "sides");
@@ -137,15 +121,7 @@ final class ItemMesh
 		}
 	}
 
-	/**
-	 * WHAT: Works out one side's direction and place.
-	 * FUNCTION: Crosses two of its edges, the same way round as the game does for its own light.
-	 * WHY: The game winds every side the same way, so the result always points out of the item.
-	 * PRE: The arrays and lowest and tall are set; a, b and c are its corners.
-	 * POST: This side's numbers are filled in. One with no area faces straight up.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Works out one side's direction and place. */
 	private void measureSide(int side, float[] x, float[] down, float[] y, int a, int b, int c)
 	{
 		double x1 = x[b] - x[a];
@@ -168,45 +144,19 @@ final class ItemMesh
 		plane[side] = east[side] * midX + north[side] * midY + up[side] * midUp;
 	}
 
-	/**
-	 * WHAT: Measures a model from the game's own numbers.
-	 * FUNCTION: Hands them to the constructor.
-	 * WHY: The order of the axes is easy to get wrong, so it's written down once, here: the game's second
-	 * axis points down.
-	 * PRE: The corner arrays are the same length, the side arrays too, and there is at least one side.
-	 * POST: Nothing changes.
-	 * RETURN: the measured shape
-	 * THROWS: IllegalArgumentException if there are no sides; NullPointerException if an array is null.
-	 */
+	/** Measures a model from the game's own numbers. */
 	static ItemMesh of(float[] x, float[] down, float[] y, int[] first, int[] second, int[] third)
 	{
 		return new ItemMesh(x, down, y, first, second, third);
 	}
 
-	/**
-	 * WHAT: How many sides it has.
-	 * FUNCTION: The length of any of the side arrays.
-	 * WHY: The paint gives each one a colour.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: 1 or more
-	 * THROWS: Nothing.
-	 */
+	/** How many sides it has. */
 	int sides()
 	{
 		return east.length;
 	}
 
-	/**
-	 * WHAT: A side's own random number.
-	 * FUNCTION: Mixes the way it faces, how far out it is and the seed.
-	 * WHY: Two triangles that make one flat side get the same number, so no diagonal line shows between them. The
-	 * same item always gets the same numbers, so it never flickers.
-	 * PRE: side is below sides().
-	 * POST: Nothing changes.
-	 * RETURN: 0 or more, and below 1
-	 * THROWS: Nothing.
-	 */
+	/** A side's own random number. */
 	double speck(int side, int seed)
 	{
 		double v = Math.sin(Math.rint(east[side] * DIRECTION_STEPS) * SPECK_EAST
@@ -216,15 +166,7 @@ final class ItemMesh
 		return v - Math.floor(v);
 	}
 
-	/**
-	 * WHAT: The colour most of an item's sides have.
-	 * FUNCTION: Counts them.
-	 * WHY: Ore is mostly rock and a log mostly bark, so the commonest colour gets the main rule.
-	 * PRE: colours has at least one entry.
-	 * POST: Nothing changes.
-	 * RETURN: the packed colour; the first one found wins a tie
-	 * THROWS: Nothing.
-	 */
+	/** The colour most of an item's sides have. */
 	static short commonest(short[] colours)
 	{
 		Map<Short, Integer> count = new HashMap<>();
@@ -239,15 +181,7 @@ final class ItemMesh
 		return best;
 	}
 
-	/**
-	 * WHAT: The two colours an item has the most of.
-	 * FUNCTION: Takes the commonest, then the commonest of the rest.
-	 * WHY: Two colours are enough for bits that look like the item: bark and wood, or rock and ore.
-	 * PRE: sides has at least one entry.
-	 * POST: Nothing changes.
-	 * RETURN: {commonest, second} as 0xRRGGBB; the same one twice for an item with one colour
-	 * THROWS: Nothing.
-	 */
+	/** The two colours an item has the most of. */
 	static int[] commonColours(short[] sides)
 	{
 		short first = commonest(sides);
@@ -264,16 +198,7 @@ final class ItemMesh
 		return Spots.tile(Paint.rgb(first), Paint.rgb(second));
 	}
 
-	/**
-	 * WHAT: Slides a spot so no corner of the item leaves a square.
-	 * FUNCTION: Turns every corner, finds how far the item reaches, and moves the spot just enough. One too big for
-	 * the square is put in its middle.
-	 * WHY: A shark that pokes into the next tile clips through walls and trees.
-	 * PRE: edge is half the square's width. scale is above 0. turn is in game turn units.
-	 * POST: Nothing changes.
-	 * RETURN: {x, y}, the spot to use
-	 * THROWS: Nothing.
-	 */
+	/** Slides a spot so no corner of the item leaves a square. */
 	double[] keepInside(double x, double y, int turn, double scale, double edge)
 	{
 		double[] low = Spots.of(Double.MAX_VALUE, Double.MAX_VALUE);
@@ -290,15 +215,7 @@ final class ItemMesh
 		return Spots.of(slide(x, low[0], high[0], edge), slide(y, low[1], high[1], edge));
 	}
 
-	/**
-	 * WHAT: As keepInside(), one way at a time.
-	 * FUNCTION: Works out the furthest the spot may be each way and clamps it.
-	 * WHY: East to west and south to north are the same sum.
-	 * PRE: low is at most high.
-	 * POST: Nothing changes.
-	 * RETURN: the spot to use
-	 * THROWS: Nothing.
-	 */
+	/** As keepInside(), one way at a time. */
 	private static double slide(double at, double low, double high, double edge)
 	{
 		double from = -edge - low;

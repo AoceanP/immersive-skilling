@@ -52,6 +52,8 @@ import net.runelite.api.Client;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.Point;
+import net.runelite.api.WorldEntity;
+import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.FontManager;
@@ -140,15 +142,7 @@ class EffectsOverlay extends Overlay
 			this.start = start;
 		}
 
-		/**
-		 * WHAT: Makes it a big moment's pop: in a colour, and longer on screen.
-		 * FUNCTION: Stores the colour and MOMENT_SECONDS.
-		 * WHY: "Molten! 1 in 2,500" should be seen, and shouldn't look like one more log.
-		 * PRE: colour is 0xRRGGBB. Called before addPop().
-		 * POST: It's set.
-		 * RETURN: this
-		 * THROWS: Nothing.
-		 */
+		/** Makes it a big moment's pop: in a colour, and longer on screen. */
 		Pop moment(int colour)
 		{
 			rgb = colour;
@@ -162,7 +156,9 @@ class EffectsOverlay extends Overlay
 	private final Particles particles = new Particles(7);
 	private final List<Pop> pops = new ArrayList<>();
 	private int plane;
-	private int view = -1;
+	private int view = WorldView.TOPLEVEL;
+	/** How far apart the two spots are that show a boat's turn, in local units. */
+	private static final int TURN_REACH = 1024;
 	private long lastNanos;
 	/** The HD look's effects. They're only drawn while hdOn is true. */
 	private final HdEffects hd = new HdEffects(new HdPainter(this::projectSpot));
@@ -215,58 +211,25 @@ class EffectsOverlay extends Overlay
 		return particles;
 	}
 
-	/**
-	 * WHAT: The HD look's effects.
-	 * FUNCTION: Hands back the one set.
-	 * WHY: The skills' big effects and the landings add to it.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the effects
-	 * THROWS: Nothing.
-	 */
+	/** The HD look's effects. */
 	HdEffects getHd()
 	{
 		return hd;
 	}
 
-	/**
-	 * WHAT: What a rare find plays in the HD look.
-	 * FUNCTION: Hands it back.
-	 * WHY: The plugin starts it as the item lands.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the moments
-	 * THROWS: Nothing.
-	 */
+	/** What a rare find plays in the HD look. */
 	RareMoments getMoments()
 	{
 		return moments;
 	}
 
-	/**
-	 * WHAT: The signs of life on piles.
-	 * FUNCTION: Hands them back.
-	 * WHY: The plugin knows which piles should show them.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the signs of life
-	 * THROWS: Nothing.
-	 */
+	/** The signs of life on piles. */
 	PileLife getLife()
 	{
 		return life;
 	}
 
-	/**
-	 * WHAT: Sets the look, and which piles may glow.
-	 * FUNCTION: Sends the plugin's own bursts to the HD look or back. When the look changes, what was playing in the
-	 * old one is cleared. Subtle also turns down the detail.
-	 * WHY: Both looks at once would show everything twice.
-	 * PRE: Client thread. piles isn't null; it may change while it's in use.
-	 * POST: The next frame is drawn in that look.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if piles is null.
-	 */
+	/** Sets the look, and which piles may glow. */
 	void setLook(boolean on, boolean detailed, List<Pile> piles)
 	{
 		glowing = Checks.notNull(piles, "piles");
@@ -281,15 +244,7 @@ class EffectsOverlay extends Overlay
 		}
 	}
 
-	/**
-	 * WHAT: Turns rings on the ground on or off.
-	 * FUNCTION: Tells both looks.
-	 * WHY: It follows the "Ground rings" setting (issue #12).
-	 * PRE: Client thread.
-	 * POST: New rings follow it.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Turns rings on the ground on or off. */
 	void setRings(boolean on)
 	{
 		particles.rings = on;
@@ -298,9 +253,9 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: Sets which worldview and floor effects are drawn on.
-	 * FUNCTION: It stores both; project() uses them to place things on screen.
+	 * FUNCTION: It stores both; project() uses them to place things on screen. In a new worldview it clears first.
 	 * WHY: On a boat everything belongs to the boat's worldview, and on a different floor the projection must use
-	 * that floor, or effects would appear in the wrong place.
+	 * that floor, or effects would appear in the wrong place. Boarding a boat would move what's still playing.
 	 * PRE: view is a worldview id; plane is the floor (0 to 3).
 	 * POST: Drawing uses that view and floor from now on.
 	 * RETURN: Nothing.
@@ -308,6 +263,10 @@ class EffectsOverlay extends Overlay
 	 */
 	void setView(int view, int plane)
 	{
+		if (this.view != view)
+		{
+			clear();
+		}
 		this.view = view;
 		this.plane = plane;
 	}
@@ -471,48 +430,44 @@ class EffectsOverlay extends Overlay
 		}
 	}
 
-	/**
-	 * WHAT: Moves the HD look on by one frame.
-	 * FUNCTION: Tells the kit which way is right on screen, from the camera's turn, then moves what circles a rare
-	 * find and everything else.
-	 * WHY: Leaves and dust swing across the screen, not towards you.
-	 * PRE: Client thread. dt is how long the last frame took, in seconds.
-	 * POST: Everything has moved, and what's over is gone.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Moves the HD look on by one frame. */
 	private void updateHd(double dt)
 	{
-		double yaw = cameraAngle(client.getCameraYaw());
+		double yaw = cameraAngle(client.getCameraYaw()) - boatTurn();
 		hd.getPainter().setCameraSide(Math.cos(yaw), Math.sin(yaw));
 		hd.update(dt);
 		moments.update();
 	}
 
-	/**
-	 * WHAT: The camera's turn in radians.
-	 * FUNCTION: The game's camera yaw times Perspective.UNIT14, the unit the game itself uses to draw with.
-	 * WHY: The camera counts 16384 to a full turn, where everything else that turns counts 2048.
-	 * PRE: None.
-	 * POST: Nothing changes.
-	 * RETURN: the angle in radians
-	 * THROWS: Nothing.
-	 */
+	/** How far the boat you see effects on is turned, in radians. Spots on a boat turn with it; the camera doesn't. */
+	private double boatTurn()
+	{
+		if (view == WorldView.TOPLEVEL)
+		{
+			return 0;
+		}
+		WorldEntity boat = client.getTopLevelWorldView().worldEntities().byIndex(view);
+		if (boat == null)
+		{
+			return 0;
+		}
+		return turnBetween(boat.transformToMainWorld(new LocalPoint(0, 0, view)),
+			boat.transformToMainWorld(new LocalPoint(TURN_REACH, 0, view)));
+	}
+
+	/** The direction from one spot to another in radians, 0 being east, or 0 without both spots. */
+	static double turnBetween(LocalPoint from, LocalPoint to)
+	{
+		return from == null || to == null ? 0 : Math.atan2(to.getY() - from.getY(), to.getX() - from.getX());
+	}
+
+	/** The camera's turn in radians. */
 	static double cameraAngle(int yaw)
 	{
 		return yaw * Perspective.UNIT14;
 	}
 
-	/**
-	 * WHAT: Where a spot in the world is on screen, for the kit.
-	 * FUNCTION: As project(), but as the kind of point the kit takes. A spot that isn't a real number, or that the
-	 * game can't place, is nowhere.
-	 * WHY: The kit asks for it hundreds of times a frame, so one bad spot mustn't stop the rest.
-	 * PRE: Client thread.
-	 * POST: Nothing changes.
-	 * RETURN: the spot on screen, or null if it isn't on it
-	 * THROWS: Nothing.
-	 */
+	/** Where a spot in the world is on screen, for the kit. */
 	private Point2D projectSpot(double x, double y, double z)
 	{
 		if (!Double.isFinite(x + y + z))

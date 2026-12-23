@@ -778,6 +778,11 @@ public class ImmersiveSkillingTest
 		assertTrue(loading > 0 && body.indexOf("return;", loading) < body.indexOf("resetState()"));
 	}
 
+	/** How often the plugin may ask for the main world. */
+	private static final int PLUGIN_LOOKUPS = 2;
+	/** How often the overlay may. */
+	private static final int OVERLAY_LOOKUPS = 1;
+
 	@Test
 	public void effectsFollowYourWorldview() throws java.io.IOException
 	{
@@ -788,7 +793,12 @@ public class ImmersiveSkillingTest
 				"src/main/java/com/immersiveskilling/" + file)), java.nio.charset.StandardCharsets.UTF_8);
 			int uses = src.split("getTopLevelWorldView\\(", -1).length - 1;
 			// The plugin asks for it twice: when you have no worldview, and to find the boat you're on.
-			assertTrue(file + " places effects in the main world", uses <= (file.startsWith("Immersive") ? 2 : 0));
+			// The overlay asks once, for how far that boat is turned.
+			boolean isOverlay = file.startsWith("Effects");
+			int allowed = file.startsWith("Immersive") ? PLUGIN_LOOKUPS : isOverlay ? OVERLAY_LOOKUPS : 0;
+			assertTrue(file + " places effects in the main world", uses <= allowed);
+			assertTrue("Effects must be placed in your view",
+				!isOverlay || src.contains("new LocalPoint((int) x, (int) y, view)"));
 		}
 	}
 

@@ -35,16 +35,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * WHAT: The moment a rare find lands, in the HD look.
- * FUNCTION: Each kind has its own list of bursts, longer and bigger the rarer it is. Crystal shards and starlight also
- * circle the item, and a star falls out of the sky for the rarest one.
- * WHY: You should know which one you got before you've read a word.
- * PRE: Client thread.
- * POST: Not applicable.
- * RETURN: Not applicable.
- * THROWS: Nothing of its own.
- */
+/** The moment a rare find lands, in the HD look. You should know which one you got before you've read a word. */
 final class RareMoments
 {
 	/** How long before the item lands the star starts to fall. */
@@ -137,15 +128,7 @@ final class RareMoments
 				.timed(0.25, 1.44).coloured(0xF0F5FF));
 	}
 
-	/**
-	 * WHAT: Something that circles a find and climbs.
-	 * FUNCTION: Holds the bit and its path.
-	 * WHY: The kit has no path like it, so the plugin moves these itself.
-	 * PRE: None.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
+	/** Something that circles a find and climbs. */
 	private static final class Circler
 	{
 		/** The bit. */
@@ -165,15 +148,7 @@ final class RareMoments
 		/** Whether it already did. */
 		private boolean ended;
 
-		/**
-		 * WHAT: Sets one going.
-		 * FUNCTION: Stores its path: {start, rate, reach, climb}.
-		 * WHY: As the class.
-		 * PRE: Nothing is null.
-		 * POST: It moves on the next update().
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
+		/** Sets one going. */
 		private Circler(Particle<HdKind> bit, double[] middle, double[] path, boolean shard)
 		{
 			this.bit = bit;
@@ -192,116 +167,52 @@ final class RareMoments
 	/** Everything that's circling now. */
 	private final List<Circler> circling = new ArrayList<>();
 
-	/**
-	 * WHAT: Plays moments through these effects.
-	 * FUNCTION: Stores them.
-	 * WHY: See RareMoments.
-	 * PRE: effects isn't null.
-	 * POST: It's ready.
-	 * RETURN: Nothing (a constructor).
-	 * THROWS: NullPointerException if effects is null.
-	 */
+	/** Plays moments through these effects. */
 	RareMoments(HdEffects effects)
 	{
 		this.effects = Checks.notNull(effects, "effects");
 	}
 
-	/**
-	 * WHAT: Sets a kind's bursts.
-	 * FUNCTION: Puts them in the table.
-	 * WHY: It keeps the table above short.
-	 * PRE: None of them is null.
-	 * POST: They're set.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sets a kind's bursts. */
 	private static void add(RareTier tier, HdBurst... bursts)
 	{
 		MOMENTS.put(tier, List.of(bursts));
 	}
 
-	/**
-	 * WHAT: A flash of light.
-	 * FUNCTION: Fills in the burst.
-	 * WHY: Every moment starts with one.
-	 * PRE: Everything is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst
-	 * THROWS: Nothing.
-	 */
+	/** A flash of light. */
 	private static HdBurst flash(double size, double seconds, double alpha, int rgb)
 	{
 		return new HdBurst(HdKind.FLASH, 1).lasts(seconds, seconds).sized(size, size).grows(0, 0, alpha)
 			.coloured(rgb);
 	}
 
-	/**
-	 * WHAT: A ring that spreads.
-	 * FUNCTION: Fills in the burst.
-	 * WHY: It shows from far away.
-	 * PRE: Everything is above 0, but the wait may be 0.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst
-	 * THROWS: Nothing.
-	 */
+	/** A ring that spreads. */
 	private static HdBurst ring(double radius, double seconds, double alpha, double wait, int rgb)
 	{
 		return new HdBurst(HdKind.RING, 1).lasts(seconds, seconds).grows(RING_START, radius, alpha).timed(wait, 0)
 			.coloured(rgb);
 	}
 
-	/**
-	 * WHAT: A beam of light.
-	 * FUNCTION: Fills in the burst.
-	 * WHY: Only gold and the rarest kind have one.
-	 * PRE: Everything is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst
-	 * THROWS: Nothing.
-	 */
+	/** A beam of light. */
 	private static HdBurst pillar(double height, double breadth, double seconds, int rgb)
 	{
 		return new HdBurst(HdKind.PILLAR, 1).lasts(seconds, seconds).stands(height, breadth).coloured(rgb);
 	}
 
-	/**
-	 * WHAT: Sparkles all around.
-	 * FUNCTION: Fills in the burst.
-	 * WHY: Every kind but the hot one has them.
-	 * PRE: Everything is above 0.
-	 * POST: Nothing changes.
-	 * RETURN: a new burst
-	 * THROWS: Nothing.
-	 */
+	/** Sparkles all around. */
 	private static HdBurst glints(int count, double wide, double high, double over, int rgb)
 	{
 		return new HdBurst(HdKind.GLINT, count).lasts(0.45, 0.8).sized(5, 9).around(wide, high).tumbles(1, 0)
 			.timed(0, over).coloured(rgb);
 	}
 
-	/**
-	 * WHAT: The bursts of a kind.
-	 * FUNCTION: Looks them up.
-	 * WHY: The tests check that every kind has its own.
-	 * PRE: tier isn't null.
-	 * POST: Nothing changes.
-	 * RETURN: the list
-	 * THROWS: Nothing.
-	 */
+	/** The bursts of a kind. */
 	static List<HdBurst> burstsFor(RareTier tier)
 	{
 		return MOMENTS.get(tier);
 	}
 
-	/**
-	 * WHAT: Has a star fall to where the item will land.
-	 * FUNCTION: One bright mote with a long tail, in a straight line.
-	 * WHY: The rarest find gets its own entrance.
-	 * PRE: Called COMET_SECONDS before the landing. at is where that is.
-	 * POST: The star is falling.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Has a star fall to where the item will land. */
 	void comet(double[] at)
 	{
 		Particle<HdKind> star = effects.add(HdKind.MOTE, at[0] + COMET_EAST, at[1] + COMET_NORTH, at[2] + COMET_UP,
@@ -310,15 +221,7 @@ final class RareMoments
 		HdEffects.remember(star, COMET_SPOTS);
 	}
 
-	/**
-	 * WHAT: Plays a kind's moment.
-	 * FUNCTION: Plays its bursts, and sends its shards or its starlight round the item.
-	 * WHY: See RareMoments.
-	 * PRE: tier isn't null. at is where the item is. amount is above 0.
-	 * POST: It's playing.
-	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if tier is null.
-	 */
+	/** Plays a kind's moment. */
 	void play(RareTier tier, double[] at, double amount)
 	{
 		for (HdBurst each : MOMENTS.get(Checks.notNull(tier, "tier")))
@@ -344,15 +247,7 @@ final class RareMoments
 		}
 	}
 
-	/**
-	 * WHAT: Sends one bit round a find.
-	 * FUNCTION: Makes it when its turn comes.
-	 * WHY: They set off one after another.
-	 * PRE: As Circler.
-	 * POST: It's circling, or waiting to.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Sends one bit round a find. */
 	private void circle(HdBurst what, double[] at, double start, double rate, double reach, double climb, double wait)
 	{
 		effects.later(wait, () ->
@@ -365,15 +260,7 @@ final class RareMoments
 		});
 	}
 
-	/**
-	 * WHAT: Moves everything that circles.
-	 * FUNCTION: Swings each one out, round and up. A shard ends in a glint.
-	 * WHY: See Circler.
-	 * PRE: Called once a frame, after the effects' own update().
-	 * POST: Those that have ended are dropped.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Moves everything that circles. */
 	void update()
 	{
 		for (Circler each : new ArrayList<>(circling))
@@ -397,15 +284,7 @@ final class RareMoments
 		}
 	}
 
-	/**
-	 * WHAT: Stops everything that circles.
-	 * FUNCTION: Forgets it.
-	 * WHY: For when the effects themselves are cleared.
-	 * PRE: None.
-	 * POST: Nothing circles.
-	 * RETURN: Nothing.
-	 * THROWS: Nothing.
-	 */
+	/** Stops everything that circles. */
 	void clear()
 	{
 		circling.clear();
