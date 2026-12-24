@@ -135,7 +135,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.11.0";
+	static final String PLUGIN_VERSION = "1.11.1";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */

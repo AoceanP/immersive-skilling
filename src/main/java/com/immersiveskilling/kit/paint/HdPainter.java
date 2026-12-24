@@ -229,7 +229,7 @@ public final class HdPainter
 	/**
 	 * WHAT: Tells the painter which way is right on the screen, across the ground.
 	 * FUNCTION: Keeps the direction, made a unit length; a zero or broken direction is ignored.
-	 * WHY: scaleAt() measures the zoom across the view, and haze wavers sideways to it, so both stay steady as
+	 * WHY: scaleAt() and pixels() measure across the view, and haze wavers sideways to it, so both stay steady as
 	 * the camera turns.
 	 * PRE: Client thread, once a frame before drawing. (x, y) is the direction across the ground, in local units,
 	 * that points right on the screen.
@@ -289,6 +289,21 @@ public final class HdPainter
 	public double scaleAt(double x, double y, double z, double screenX, double screenY)
 	{
 		return ParticlePainter.lensScale(base.pixelsPerUnit(x, y, z, screenX, screenY, sideX, sideY));
+	}
+
+	/**
+	 * WHAT: How many pixels a length in the world covers at a spot.
+	 * FUNCTION: The pixels one local unit covers there, measured a whole tile sideways to the camera, times units.
+	 * WHY: The game rounds screen spots to whole pixels. Measured over one unit, a leaf's size jumped between nothing,
+	 * one and two pixels a unit as it moved, which flickered. Over a tile the rounding hardly shows.
+	 * PRE: (screenX, screenY) is where (x, y, z) is on screen.
+	 * POST: Nothing changes.
+	 * RETURN: the length in pixels, or 0 if it can't be measured
+	 * THROWS: Nothing.
+	 */
+	public double pixels(double x, double y, double z, double screenX, double screenY, double units)
+	{
+		return units * base.pixelsPerUnit(x, y, z, screenX, screenY, sideX, sideY);
 	}
 
 	/**

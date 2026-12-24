@@ -55,7 +55,7 @@ import java.awt.geom.Rectangle2D;
  * WHAT: How each HD kind is drawn.
  * FUNCTION: ground() draws a particle's ground pass (its shadow, ring or glow) and air() the thing itself at its
  * screen spot, each picked by kind. Sizes in pixels are scaled by the HD painter's scaleAt(), so they follow the
- * camera's zoom; sizes in the world are measured with the shared painter's pixels(). The HD look adds the second
+ * camera's zoom; sizes in the world are measured with its pixels(). The HD look adds the second
  * layers, gradients and details; the Low look leaves them out.
  * WHY: The approved preview's drawing, number for number, on the kit's painters.
  * PRE: Client thread, while rendering; g in plain screen pixels.
@@ -182,7 +182,7 @@ final class HdDraw
 	/** How strong a plume's bright top is, as a share of the plume. */
 	static final double STEAM_TOP_ALPHA = 0.5;
 	/** The narrowest a flat piece is drawn when edge-on, as a share of its width. */
-	static final double CHIP_MIN_ACROSS = 0.14;
+	static final double CHIP_MIN_ACROSS = 0.35;
 	/** How dark a chip is when edge-on to the light. */
 	static final double CHIP_SHADE_BASE = 0.62;
 	/** How much lighter a chip gets as it turns face-on. */
@@ -264,7 +264,7 @@ final class HdDraw
 	/** How much glitter's core is mixed toward white. */
 	static final double GLITTER_CORE_WHITE = 0.4;
 	/** The narrowest a leaf or petal is drawn when edge-on, as a share of its width. */
-	static final double LEAF_MIN_ACROSS = 0.15;
+	static final double LEAF_MIN_ACROSS = 0.35;
 	/** How far a falling leaf rocks either way, in radians. */
 	static final double LEAF_ROCK = 0.8;
 	/** The pale green the underside of a leaf leans toward. */
@@ -998,7 +998,7 @@ final class HdDraw
 				feather(g, p, x, y);
 				break;
 			case FLUFF:
-				painter.soft(g, x, y, Math.max(FLUFF_MIN_RADIUS, painter.getBase().pixels(p.x, p.y, p.z, x, y,
+				painter.soft(g, x, y, Math.max(FLUFF_MIN_RADIUS, painter.pixels(p.x, p.y, p.z, x, y,
 					p.size)), WHITE_RGB, FLUFF_ALPHA * fade(p.progress(), FLUFF_FADE_IN, FLUFF_FADE_OUT_FROM));
 				break;
 			case COIN:
@@ -1222,7 +1222,7 @@ final class HdDraw
 		int colour = stepped(FLAME_RAMP, u);
 		double strength = fade(u, FLAME_FADE_IN, FLAME_FADE_OUT_FROM);
 		double units = Motion.lerp(look.startRadius, FLAME_END_SIZE, u * u);
-		double r = Math.max(FLAME_MIN_SIZE, painter.getBase().pixels(p.x, p.y, p.z, x, y, units));
+		double r = Math.max(FLAME_MIN_SIZE, painter.pixels(p.x, p.y, p.z, x, y, units));
 		double lean = Math.max(-FLAME_MAX_LEAN, Math.min(FLAME_MAX_LEAN, p.vx / FLAME_LEAN_SPEED));
 		double half = r * (FLAME_HALF - FLAME_HALF_SHRINK * u);
 		double height = r * (FLAME_HEIGHT + FLAME_HEIGHT_GROWTH * u);
@@ -1275,7 +1275,7 @@ final class HdDraw
 	 */
 	private void chip(Graphics2D g, Particle<HdKind> p, HdLook look, double x, double y)
 	{
-		double k = painter.getBase().pixels(p.x, p.y, p.z, x, y, 1);
+		double k = painter.pixels(p.x, p.y, p.z, x, y, 1);
 		double strength = restFade(p);
 		if (!(k > 0) || !(strength > 0) || look.outline == null)
 		{
@@ -1385,7 +1385,7 @@ final class HdDraw
 	 */
 	private void leaf(Graphics2D g, Particle<HdKind> p, double x, double y)
 	{
-		double k = painter.getBase().pixels(p.x, p.y, p.z, x, y, 1) * p.size;
+		double k = painter.pixels(p.x, p.y, p.z, x, y, 1) * p.size;
 		double strength = restFade(p);
 		if (!(k > 0) || !(strength > 0))
 		{
@@ -1434,7 +1434,7 @@ final class HdDraw
 	 */
 	private void petal(Graphics2D g, Particle<HdKind> p, double x, double y)
 	{
-		double k = painter.getBase().pixels(p.x, p.y, p.z, x, y, 1) * p.size;
+		double k = painter.pixels(p.x, p.y, p.z, x, y, 1) * p.size;
 		double strength = restFade(p);
 		if (!(k > 0) || !(strength > 0))
 		{
@@ -1474,7 +1474,7 @@ final class HdDraw
 	 */
 	private void feather(Graphics2D g, Particle<HdKind> p, double x, double y)
 	{
-		double k = painter.getBase().pixels(p.x, p.y, p.z, x, y, 1) * p.size * FEATHER_HALF;
+		double k = painter.pixels(p.x, p.y, p.z, x, y, 1) * p.size * FEATHER_HALF;
 		double strength = restFade(p);
 		if (!(k > 0) || !(strength > 0))
 		{
@@ -1540,7 +1540,7 @@ final class HdDraw
 			restingCoin(g, p, look, x, y, strength);
 			return;
 		}
-		double r = painter.getBase().pixels(p.x, p.y, p.z, x, y, COIN_RADIUS);
+		double r = painter.pixels(p.x, p.y, p.z, x, y, COIN_RADIUS);
 		if (!(r > 0))
 		{
 			return;
@@ -1843,7 +1843,7 @@ final class HdDraw
 	{
 		Point2D ahead = painter.project(p.x + p.vx * FISH_LOOK_AHEAD, p.y + p.vy * FISH_LOOK_AHEAD,
 			p.z + p.vz * FISH_LOOK_AHEAD);
-		double k = painter.getBase().pixels(p.x, p.y, p.z, x, y, 1) * look.length * FISH_HALF;
+		double k = painter.pixels(p.x, p.y, p.z, x, y, 1) * look.length * FISH_HALF;
 		if (ahead == null || !(k > 0))
 		{
 			return;
@@ -2198,7 +2198,7 @@ final class HdDraw
 	private double puffRadius(Particle<HdKind> p, HdLook look, double x, double y, double u)
 	{
 		double units = Motion.lerp(look.startRadius, look.endRadius, Motion.easeOut(u));
-		return Math.max(MIN_PUFF_RADIUS, painter.getBase().pixels(p.x, p.y, p.z, x, y, units));
+		return Math.max(MIN_PUFF_RADIUS, painter.pixels(p.x, p.y, p.z, x, y, units));
 	}
 
 	/**

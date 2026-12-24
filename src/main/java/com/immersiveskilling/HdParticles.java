@@ -52,7 +52,7 @@ final class HdParticles implements Particles.Stand
 	static
 	{
 		BURSTS.put(Particles.Kind.CHIP, new HdBurst(HdKind.CHIP, 1).flies(80, 210, 150, 310).falls(1000, 0.6)
-			.lasts(1.3, 2).sized(8, 15).tumbles(16, 20).coloured(0xE4C795, 0xD8B67E).cut(HdBurst.Cut.CHIP));
+			.lasts(1.3, 2).sized(8, 15).tumbles(6, 6).coloured(0xE4C795, 0xD8B67E).cut(HdBurst.Cut.CHIP));
 		BURSTS.put(Particles.Kind.SPARK, new HdBurst(HdKind.SPARK, 1).flies(110, 300, 120, 340).falls(1000, 0.7)
 			.lasts(0.35, 0.75).sized(1.4, 2.2).coloured(0xFFF6DA).cools(HdRecipes.FORGE_RAMP));
 		BURSTS.put(Particles.Kind.DUST, new HdBurst(HdKind.SMOKE, 1).flies(20, 65, 15, 45).falls(-6, 1.3)
@@ -62,14 +62,14 @@ final class HdParticles implements Particles.Stand
 		BURSTS.put(Particles.Kind.EMBER, new HdBurst(HdKind.EMBER, 1).flies(5, 25, 50, 110).falls(-12, 0.4)
 			.lasts(1.3, 2.3).sized(1.4, 1.4).around(10, 6).trails(9, 18).coloured(0xFF9A3A, 0xFFB45A));
 		BURSTS.put(Particles.Kind.SHAVING, new HdBurst(HdKind.CHIP, 1).flies(20, 60, 50, 120).falls(380, 1.6)
-			.lasts(1.2, 1.9).sized(8, 14).tumbles(10, 12).sways(3, 14).coloured(0xE8D0A0, 0xD6B070)
+			.lasts(1.2, 1.9).sized(8, 14).tumbles(4, 4).sways(3, 14).coloured(0xE8D0A0, 0xD6B070)
 			.cut(HdBurst.Cut.CURL));
 		BURSTS.put(Particles.Kind.BUBBLE, new HdBurst(HdKind.BUBBLE, 1).flies(4, 14, 35, 75).lasts(0.8, 1.4)
 			.sized(2, 4).around(8, 4).coloured(0xBEF0D2));
 		BURSTS.put(Particles.Kind.GLINT, new HdBurst(HdKind.GLINT, 1).flies(10, 50, 20, 70).falls(30, 1)
 			.lasts(0.45, 0.9).sized(5, 9).around(20, 14).tumbles(1, 0).timed(0, 0.25).coloured(0xFFF0C0));
 		BURSTS.put(Particles.Kind.LEAF, new HdBurst(HdKind.LEAF, 1).flies(40, 90, 80, 140).falls(260, 1.6)
-			.lasts(1.8, 2.8).sized(6, 9).tumbles(4, 6).sways(2.4, 30).coloured(0x6EA046, 0x86B45A, 0x5A8A3C));
+			.lasts(1.8, 2.8).sized(6, 9).tumbles(2, 3).sways(2.4, 30).coloured(0x6EA046, 0x86B45A, 0x5A8A3C));
 		BURSTS.put(Particles.Kind.MOTE, new HdBurst(HdKind.MOTE, 1).flies(6, 20, 35, 75).falls(0, 0.3)
 			.lasts(1.3, 2.1).sized(1.6, 2.2).around(14, 8).trails(7, 0).coloured(0xFFF0BE));
 		BURSTS.put(Particles.Kind.MAGIC, new HdBurst(HdKind.MOTE, 1).flies(70, 160, 40, 130).falls(60, 1.6)
@@ -77,9 +77,9 @@ final class HdParticles implements Particles.Stand
 		BURSTS.put(Particles.Kind.SOIL, new HdBurst(HdKind.GRIT, 1).flies(40, 110, 110, 200).falls(800, 0)
 			.lasts(0.9, 1.2).sized(1.5, 2.6).around(8, 4).coloured(0x5A4028, 0x6E5034, 0x4A3420));
 		BURSTS.put(Particles.Kind.STONE, new HdBurst(HdKind.CHIP, 1).flies(60, 170, 120, 270).falls(1000, 0.3)
-			.lasts(1.2, 1.9).sized(8, 14).tumbles(12, 14).coloured(0x8E877E, 0x766F66).cut(HdBurst.Cut.SHARD));
+			.lasts(1.2, 1.9).sized(8, 14).tumbles(5, 5).coloured(0x8E877E, 0x766F66).cut(HdBurst.Cut.SHARD));
 		BURSTS.put(Particles.Kind.FALLING_LEAF, new HdBurst(HdKind.LEAF, 1).flies(5, 25, -20, 10).falls(120, 2.4)
-			.lasts(4, 5).sized(8, 11).around(60, 20).tumbles(3, 3).sways(2.2, 65)
+			.lasts(4, 5).sized(8, 11).around(60, 20).tumbles(2, 2).sways(2.2, 65)
 			.coloured(0x5F9840, 0x7BAE4E, 0x4C7E34));
 		BURSTS.put(Particles.Kind.STEAM, new HdBurst(HdKind.STEAM, 1).flies(6, 20, 50, 100).falls(0, 0.5)
 			.lasts(0.9, 1.5).around(12, 10).timed(0, 0.35).grows(5, 26, 0.28).coloured(0xF5F8FF));
