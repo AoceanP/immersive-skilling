@@ -250,15 +250,21 @@ final class SkillEffects
 		particles.burst(Particles.Kind.SPARK, x, y, 100, 10, amount);
 	}
 
+	/** The original look's ring round you for a rare find. */
+	void flourishYou(RareTier tier, double x, double y)
+	{
+		boolean gold = Checks.notNull(tier, "tier") == RareTier.GOLDEN;
+		particles.single(Particles.Kind.RIPPLE, x, y, 0, gold ? 0xFFE89A : EffectsOverlay.lighter(tier.lightRgb), 140,
+			1.0);
+	}
+
 	/** The original look's flourish for a rare find, in the find's own colour. */
-	void flourish(RareTier tier, double x, double y, double youX, double youY, double amount)
+	void flourish(RareTier tier, double x, double y, double amount)
 	{
 		boolean gold = Checks.notNull(tier, "tier") == RareTier.GOLDEN;
 		int light = tier.lightRgb;
 		particles.single(Particles.Kind.GLOW, x, y, 90, light, 160, 1.3);
 		particles.single(Particles.Kind.RIPPLE, x, y, 0, light, 200, 1.3);
-		particles.single(Particles.Kind.RIPPLE, youX, youY, 0, gold ? 0xFFE89A : EffectsOverlay.lighter(light), 140,
-			1.0);
 		if (gold)
 		{
 			particles.burst(Particles.Kind.GLINT, x, y, 90, 24, amount);

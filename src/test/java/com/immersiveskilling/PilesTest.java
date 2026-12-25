@@ -121,6 +121,27 @@ public class PilesTest
 		assertEquals(1, game.shownCount());
 	}
 
+	/** A boat has one pile for each job, wherever you stand, and never one you stand in. */
+	@Test
+	public void boatsHaveOnePileForEachJob()
+	{
+		Arrival first = fish(YOUR_TILE, 0);
+		first.isOnBoat = true;
+		Pile pile = piles.add(first, FACING_NORTH, 0, 0);
+		Arrival second = fish(YOUR_TILE + 5, 0);
+		second.isOnBoat = true;
+		second.standX = YOUR_TILE + 5;
+		assertSame(pile, piles.add(second, FACING_NORTH, 0, 0));
+		Arrival third = fish(YOUR_TILE, 0);
+		third.isOnBoat = true;
+		third.standX = YOUR_TILE + 1;
+		nextSpot = tile(YOUR_TILE + 2, YOUR_TILE);
+		Pile beside = piles.add(third, FACING_NORTH, 0, 0);
+		assertNotSame("You stood in the first one", pile, beside);
+		assertEquals("As small as its spot", Piles.HEEL_SCALE, beside.scale, 0);
+		assertSame("The new one is used from now on", beside, piles.add(second, FACING_NORTH, 0, 0));
+	}
+
 	/** The same spot keeps one pile, even when the fishing spot moves. */
 	@Test
 	public void oneContainerPerStandingSpot()
@@ -490,10 +511,18 @@ public class PilesTest
 
 		/** Gives a new pile its tile. */
 		@Override
-		public int[] spotFor(Arrival item, Set<Long> taken)
+		public double[] spotFor(Arrival item, Set<Long> taken)
 		{
 			takenThen = taken;
-			return nextSpot;
+			return nextSpot == null ? null : Spots.of(Piles.middle(nextSpot[0]), Piles.middle(nextSpot[1]),
+				item.isOnBoat ? Piles.HEEL_SCALE : 1);
+		}
+
+		/** The ground is at the water. */
+		@Override
+		public double overSea(Pile pile, double x, double y)
+		{
+			return 0;
 		}
 	}
 }

@@ -59,6 +59,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.Model;
 import net.runelite.api.NPC;
 import net.runelite.api.ObjectComposition;
+import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.Scene;
 import net.runelite.api.Skill;
@@ -135,7 +136,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.11.1";
+	static final String PLUGIN_VERSION = "1.11.2";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -275,8 +276,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private static final double SEA_HEIGHT = 2;
 	/** How high the hook lifts it before it swings over the deck. */
 	private static final double HOOK_HEIGHT = 120;
-	/** How far out a catch comes from when its spot can't be told on a boat, in tiles. */
+	/** At least how far out a catch comes from when its spot can't be told on a boat, in tiles. */
 	private static final double SEA_TILES = 2;
+	/** How far from its own tile a salvaging hook splashes, in tiles: far enough for the ring to clear the hull. */
+	private static final double HOOK_TILES = 1.5;
+	/** The same for a trawling net, which hangs further out. */
+	private static final double NET_TILES = 1.85;
+	/** Where the turn of an object is in its settings, in quarters. */
+	private static final int TURN_SHIFT = 6;
+	/** How many quarters there are, less one, to read only the turn. */
+	private static final int TURN_BITS = 3;
+	/** How far away the hook or net on your boat can be, in tiles. */
+	private static final int GEAR_REACH = 8;
 	/** How far apart the spots are that show how a boat lies: a few tiles, so whole numbers are close enough. */
 	private static final int BOAT_STEP = 512;
 	/** How high over an item its rare moment plays. */
@@ -471,6 +482,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private FlyingItems flying;
 	private Piles piles;
 	private SkillEffects effects;
+	/** The same, on the sea beside your boat. */
+	private SkillEffects seaEffects;
 	// What play() is showing right now: how many items, the rare find they are (or null), and where the one that
 	// went to a pile will land (or null).
 	private int batchNow = 1;
@@ -489,6 +502,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private double lastActivityTime;
 	private double targetX;
 	private double targetY;
+	// Whether the last catch came out of the sea beside your boat, which is at another height than the deck.
+	private boolean isSeaCatch;
 	private LocalPoint lastStandPoint;
 	// Swing tracking for the in-between effects: the animation and frame last seen, when the last swing landed, and
 	// how many swings (or fallback beats) there have been, for the every-few-beats extras.
@@ -664,9 +679,16 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return impCollect(pile.x, pile.y, top, pile.plane, at) ? Flights.IMP_LANDS : 0;
 		}
 
+		/** How high the ground is over the sea at a spot on a pile's boat. */
+		@Override
+		public double overSea(Pile pile, double x, double y)
+		{
+			return -Perspective.getTileHeight(client, new LocalPoint((int) x, (int) y, pile.view), pile.plane);
+		}
+
 		/** Where a new pile goes. */
 		@Override
-		public int[] spotFor(Arrival item, Set<Long> taken)
+		public double[] spotFor(Arrival item, Set<Long> taken)
 		{
 			Player player = client.getLocalPlayer();
 			LocalPoint at = player == null ? null : player.getLocalLocation();
@@ -686,19 +708,20 @@ public class ImmersiveSkillingPlugin extends Plugin
 			int py = at.getSceneY();
 			if (!onBoat())
 			{
-				return SpotFinder.onLand(ground, px, py, work, ground.toCamera(), taken);
+				int[] tile = SpotFinder.onLand(ground, px, py, work, ground.toCamera(), taken);
+				return tile == null ? null : Spots.of(Piles.middle(tile[0]), Piles.middle(tile[1]), 1);
 			}
-			double[] face = facing();
-			int nearX = (int) Math.floor(work[0]);
-			int nearY = (int) Math.floor(work[1]);
-			if (item.activity == Activity.FISHING)
+			ground.onDeckOnly();
+			double reach = config.hdLook() ? SpotFinder.PILE_REACH : SpotFinder.LOOSE_REACH;
+			for (Pile each : piles.all())
 			{
-				// The spot can be far out. What counts is the side of the boat it's on.
-				nearX = px + Integer.signum(nearX - px);
-				nearY = py + Integer.signum(nearY - py);
+				if (each.view == at.getWorldView() && !taken.isEmpty())
+				{
+					ground.fill(each.x, each.y, reach * each.scale);
+				}
 			}
-			return SpotFinder.onDeck(ground.onDeckOnly(), px, py, (int) Math.round(face[0]), (int) Math.round(face[1]),
-				nearX, nearY, taken);
+			double[] spot = SpotFinder.onDeck(ground, px, py, reach);
+			return spot != null ? spot : SpotFinder.onDeck(ground.withoutCrew(), px, py, reach);
 		}
 	}
 
@@ -855,6 +878,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		flying = new FlyingItems(props, models);
 		piles = new Piles(props, models, new PileEvents());
 		effects = new SkillEffects(overlay.getParticles(), overlay.getHd());
+		seaEffects = new SkillEffects(overlay.getSea().particles, overlay.getSea().hd);
 		overlay.clear();
 		lookShown = null;
 		syncLook();
@@ -986,6 +1010,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void resetState()
 	{
 		lastInventory = null;
+		isSeaCatch = false;
 		swingAnimation = NOT_ANIMATING;
 		lastSwingTime = Double.NEGATIVE_INFINITY;
 		lastTrapAt = null;
@@ -2155,6 +2180,28 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private LocalPoint findObjectWithin(int reach, String... words)
 	{
+		GameObject found = gearWithin(reach, words);
+		return found == null ? null : found.getLocalLocation();
+	}
+
+	/** Where a hook or a net on your boat goes into the sea: over the rail, the way it faces. Null without one. */
+	private LocalPoint gearInSea(String name, double tilesOut)
+	{
+		GameObject gear = gearWithin(GEAR_REACH, name);
+		return gear == null ? null : overTheRail(gear.getLocalLocation(), gear.getConfig(), tilesOut);
+	}
+
+	/** The spot this many tiles out from an object, the way it faces: south, or turned clockwise by its settings. */
+	static LocalPoint overTheRail(LocalPoint from, int settings, double tilesOut)
+	{
+		double angle = (settings >> TURN_SHIFT & TURN_BITS) * Math.PI / 2;
+		return new LocalPoint((int) Math.round(from.getX() - Math.sin(angle) * tilesOut * TILE_SIZE),
+			(int) Math.round(from.getY() - Math.cos(angle) * tilesOut * TILE_SIZE), from.getWorldView());
+	}
+
+	/** As findObjectWithin(), but the object itself. */
+	private GameObject gearWithin(int reach, String... words)
+	{
 		Player player = client.getLocalPlayer();
 		if (player == null || player.getLocalLocation() == null)
 		{
@@ -2166,7 +2213,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		int plane = wv.getPlane();
 		int px = player.getLocalLocation().getSceneX();
 		int py = player.getLocalLocation().getSceneY();
-		LocalPoint best = null;
+		GameObject best = null;
 		int bestDist = Integer.MAX_VALUE;
 		for (int x = px - reach; x <= px + reach; x++)
 		{
@@ -2191,7 +2238,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 						if (dist < bestDist)
 						{
 							bestDist = dist;
-							best = object.getLocalLocation();
+							best = object;
 						}
 					}
 				}
@@ -2320,7 +2367,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				if (config.splashes())
 				{
 					// The catch leaps out of the fishing spot itself, with a splash and rings.
-					effects.splash(src[0], src[1], heading, itemId > 0 && !config.catchBasket(), amount);
+					effectsThere().splash(src[0], src[1], heading, itemId > 0 && !config.catchBasket(), amount);
 				}
 				if (config.catchBasket() && itemId > 0)
 				{
@@ -2426,7 +2473,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				|| activity == Activity.SPELLCASTING;
 			double popX = sentNow != null ? sentNow.pile.x : overYou ? at.getX() : targetX;
 			double popY = sentNow != null ? sentNow.pile.y : overYou ? at.getY() : targetY;
-			overlay.addPop(new EffectsOverlay.Pop(itemId, popText, popX, popY, plane, now));
+			overlay.addPop(new EffectsOverlay.Pop(itemId, popText, popX, popY, plane, now)
+				.overSea(isSeaCatch && sentNow == null));
 		}
 		flying.setRare(null);
 		if (rare != null)
@@ -2449,6 +2497,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		{
 			item.hauledFrom(Spots.of(src[0], src[1], SEA_HEIGHT));
 		}
+		item.isFromSea = isSeaCatch && (activity == Activity.FISHING || activity == Activity.SAILING);
+		item.isOnBoat = onBoat();
 		item.standX = at.getSceneX();
 		item.standY = at.getSceneY();
 		Player player = client.getLocalPlayer();
@@ -2542,12 +2592,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHY: The tile in front of you isn't always where things come from: a big yew's trunk or a fishing spot two
 	 * tiles out are somewhere else.
 	 * PRE: Client thread. (tx, ty) is the tile in front of you, used when nothing is found.
-	 * POST: Nothing changes.
+	 * POST: isSeaCatch says whether it comes out of the sea beside your boat.
 	 * RETURN: {x, y, middle x, middle y, size in tiles (0 when nothing was found)} in local units
 	 * THROWS: IllegalStateException, naming the id, if the game can't read an item or object this looks up.
 	 */
 	private double[] source(Activity activity, LocalPoint at, double tx, double ty)
 	{
+		isSeaCatch = activity == Activity.FISHING && onBoat();
 		switch (activity)
 		{
 			case FISHING:
@@ -2560,13 +2611,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 					return Spots.of(seen[0], seen[1], seen[0], seen[1], 1);
 				}
 				// Trawling from a boat: the catch comes up out of your net.
-				LocalPoint net = onBoat() ? findObjectWithin(8, "trawling net") : null;
+				LocalPoint net = onBoat() ? gearInSea("trawling net", NET_TILES) : null;
 				if (net != null)
 				{
 					return Spots.of(net.getX(), net.getY(), net.getX(), net.getY(), 1);
 				}
 				// Otherwise out of the water: on a boat that's further than the tile in front of you.
-				double reach = onBoat() ? SEA_TILES : 1;
+				double reach = onBoat() ? seaAhead(at, (tx - at.getX()) / TILE_SIZE, (ty - at.getY()) / TILE_SIZE) : 1;
 				double wx = at.getX() + (tx - at.getX()) * reach;
 				double wy = at.getY() + (ty - at.getY()) * reach;
 				return Spots.of(wx, wy, wx, wy, 0);
@@ -2587,6 +2638,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 		boolean same = sourceSeen != null && sourceActivity == activity && at.equals(sourceStand)
 			&& client.getTickCount() - sourceTick <= SOURCE_TICKS;
 		return same ? sourceSeen : new double[]{tx, ty, tx, ty, 0};
+	}
+
+	/** How many tiles ahead of you the sea beside your boat is. */
+	private double seaAhead(LocalPoint at, double east, double north)
+	{
+		return new SceneGround(client, viewOf(client.getLocalPlayer()), at, this::shownForm, Spots.of(0, 0))
+			.toSea(at.getSceneX(), at.getSceneY(), east, north, SEA_TILES);
 	}
 
 	/** Where a fishing spot is on the map you're standing on. */
@@ -3771,13 +3829,15 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return;
 		}
 		// Salvage: up from the hook, dripping, and onto the pile on deck.
-		LocalPoint hook = findObjectWithin(8, "salvaging hook");
-		double x = hook != null ? hook.getX() : at.getX() + fx * TILE_SIZE;
-		double y = hook != null ? hook.getY() : at.getY() + fy * TILE_SIZE;
+		isSeaCatch = onBoat();
+		LocalPoint hook = isSeaCatch ? gearInSea("salvaging hook", HOOK_TILES) : null;
+		double reach = isSeaCatch ? seaAhead(at, fx, fy) * TILE_SIZE : TILE_SIZE;
+		double x = hook != null ? hook.getX() : at.getX() + fx * reach;
+		double y = hook != null ? hook.getY() : at.getY() + fy * reach;
 		if (config.seaSpray())
 		{
-			particles.burst(Particles.Kind.DROPLET, x, y, 20, 12, amount);
-			particles.single(Particles.Kind.RIPPLE, x, y, 0, 0xDCF0FF, 90, 1.2);
+			particlesThere().burst(Particles.Kind.DROPLET, x, y, 20, 12, amount);
+			particlesThere().single(Particles.Kind.RIPPLE, x, y, 0, 0xDCF0FF, 90, 1.2);
 		}
 		if (config.salvageHaul())
 		{
@@ -4188,6 +4248,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		// Agility has no item and no spot to work on, so a rare one plays where you land.
 		targetX = at.getX();
 		targetY = at.getY();
+		isSeaCatch = false;
 		sentNow = null;
 		RareTier rare = rollRare();
 		if (rare != null)
@@ -4229,21 +4290,23 @@ public class ImmersiveSkillingPlugin extends Plugin
 		else if (isHd)
 		{
 			double[] spot = Spots.of(targetX, targetY, RARE_HEIGHT);
+			RareMoments moments = isSeaCatch ? overlay.getSea().moments : overlay.getMoments();
 			if (tier == RareTier.CELESTIAL)
 			{
 				// The star falls first.
-				overlay.getMoments().comet(spot);
+				moments.comet(spot);
 				shows = now + RareMoments.COMET_SECONDS;
-				later.add(new Later(shows, () -> overlay.getMoments().play(tier, spot, amount)));
+				later.add(new Later(shows, () -> moments.play(tier, spot, amount)));
 			}
 			else
 			{
-				overlay.getMoments().play(tier, spot, amount);
+				moments.play(tier, spot, amount);
 			}
 		}
 		else
 		{
-			effects.flourish(tier, targetX, targetY, at.getX(), at.getY(), amount);
+			effects.flourishYou(tier, at.getX(), at.getY());
+			effectsThere().flourish(tier, targetX, targetY, amount);
 		}
 		rareTwist(activity, targetX, targetY, at, amount);
 		if (config.itemPops())
@@ -4274,10 +4337,22 @@ public class ImmersiveSkillingPlugin extends Plugin
 		refreshPanel();
 	}
 
+	/** The particles for where the last item came from: the sea beside your boat, or where you stand. */
+	private Particles particlesThere()
+	{
+		return isSeaCatch ? overlay.getSea().particles : overlay.getParticles();
+	}
+
+	/** As particlesThere(), for the skills' own effects. */
+	private SkillEffects effectsThere()
+	{
+		return isSeaCatch ? seaEffects : effects;
+	}
+
 	/** What a skill adds to a rare find. */
 	private void rareTwist(Activity activity, double x, double y, LocalPoint at, double amount)
 	{
-		Particles p = overlay.getParticles();
+		Particles p = particlesThere();
 		switch (activity)
 		{
 			case WOODCUTTING:
@@ -4328,7 +4403,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), 60, 12, amount);
 				break;
 			default:
-				p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), 90, 16, amount);
+				overlay.getParticles().burst(Particles.Kind.GLINT, at.getX(), at.getY(), 90, 16, amount);
 				break;
 		}
 	}
@@ -4617,12 +4692,12 @@ public class ImmersiveSkillingPlugin extends Plugin
 			// An item that just came has its own, bigger one.
 			if (seconds() - lastActivityTime >= SAME_HIT_SECONDS && effectsOn(lastActivity))
 			{
-				effects.swing(lastActivity, targetX, targetY, Math.atan2(you.getY() - targetY, you.getX() - targetX),
-					oreRgb, beats);
+				effectsThere().swing(lastActivity, targetX, targetY, Math.atan2(you.getY() - targetY,
+					you.getX() - targetX), oreRgb, beats);
 			}
 			return;
 		}
-		Particles particles = overlay.getParticles();
+		Particles particles = particlesThere();
 		switch (lastActivity)
 		{
 			case WOODCUTTING:
@@ -5656,6 +5731,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		overlay.setLook(isHd, config.amount() != ImmersiveSkillingConfig.Amount.SUBTLE_COLOUR, piles.all());
 		overlay.setRings(config.groundRings());
 		effects.setDetailed(isHd);
+		seaEffects.setDetailed(isHd);
 		flying.setDetailed(isHd);
 		piles.setUp(isHd, config.pileSize().getCount());
 	}

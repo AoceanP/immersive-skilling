@@ -48,6 +48,10 @@ final class Arrival
 	RareTier tier;
 	/** Where the hook takes it out of the sea, {east, north, height}, or null for everything else. */
 	double[] sea;
+	/** Whether it comes out of the sea beside a boat, so it starts over the water and not over a tile. */
+	boolean isFromSea;
+	/** Whether you're on a boat, which has one pile for each job. */
+	boolean isOnBoat;
 	/** The middle of what it came from, in local units: {east, north}. */
 	double[] work;
 	/** How many tiles wide that is; 0 when there's no such thing, as when you fletch. */

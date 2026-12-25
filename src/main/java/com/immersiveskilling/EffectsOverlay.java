@@ -28,6 +28,7 @@ import com.immersiveskilling.kit.core.Checks;
 import com.immersiveskilling.kit.core.Motion;
 import com.immersiveskilling.kit.hd.HdEffects;
 import com.immersiveskilling.kit.paint.HdPainter;
+import com.immersiveskilling.kit.paint.Projector;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -121,6 +122,8 @@ class EffectsOverlay extends Overlay
 		// How long it shows, and in what colour.
 		double seconds = POP_SECONDS;
 		int rgb = WHITE_RGB;
+		// Whether it's over the sea beside a boat, where the ground is the water.
+		boolean isOverSea;
 
 		/**
 		 * WHAT: Makes a pop.
@@ -149,11 +152,79 @@ class EffectsOverlay extends Overlay
 			seconds = MOMENT_SECONDS;
 			return this;
 		}
+
+		/** Says whether it's over the sea beside a boat. */
+		Pop overSea(boolean is)
+		{
+			isOverSea = is;
+			return this;
+		}
+	}
+
+	/**
+	 * Everything that plays over one kind of ground: the land or deck you stand on, or the sea beside a boat. A boat's
+	 * own map is wrong about how high the sea is, so what plays there is kept apart and drawn at the water's height.
+	 */
+	static final class EffectLayer
+	{
+		/** Where the particles' random numbers start. */
+		private static final long RANDOM_SEED = 7;
+
+		/** The original look's particles. */
+		final Particles particles = new Particles(RANDOM_SEED);
+		/** The HD look's effects. */
+		final HdEffects hd;
+		/** What a rare find plays in the HD look. */
+		final RareMoments moments;
+		/** What the plugin's own bursts turn into in the HD look. */
+		private final HdParticles stand;
+
+		/** Makes an empty layer that finds its place on screen with this. */
+		EffectLayer(Projector projector)
+		{
+			hd = new HdEffects(new HdPainter(Checks.notNull(projector, "projector")));
+			moments = new RareMoments(hd);
+			stand = new HdParticles(hd);
+		}
+
+		/** Switches between the two looks. */
+		void setHd(boolean on)
+		{
+			clear();
+			particles.setStand(on ? stand : null);
+		}
+
+		/** Turns rings on the ground on or off. */
+		void setRings(boolean on)
+		{
+			particles.rings = on;
+			hd.getParticles().setRings(on);
+		}
+
+		/** Whether nothing is playing. */
+		boolean isEmpty()
+		{
+			return particles.getLive().isEmpty() && hd.getParticles().getLive().isEmpty();
+		}
+
+		/** Removes everything that's playing. */
+		void clear()
+		{
+			particles.clear();
+			hd.clear();
+			moments.clear();
+		}
 	}
 
 	private final Client client;
 	private final ItemManager itemManager;
-	private final Particles particles = new Particles(7);
+	/** What plays on the land or the deck you're on. */
+	private final EffectLayer land = new EffectLayer(this::projectSpot);
+	private final Particles particles = land.particles;
+	/** What plays on the sea beside your boat. */
+	private final EffectLayer sea = new EffectLayer(this::projectSpot);
+	/** True while the sea's effects are moved or drawn, when the ground is the water. */
+	private boolean isAtSea;
 	private final List<Pop> pops = new ArrayList<>();
 	private int plane;
 	private int view = WorldView.TOPLEVEL;
@@ -161,13 +232,11 @@ class EffectsOverlay extends Overlay
 	private static final int TURN_REACH = 1024;
 	private long lastNanos;
 	/** The HD look's effects. They're only drawn while hdOn is true. */
-	private final HdEffects hd = new HdEffects(new HdPainter(this::projectSpot));
+	private final HdEffects hd = land.hd;
 	/** What a rare find plays in the HD look. */
-	private final RareMoments moments = new RareMoments(hd);
+	private final RareMoments moments = land.moments;
 	/** The signs of life on piles in the HD look. */
 	private final PileLife life = new PileLife(hd);
-	/** What the plugin's own bursts turn into in the HD look. */
-	private final HdParticles stand = new HdParticles(hd);
 	/** The piles whose rare finds glow. */
 	private List<Pile> glowing = java.util.Collections.emptyList();
 	/** True while the HD look is on. */
@@ -199,8 +268,8 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: The overlay's particle system.
-	 * FUNCTION: It hands back the one shared particle system that every effect adds to.
-	 * WHY: Every effect in the plugin adds its particles here, so there is exactly one list being drawn.
+	 * FUNCTION: It hands back the one shared particle system that every effect on land or deck adds to.
+	 * WHY: Every effect adds its particles here, except on the sea beside a boat, which has getSea().
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: the particle system
@@ -209,6 +278,12 @@ class EffectsOverlay extends Overlay
 	Particles getParticles()
 	{
 		return particles;
+	}
+
+	/** What plays on the sea beside your boat, drawn at the water's height. */
+	EffectLayer getSea()
+	{
+		return sea;
 	}
 
 	/** The HD look's effects. */
@@ -234,21 +309,20 @@ class EffectsOverlay extends Overlay
 	{
 		glowing = Checks.notNull(piles, "piles");
 		hd.setDetailed(detailed);
+		sea.hd.setDetailed(detailed);
 		if (on != hdOn)
 		{
 			hdOn = on;
-			particles.clear();
-			hd.clear();
-			moments.clear();
-			particles.setStand(on ? stand : null);
+			land.setHd(on);
+			sea.setHd(on);
 		}
 	}
 
 	/** Turns rings on the ground on or off. */
 	void setRings(boolean on)
 	{
-		particles.rings = on;
-		hd.getParticles().setRings(on);
+		land.setRings(on);
+		sea.setRings(on);
 	}
 
 	/**
@@ -340,9 +414,8 @@ class EffectsOverlay extends Overlay
 	 */
 	void clear()
 	{
-		particles.clear();
-		hd.clear();
-		moments.clear();
+		land.clear();
+		sea.clear();
 		pops.clear();
 		pileLabels = java.util.Collections.emptyList();
 	}
@@ -434,9 +507,30 @@ class EffectsOverlay extends Overlay
 	private void updateHd(double dt)
 	{
 		double yaw = cameraAngle(client.getCameraYaw()) - boatTurn();
-		hd.getPainter().setCameraSide(Math.cos(yaw), Math.sin(yaw));
-		hd.update(dt);
-		moments.update();
+		updateHd(land, yaw, dt);
+		onGround(true, () -> updateHd(sea, yaw, dt));
+	}
+
+	/** Moves one layer's HD effects on by one frame. */
+	private static void updateHd(EffectLayer layer, double yaw, double dt)
+	{
+		layer.hd.getPainter().setCameraSide(Math.cos(yaw), Math.sin(yaw));
+		layer.hd.update(dt);
+		layer.moments.update();
+	}
+
+	/** Does something with the water as the ground, or the land or deck as usual. */
+	private void onGround(boolean isSea, Runnable work)
+	{
+		isAtSea = isSea;
+		try
+		{
+			work.run();
+		}
+		finally
+		{
+			isAtSea = false;
+		}
 	}
 
 	/** How far the boat you see effects on is turned, in radians. Spots on a boat turn with it; the camera doesn't. */
@@ -488,9 +582,9 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: Draws one frame of effects.
-	 * FUNCTION: dt is the time since the last frame, from System.nanoTime(), and particles.update(dt) moves
-	 * everything by that much. If there's nothing to draw it returns straight away. Otherwise it draws every
-	 * particle, the HD look's effects, the pops that aren't over yet (removing the others), and then the pile label.
+	 * FUNCTION: dt is the time since the last frame, from System.nanoTime(), and each update(dt) moves things by that
+	 * much. If there's nothing to draw it returns straight away. Otherwise it draws every particle (those on the sea
+	 * beside a boat first), the HD look's effects, the pops that aren't over yet, and then the pile label.
 	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth whatever the
 	 * frame rate is.
 	 * PRE: Client thread. g is the game's graphics.
@@ -506,17 +600,19 @@ class EffectsOverlay extends Overlay
 		lastNanos = nanos;
 		// Guarded like the drawing below, so a bad frame time costs one frame, never the overlay.
 		guardedDraw(g, () -> particles.update(dt));
+		guardedDraw(g, () -> sea.particles.update(dt));
 		if (hdOn)
 		{
 			guardedDraw(g, () -> updateHd(dt));
 		}
 		List<PileLabel> labels = pileLabels;
 		boolean anyHd = hdOn && (!hd.getParticles().getLive().isEmpty() || !glowing.isEmpty());
-		if (particles.getLive().isEmpty() && pops.isEmpty() && labels.isEmpty() && !anyHd)
+		if (particles.getLive().isEmpty() && sea.isEmpty() && pops.isEmpty() && labels.isEmpty() && !anyHd)
 		{
 			return null;
 		}
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		onGround(true, () -> drawSea(g));
 		for (Particles.Particle p : particles.getLive())
 		{
 			guardedDraw(g, () -> drawParticle(g, p));
@@ -544,13 +640,28 @@ class EffectsOverlay extends Overlay
 				it.remove();
 				continue;
 			}
-			guardedDraw(g, () -> drawPop(g, pop, age));
+			// Over your head is over the deck, even for a catch from the sea.
+			boolean isSea = pop.isOverSea && config.popPlace() != ImmersiveSkillingConfig.PopPlace.OVER_YOU;
+			guardedDraw(g, () -> onGround(isSea, () -> drawPop(g, pop, age)));
 		}
 		if (!labels.isEmpty())
 		{
 			guardedDraw(g, () -> drawPileLabel(g));
 		}
 		return null;
+	}
+
+	/** Draws everything on the sea beside your boat. */
+	private void drawSea(Graphics2D g)
+	{
+		for (Particles.Particle p : sea.particles.getLive())
+		{
+			guardedDraw(g, () -> drawParticle(g, p));
+		}
+		if (hdOn)
+		{
+			guardedDraw(g, () -> sea.hd.draw(g));
+		}
 	}
 
 	/**
@@ -589,8 +700,10 @@ class EffectsOverlay extends Overlay
 
 	/**
 	 * WHAT: Turns a spot in the world into a spot on the screen.
-	 * FUNCTION: Perspective.localToCanvas() turns a world spot and height into a spot on your screen.
-	 * WHY: Everything the overlay draws lives in the world but is painted on the flat screen.
+	 * FUNCTION: Perspective.localToCanvas() turns a world spot and height into a spot on your screen. For the sea
+	 * beside a boat, the height the boat's map gives that spot is taken off again, which leaves the water's.
+	 * WHY: Everything the overlay draws lives in the world but is painted on the flat screen. A boat's map has the sea
+	 * at many heights, so a ring on the water stood up out of it (issue #31).
 	 * PRE: Client thread. (x, y) are local units; z is the height above the ground.
 	 * POST: Nothing changes.
 	 * RETURN: the screen point, or null when it's off screen or behind the camera
@@ -599,7 +712,9 @@ class EffectsOverlay extends Overlay
 	private Point project(double x, double y, double z)
 	{
 		LocalPoint lp = new LocalPoint((int) x, (int) y, view);
-		return Perspective.localToCanvas(client, lp, plane, (int) z);
+		WorldView boat = isAtSea && view != WorldView.TOPLEVEL ? client.getWorldView(view) : null;
+		int extra = boat == null ? 0 : boat.getTileHeight(lp.getX(), lp.getY(), plane);
+		return Perspective.localToCanvas(client, lp, plane, (int) z + extra);
 	}
 
 	/**

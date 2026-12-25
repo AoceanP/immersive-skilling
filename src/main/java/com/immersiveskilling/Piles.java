@@ -44,8 +44,8 @@ import net.runelite.api.gameval.ItemID;
 
 /**
  * Looks after every pile: makes it, throws things on it, and clears it away when you leave. This was spread over the
- * plugin. Here the rules are in one place: one pile for each spot you stand on, counts that are always right, a rare
- * find that's never lost on a full pile, and nothing that jumps.
+ * plugin. Here the rules are in one place: one pile for each spot you stand on, or for each job on a boat, counts that
+ * are always right, a rare find that's never lost on a full pile, and nothing that jumps.
  */
 final class Piles
 {
@@ -134,8 +134,11 @@ final class Piles
 		/** A pile is about to be cleared because you left. */
 		double leaving(Pile pile);
 
-		/** Where a new pile goes. */
-		int[] spotFor(Arrival item, Set<Long> taken);
+		/** Where a new pile goes, as {x, y, size}, or null when there's no room. */
+		double[] spotFor(Arrival item, Set<Long> taken);
+
+		/** How high the ground is over the sea at a spot on a pile's boat, which is 0 off the boat's map. */
+		double overSea(Pile pile, double x, double y);
 	}
 
 	/** Moves the models. */
@@ -214,12 +217,22 @@ final class Piles
 			{
 				continue;
 			}
+			double dx = Math.abs(each.x - middle(item.standX));
+			double dy = Math.abs(each.y - middle(item.standY));
+			double away = Math.hypot(dx, dy);
+			double gap = (detailed ? SpotFinder.PILE_REACH : SpotFinder.LOOSE_REACH) * each.scale;
+			if (item.isOnBoat && (each.isDone || each.stand != stand && Math.max(dx, dy) < gap + SpotFinder.YOUR_REACH))
+			{
+				// You're standing in it, or it's going already, so another one is used.
+				each.isDone = true;
+				continue;
+			}
 			if (each.stand == stand)
 			{
 				return each;
 			}
-			double away = Math.hypot(each.x - middle(item.standX), each.y - middle(item.standY));
-			if (item.workSize > 0 && each.resource.equals(resource) && away <= REUSE_TILES * GameUnits.TILE_SIZE)
+			if (item.isOnBoat && away <= WALK_AWAY_TILES * GameUnits.TILE_SIZE
+				|| item.workSize > 0 && each.resource.equals(resource) && away <= REUSE_TILES * GameUnits.TILE_SIZE)
 			{
 				near = each;
 			}
@@ -235,7 +248,7 @@ final class Piles
 	}
 
 	/** The middle of a tile. */
-	private static double middle(int tile)
+	static double middle(int tile)
 	{
 		return tile * (double) GameUnits.TILE_SIZE + GameUnits.HALF_TILE;
 	}
@@ -256,12 +269,18 @@ final class Piles
 					(int) Math.floor(each.y / GameUnits.TILE_SIZE)));
 			}
 		}
-		int[] tile = listener.spotFor(item, taken);
-		double x = tile != null ? middle(tile[0]) : middle(item.standX) - facing[0] * HEEL_BACK;
-		double y = tile != null ? middle(tile[1]) : middle(item.standY) - facing[1] * HEEL_BACK;
+		double[] spot = listener.spotFor(item, taken);
+		if (spot == null && item.isOnBoat)
+		{
+			// There's no room beside the crates of other jobs, so they leave right away.
+			clearAll(item.now);
+			spot = listener.spotFor(item, Collections.emptySet());
+		}
+		double x = spot != null ? spot[0] : middle(item.standX) - facing[0] * HEEL_BACK;
+		double y = spot != null ? spot[1] : middle(item.standY) - facing[1] * HEEL_BACK;
 		int turn = Math.round(heading / (float) GameUnits.QUARTER_TURN) * GameUnits.QUARTER_TURN & GameUnits.TURN_MASK;
 		Pile pile = new Pile(nextId++, item.activity, resourceKey(item), PileLayout.key(item.standX, item.standY), x, y,
-			plane, props.getView(), turn, tile != null ? 1 : HEEL_SCALE);
+			plane, props.getView(), turn, spot != null ? spot[2] : HEEL_SCALE);
 		piles.add(pile);
 		putDownHolder(pile, item);
 		return pile;
@@ -327,7 +346,10 @@ final class Piles
 		int nth = pile.sent++;
 		Stuff stuff = Stuff.of(item.activity, item.name);
 		double heft = stuff == Stuff.WATER ? Motion.clamp((mesh.length - LIGHT_LENGTH) / HEAVY_SPAN) : Toss.HALF_HEFT;
-		double[] start = item.sea == null ? item.from : Spots.of(item.sea[0], item.sea[1], item.from[2]);
+		// On a boat heights are over the deck, so the sea is below 0.
+		double deck = item.isFromSea ? listener.overSea(pile, pile.x, pile.y) : 0;
+		double[] start = item.sea != null ? Spots.of(item.sea[0], item.sea[1], item.from[2])
+			: Spots.of(item.from[0], item.from[1], item.from[2] - deck);
 		Toss toss = new Toss(stuff.feel, start[0], start[1], start[2], to[0], to[1], to[2], item.peak,
 			(int) Math.round(slot[Packing.SLOT_TURN]) + pile.turn)
 			.vary(VARY_LEAST + VARY_SPAN * (nth * VARY_STRIDE % VARY_STEPS) / VARY_STEPS, heft, nth % 2 == 1);
@@ -335,7 +357,9 @@ final class Piles
 		{
 			toss.sinking((FULL_LIFT + SINK_EXTRA) * pile.scale);
 		}
-		PropPath path = item.sea == null ? toss : Flights.haul(item.sea, item.from[2], toss);
+		PropPath flight = item.sea == null ? toss
+			: Flights.haul(Spots.of(item.sea[0], item.sea[1], item.sea[2] - deck), item.from[2], toss);
+		PropPath path = item.isFromSea ? Flights.overSea(flight, deck, (x, y) -> listener.overSea(pile, x, y)) : flight;
 		double wait = item.sea == null ? 0 : Flights.HAUL_SECONDS;
 		double lands = item.now + wait + toss.landsAt();
 		Matter matter = Stuff.matterOf(item.activity, item.name);

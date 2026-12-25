@@ -26,11 +26,15 @@ package com.immersiveskilling;
 
 import com.immersiveskilling.kit.core.Checks;
 import com.immersiveskilling.kit.core.GameUnits;
+import com.immersiveskilling.kit.core.Motion;
 import java.awt.Shape;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import net.runelite.api.Client;
@@ -38,9 +42,13 @@ import net.runelite.api.CollisionData;
 import net.runelite.api.CollisionDataFlag;
 import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
+import net.runelite.api.GroundObject;
+import net.runelite.api.Model;
+import net.runelite.api.NPC;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.Point;
+import net.runelite.api.Renderable;
 import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WallObject;
@@ -64,6 +72,20 @@ final class SceneGround implements SpotFinder.Ground
 	private static final int PILE_MIDDLE = 25;
 	/** How many tiles towards the camera are checked for things in the way. */
 	private static final int VIEW_REACH = 5;
+	/** On a boat, how high over the deck a pile starts and ends. A mark on the floor is lower and a sail is higher. */
+	private static final double PILE_BOTTOM = 8;
+	/** As PILE_BOTTOM, for the top. */
+	private static final double PILE_TOP = 96;
+	/** How much room someone of the crew takes, each way. */
+	private static final double CREW_REACH = 24;
+	/** How far a boat's hull and a ring on the water beside it reach past the deck, in tiles. */
+	private static final double HULL_TILES = 1;
+	/** The same for the bow, which is in the south of every boat. */
+	private static final double BOW_TILES = 2.9;
+	/** How many tiles further each next look for the end of the deck is. */
+	private static final double SEA_STEP = 0.5;
+	/** Where the north side is in a box. */
+	private static final int BOX_NORTH = 3;
 
 	/** The game client. */
 	private final Client client;
@@ -73,16 +95,24 @@ final class SceneGround implements SpotFinder.Ground
 	private final int plane;
 	/** The walking map, or null when the game has none. */
 	private final int[][] flags;
+	/** How far in the map's first tile is: a boat's walking map has a border round it, and the world's has none. */
+	private final int border;
 	/** The tiles of your floor. */
 	private final Tile[][] tiles;
 	/** What an object looks like right now, by its id. */
 	private final IntFunction<ObjectComposition> forms;
 	/** The middle of what you're working on, in tiles: {east, north}. */
 	private final double[] work;
+	/** Where you are. */
+	private final LocalPoint you;
 	/** The way to the camera, one unit long: {east, north}. */
 	private final double[] camera;
 	/** True on a boat, where only real deck counts. */
 	private boolean deckOnly;
+	/** What piles on a boat stay clear of, as {west, east, south, north}, in local units. */
+	private final List<double[]> filled = new ArrayList<>();
+	/** The part of it that's the crew. */
+	private final List<double[]> crew = new ArrayList<>();
 	/** The outlines found so far, because each one is a lot of work. */
 	private final Map<TileObject, Shape> outlines = new IdentityHashMap<>();
 
@@ -94,30 +124,129 @@ final class SceneGround implements SpotFinder.Ground
 		this.forms = Checks.notNull(forms, "forms");
 		this.work = Checks.notNull(work, "work");
 		plane = world.getPlane();
+		you = at;
 		CollisionData[] maps = world.getCollisionMaps();
 		boolean mapped = maps != null && plane >= 0 && plane < maps.length && maps[plane] != null;
 		flags = mapped ? maps[plane].getFlags() : null;
 		Tile[][][] all = world.getScene().getTiles();
 		tiles = plane >= 0 && plane < all.length ? all[plane] : new Tile[0][0];
+		border = mapped && flags.length > tiles.length ? 1 : 0;
 		double dx = client.getCameraX() - at.getX();
 		double dy = client.getCameraY() - at.getY();
 		double away = Math.hypot(dx, dy);
 		camera = away < 1 ? Spots.of(0, 0) : Spots.of(dx / away, dy / away);
 	}
 
-	/** From now on only tiles that are certainly deck can be stood on. For small boats, with sea all round. */
+	/** From now on only tiles with a floor count, and piles stay clear of what's on them and of the hull below. */
 	SceneGround onDeckOnly()
 	{
 		deckOnly = true;
+		Set<TileObject> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		Tile[][][] floors = world.getScene().getTiles();
+		for (int floor = 0; floor <= plane && floor < floors.length; floor++)
+		{
+			double under = heightAt(floor) - heightAt(plane);
+			Arrays.stream(floors[floor]).flatMap(Arrays::stream).flatMap(each -> thingsOn(each).stream())
+				.filter(seen::add).forEach(each -> fill(each, under));
+		}
+		// Faces above or below a pile have an empty box, and leaving those out makes the search much faster.
+		filled.removeIf(each -> each[0] > each[1]);
+		for (NPC each : world.npcs())
+		{
+			fill(each.getLocalLocation().getX(), each.getLocalLocation().getY(), CREW_REACH);
+			crew.add(filled.get(filled.size() - 1));
+		}
 		return this;
 	}
 
-	/** Whether a tile is certainly deck. */
-	private boolean isDeck(int x, int y)
+	/** The same, but the crew's spots are fine too, as they walk about. For when there's no other room. */
+	SceneGround withoutCrew()
+	{
+		filled.removeAll(crew);
+		return this;
+	}
+
+	/** Keeps piles this far from a spot, in local units. */
+	void fill(double x, double y, double reach)
+	{
+		filled.add(Spots.of(x - reach, x + reach, y - reach, y + reach));
+	}
+
+	/** How high a floor is where you are, with up being less. */
+	private int heightAt(int floor)
+	{
+		int[][][] heights = world.getTileHeights();
+		return heights == null ? 0 : heights[floor][you.getSceneX()][you.getSceneY()];
+	}
+
+	/** Keeps piles off a fitting, such as a hook, a cannon or the hull, by the shape of its model. */
+	private void fill(TileObject thing, double under)
+	{
+		Renderable look = thing instanceof GameObject ? ((GameObject) thing).getRenderable()
+			: thing instanceof GroundObject ? ((GroundObject) thing).getRenderable() : null;
+		Model model = look == null || look instanceof Model ? (Model) look : look.getModel();
+		if (model == null)
+		{
+			fill(thing.getX(), thing.getY(), GameUnits.HALF_TILE - 1);
+			return;
+		}
+		List<int[]> corners = Arrays.asList(model.getFaceIndices1(), model.getFaceIndices2(), model.getFaceIndices3());
+		for (int face = 0; face < model.getFaceCount(); face++)
+		{
+			double[] box = Spots.of(Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE);
+			for (int i = 0; i < corners.size(); i++)
+			{
+				stretch(box, thing, model, under, corners.get(i)[face], corners.get((i + 1) % corners.size())[face]);
+			}
+			filled.add(box);
+		}
+	}
+
+	/** Stretches a box round the part of a model's edge that's as high over the deck as a pile. */
+	private static void stretch(double[] box, TileObject thing, Model model, double under, int from, int to)
+	{
+		double low = -model.getVerticesY()[from] - under;
+		double rise = model.getVerticesY()[from] - model.getVerticesY()[to];
+		double enters = (PILE_BOTTOM - low) / rise;
+		double leaves = (PILE_TOP - low) / rise;
+		double first = Math.max(0, Math.min(enters, leaves));
+		double last = Math.min(1, Math.max(enters, leaves));
+		for (double share : first <= last ? Spots.of(first, last) : Spots.of())
+		{
+			double x = thing.getX() + Motion.lerp(model.getVerticesX()[from], model.getVerticesX()[to], share);
+			double y = thing.getY() + Motion.lerp(model.getVerticesZ()[from], model.getVerticesZ()[to], share);
+			box[0] = Math.min(box[0], x);
+			box[1] = Math.max(box[1], x);
+			box[2] = Math.min(box[2], y);
+			box[BOX_NORTH] = Math.max(box[BOX_NORTH], y);
+		}
+	}
+
+	/** See Ground. */
+	@Override
+	public boolean isClear(double x, double y, double reach)
+	{
+		return filled.stream().noneMatch(each -> each[0] < x + reach && each[1] > x - reach && each[2] < y + reach
+			&& each[BOX_NORTH] > y - reach);
+	}
+
+	/** Whether a tile has a floor. A thing on it doesn't make it one, as some hang outside the rail (issue #31). */
+	private boolean isFloor(int x, int y)
 	{
 		Tile tile = x < 0 || y < 0 || x >= tiles.length || y >= tiles[x].length ? null : tiles[x][y];
-		return tile != null && (tile.getSceneTilePaint() != null || tile.getSceneTileModel() != null
-			|| tile.getGroundObject() != null);
+		return tile != null && (tile.getSceneTilePaint() != null || tile.getSceneTileModel() != null);
+	}
+
+	/** How many tiles ahead the sea is from a tile of a boat, this way: past the deck, and at least this many. */
+	double toSea(int x, int y, double east, double north, double least)
+	{
+		double out = 0;
+		while (out < SpotFinder.DECK_REACH
+			&& isFloor(x + (int) Math.round(east * out), y + (int) Math.round(north * out)))
+		{
+			out += SEA_STEP;
+		}
+		return Math.max(least, out + (Math.round(north) < 0 ? BOW_TILES : HULL_TILES));
 	}
 
 	/** The way to the camera. */
@@ -135,15 +264,17 @@ final class SceneGround implements SpotFinder.Ground
 	/** A tile's walking flags. */
 	private int flagsAt(int x, int y)
 	{
-		return flags == null || x < 0 || y < 0 || x >= flags.length || y >= flags[x].length
-			? CollisionDataFlag.BLOCK_MOVEMENT_FULL : flags[x][y];
+		int east = x + border;
+		int north = y + border;
+		return flags == null || east < 0 || north < 0 || east >= flags.length || north >= flags[east].length
+			? CollisionDataFlag.BLOCK_MOVEMENT_FULL : flags[east][north];
 	}
 
 	/** See Ground. */
 	@Override
 	public boolean canStep(int x, int y, int dx, int dy)
 	{
-		if (deckOnly && !isDeck(x + dx, y + dy))
+		if (deckOnly && !isFloor(x + dx, y + dy))
 		{
 			return false;
 		}
@@ -163,12 +294,17 @@ final class SceneGround implements SpotFinder.Ground
 	/** Everything that stands on a tile. */
 	private List<TileObject> thingsOn(int x, int y)
 	{
+		return thingsOn(x < 0 || y < 0 || x >= tiles.length || y >= tiles[x].length ? null : tiles[x][y]);
+	}
+
+	/** As above, for a tile of any floor, or null. */
+	private static List<TileObject> thingsOn(Tile tile)
+	{
 		List<TileObject> found = new ArrayList<>();
-		if (x < 0 || y < 0 || x >= tiles.length || y >= tiles[x].length || tiles[x][y] == null)
+		if (tile == null)
 		{
 			return found;
 		}
-		Tile tile = tiles[x][y];
 		for (GameObject each : tile.getGameObjects())
 		{
 			add(found, each);

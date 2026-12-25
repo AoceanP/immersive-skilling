@@ -30,6 +30,7 @@ import com.immersiveskilling.kit.core.Motion;
 import com.immersiveskilling.kit.props.PropPath;
 import com.immersiveskilling.kit.props.PropPose;
 import com.immersiveskilling.kit.props.Toss;
+import java.util.function.DoubleBinaryOperator;
 
 /**
  * The flights that need more than a plain toss: things going in, the new item coming out, runes, loot, throws and
@@ -324,6 +325,30 @@ final class Flights
 			pose.z = top + IMP_DROP * (1 - fall * fall) - top * ride * ride + Motion.arcHeight(ride, IMP_HOP);
 			pose.orientation = facing;
 			pose.size = Motion.smooth(age / IMP_GROW_SECONDS);
+		};
+	}
+
+	/** A catch: from the sea to a deck this high over it, smoothly over whatever heights the boat's map has between. */
+	static PropPath overSea(PropPath flight, double deck, DoubleBinaryOperator ground)
+	{
+		Checks.notNull(flight, "flight");
+		Checks.notNull(ground, "ground");
+		return new PropPath()
+		{
+			/** Where it is at a moment. */
+			@Override
+			public void at(double age, PropPose pose)
+			{
+				flight.at(age, pose);
+				pose.z += deck - ground.applyAsDouble(pose.x, pose.y);
+			}
+
+			/** When it lies still. */
+			@Override
+			public double restsAt()
+			{
+				return flight.restsAt();
+			}
 		};
 	}
 

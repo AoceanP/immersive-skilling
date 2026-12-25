@@ -25,6 +25,7 @@
 package com.immersiveskilling;
 
 import com.immersiveskilling.kit.core.Checks;
+import com.immersiveskilling.kit.core.GameUnits;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
@@ -66,12 +67,22 @@ final class SpotFinder
 	private static final double TUCKED_SCORE = 0.2;
 	/** ... for at most this many sides. */
 	private static final int TUCKED_SIDES = 2;
-	/** On a boat: the score for each tile of deck it would cut off. */
-	private static final double DECK_LOST_SCORE = 0.6;
-	/** On a boat: the score for each tile of distance from you. */
-	private static final double DECK_YOU_WEIGHT = 0.5;
-	/** On a boat: the score for the tile straight ahead, where you'd trip over it. */
-	private static final double DECK_AHEAD_SCORE = 0.75;
+	/** On a boat: how much of the deck is looked at, each way from you. All of it, on any boat you can own. */
+	static final int DECK_REACH = 7;
+	/** On a boat: the score for each tile of distance from you. Small, so nearness to the middle counts far more. */
+	private static final double DECK_YOU_WEIGHT = 0.1;
+	/** On a boat: the score for a tile in your row or column, where the catch could fly through you. */
+	private static final double DECK_LINE_SCORE = 0.3 * GameUnits.TILE_SIZE;
+	/** How far a full pile of the normal size reaches from its middle, in local units: the biggest fish too. */
+	static final double PILE_REACH = 63;
+	/** The same for the original look's, which has no crate to keep it together. */
+	static final double LOOSE_REACH = 83;
+	/** How much room you take, each way. */
+	static final double YOUR_REACH = 18;
+	/** On a boat: the sizes that are tried, first on whole tiles only and then anywhere between the fittings. */
+	private static final double[] DECK_SIZES = Spots.of(1, 1, 0.8, Piles.HEEL_SCALE);
+	/** On a boat without a free tile: how many local units apart the spots are that are looked at. */
+	private static final double TUCK_STEP = 16;
 	/** Marks that no tile is closed. */
 	private static final long NONE_CLOSED = Long.MIN_VALUE;
 
@@ -140,6 +151,12 @@ final class SpotFinder
 
 		/** How much someone might want to stand beside this tile to use what's on it. */
 		double useScore(int x, int y);
+
+		/** Whether nothing on a boat is within reach of a spot, in local units. */
+		default boolean isClear(double x, double y, double reach)
+		{
+			return true;
+		}
 	}
 
 	/** Not used. */
@@ -210,36 +227,64 @@ final class SpotFinder
 		return Math.max(0, Math.abs(tile + tileHalf - middle) - half - tileHalf);
 	}
 
-	/** The best tile for a pile on a boat. */
-	static int[] onDeck(Ground ground, int px, int py, int faceX, int faceY, int nearX, int nearY, Set<Long> taken)
+	/**
+	 * The best spot for a pile on a boat, as {x, y, size}: the clear one nearest the middle of the deck, whatever size
+	 * the boat is. It's a whole tile, or a spot between the fittings, smaller if need be, when no tile is free.
+	 */
+	static double[] onDeck(Ground ground, int px, int py, double reach)
 	{
 		Checks.notNull(ground, "ground");
-		Checks.notNull(taken, "taken");
-		Map<Long, Integer> steps = walk(ground, px, py, SIDE_STEPS, NEAR_TILES, NONE_CLOSED);
-		int[] best = null;
-		double bestScore = Double.MAX_VALUE;
-		for (int x = px - NEAR_TILES; x <= px + NEAR_TILES; x++)
+		Set<Long> deck = walk(ground, px, py, SIDE_STEPS, DECK_REACH, NONE_CLOSED).keySet();
+		int[] low = Spots.tile(px, py);
+		int[] high = Spots.tile(px, py);
+		for (long each : deck)
 		{
-			for (int y = py - NEAR_TILES; y <= py + NEAR_TILES; y++)
+			low = Spots.tile(Math.min(low[0], (int) (each >> Integer.SIZE)), Math.min(low[1], (int) each));
+			high = Spots.tile(Math.max(high[0], (int) (each >> Integer.SIZE)), Math.max(high[1], (int) each));
+		}
+		deck.removeIf(each -> ground.isWayThrough((int) (each >> Integer.SIZE), each.intValue()));
+		double midX = (Piles.middle(low[0]) + Piles.middle(high[0])) / 2;
+		double midY = (Piles.middle(low[1]) + Piles.middle(high[1])) / 2;
+		double[] best = null;
+		double bestScore = Double.MAX_VALUE;
+		for (int look = 0; look < DECK_SIZES.length && best == null; look++)
+		{
+			// A raft gets a small one, so there's room for another when you stand in it.
+			double size = low[0] == high[0] ? Piles.HEEL_SCALE : DECK_SIZES[look];
+			double step = look < 1 ? GameUnits.TILE_SIZE : TUCK_STEP;
+			double first = (step - GameUnits.TILE_SIZE) / 2;
+			for (double x = Piles.middle(low[0]) + first; x < Piles.middle(high[0] + 1) + first; x += step)
 			{
-				long key = PileLayout.key(x, y);
-				if (steps.getOrDefault(key, 0) == 0 || taken.contains(key) || ground.isWayThrough(x, y))
+				for (double y = Piles.middle(low[1]) + first; y < Piles.middle(high[1] + 1) + first; y += step)
 				{
-					continue;
-				}
-				int lost = walk(ground, px, py, SIDE_STEPS, WALK_REACH, NONE_CLOSED).size() - 1
-					- walk(ground, px, py, SIDE_STEPS, WALK_REACH, key).size();
-				boolean ahead = x == px + faceX && y == py + faceY;
-				double score = DECK_LOST_SCORE * lost + Math.hypot(x - nearX, y - nearY)
-					+ DECK_YOU_WEIGHT * Math.hypot(x - px, y - py) + (ahead ? DECK_AHEAD_SCORE : 0);
-				if (score < bestScore)
-				{
-					bestScore = score;
-					best = Spots.tile(x, y);
+					double dx = Math.abs(x - Piles.middle(px));
+					double dy = Math.abs(y - Piles.middle(py));
+					double score = Math.hypot(x - midX, y - midY) + DECK_YOU_WEIGHT * Math.hypot(dx, dy)
+						+ (Math.min(dx, dy) < GameUnits.HALF_TILE ? DECK_LINE_SCORE : 0);
+					if (score < bestScore && Math.max(dx, dy) >= PILE_REACH * size + YOUR_REACH
+						&& fits(ground, deck, x, y, PILE_REACH * size))
+					{
+						bestScore = score;
+						best = Spots.of(x, y, size * PILE_REACH / reach);
+					}
 				}
 			}
 		}
 		return best;
+	}
+
+	/** Whether a pile is on the deck and clear of everything on it, with this reach from a spot, in local units. */
+	private static boolean fits(Ground ground, Set<Long> deck, double x, double y, double reach)
+	{
+		for (int[] side : ALL_STEPS)
+		{
+			if (!deck.contains(PileLayout.key((int) Math.floor((x + side[0] * reach) / GameUnits.TILE_SIZE),
+				(int) Math.floor((y + side[1] * reach) / GameUnits.TILE_SIZE))))
+			{
+				return false;
+			}
+		}
+		return ground.isClear(x, y, reach);
 	}
 
 	/** Every tile you can walk to, and how many steps it takes. */

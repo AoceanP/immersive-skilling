@@ -124,15 +124,16 @@ public class SpotFinderTest
 		assertArrayEquals(Spots.tile(hidden.seenX, hidden.seenY), hidden.find(NONE_TAKEN));
 	}
 
-	/** On a boat the pile stays on the deck and off the way through it. */
+	/** On a boat the pile goes in the middle of the deck, not where you'd throw the catch through yourself. */
 	@Test
-	public void boatsKeepTheirDeckClear()
+	public void boatsKeepTheirPileInTheMiddle()
 	{
-		Drawing deck = new Drawing("~~~~~", "~...~", "~...~", "~.@.~", "~...~", "~~~~~");
-		int[] spot = SpotFinder.onDeck(deck, deck.youX, deck.youY, 1, 0, deck.youX + 1, deck.youY, NONE_TAKEN);
-		assertNotNull(spot);
-		assertEquals("On the deck", '.', deck.letter(spot[0], spot[1]));
-		assertEquals("Only the pile's own tile is lost", deck.reachWithout(null) - 1, deck.reachWithout(spot));
+		Drawing deck = new Drawing("~~~~~", "~...~", "~...~", "~@..~", "~...~", "~~~~~");
+		assertArrayEquals(Spots.of(Piles.middle(2), Piles.middle(2 + 1), 1),
+			SpotFinder.onDeck(deck, deck.youX, deck.youY, SpotFinder.PILE_REACH), 0);
+		Drawing ladder = new Drawing("~~~~~", "~...~", "~.D.~", "~@..~", "~...~", "~~~~~");
+		double[] spot = SpotFinder.onDeck(ladder, ladder.youX, ladder.youY, SpotFinder.PILE_REACH);
+		assertTrue("Not on the ladder", spot[0] != Piles.middle(2) || spot[1] != Piles.middle(2 + 1));
 	}
 
 	/** A raft with room for you alone has no tile for a pile. */
@@ -140,7 +141,7 @@ public class SpotFinderTest
 	public void tinyRaftsHaveNoRoom()
 	{
 		Drawing raft = new Drawing("~~~", "~@~", "~~~");
-		assertNull(SpotFinder.onDeck(raft, raft.youX, raft.youY, 0, 1, raft.youX, raft.youY + 1, NONE_TAKEN));
+		assertNull(SpotFinder.onDeck(raft, raft.youX, raft.youY, SpotFinder.PILE_REACH));
 	}
 
 	/** Missing input is refused by name. */
@@ -149,8 +150,7 @@ public class SpotFinderTest
 	{
 		double[] work = new double[2 + 2];
 		assertThrows(NullPointerException.class, () -> SpotFinder.onLand(null, 0, 0, work, work, NONE_TAKEN));
-		assertThrows(NullPointerException.class,
-			() -> SpotFinder.onDeck(new Drawing("@"), 0, 0, 0, 1, 0, 0, null));
+		assertThrows(NullPointerException.class, () -> SpotFinder.onDeck(null, 0, 0, 1));
 	}
 
 	/** What counts as a way through goes by the menu. */
