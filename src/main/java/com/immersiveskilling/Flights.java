@@ -163,6 +163,17 @@ final class Flights
 	private static final double DRIFT_GROW_SECONDS = 0.1;
 	/** How long before the end it starts to shrink. */
 	private static final double DRIFT_SHRINK_SECONDS = 0.3;
+	/** How long a feather flies, and how long it takes to appear and to go. */
+	static final double FEATHER_SECONDS = 2.6;
+	private static final double FEATHER_FADE_SECONDS = 0.35;
+	/** How far out it's thrown, how high, and how long that takes. */
+	private static final double FEATHER_REACH = 95;
+	private static final double FEATHER_RISE = 95;
+	private static final double FEATHER_RISE_SECONDS = 0.7;
+	/** How fast it comes down after that, and how far and how fast it sways on the way. */
+	private static final double FEATHER_FALL_RATE = 52;
+	private static final double FEATHER_SWAY = 20;
+	private static final double FEATHER_SWAY_RATE = 3.4;
 	/** How long the imp shows. */
 	static final double IMP_SECONDS = 1.5;
 	/** When it lands on the pile. The pile starts to go then. */
@@ -291,6 +302,24 @@ final class Flights
 		return Leap.caught(from, to, 0, seconds)
 			.sized(THROWN_SIZE, DRIFT_GROW_SECONDS, Math.min(seconds, DRIFT_SHRINK_SECONDS), 0)
 			.turning(0, turnsEachSecond * GameUnits.FULL_TURN);
+	}
+
+	/** A feather: thrown up and out, then swaying down. */
+	static PropPath feather(double[] from, double heading)
+	{
+		Checks.notNull(from, "from");
+		return (age, pose) ->
+		{
+			double rise = Motion.easeOut(Motion.clamp(age / FEATHER_RISE_SECONDS));
+			double sway = Math.sin(age * FEATHER_SWAY_RATE + heading) * rise;
+			pose.x = from[0] + Math.cos(heading) * FEATHER_REACH * rise - Math.sin(heading) * FEATHER_SWAY * sway;
+			pose.y = from[1] + Math.sin(heading) * FEATHER_REACH * rise + Math.cos(heading) * FEATHER_SWAY * sway;
+			pose.z = Math.max(0, from[2] + FEATHER_RISE * rise
+				- FEATHER_FALL_RATE * Math.max(0, age - FEATHER_RISE_SECONDS / 2));
+			pose.orientation = Leap.turns(heading + sway);
+			pose.size = Motion.smooth(age / FEATHER_FADE_SECONDS)
+				* Motion.smooth((FEATHER_SECONDS - age) / FEATHER_FADE_SECONDS);
+		};
 	}
 
 	/** Something that lies there a while, then is picked up. */

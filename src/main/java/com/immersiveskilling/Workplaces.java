@@ -709,7 +709,7 @@ final class Workplaces
 
 	/**
 	 * WHAT: Tells you whether an object is a Hallowed Sepulchre coffin.
-	 * FUNCTION: It says yes for the coffin and for its lid.
+	 * FUNCTION: It says yes for every coffin you can search, before and after you do.
 	 * WHY: Loot you take from a coffin flies out of it to you.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -718,7 +718,39 @@ final class Workplaces
 	 */
 	static boolean isCoffin(int objectId)
 	{
-		return objectId == ObjectID.SEPULCHRE_COFFIN || objectId == ObjectID.SEPULCHRE_COFFIN_LID;
+		return objectId == ObjectID.SEPULCHRE_COFFIN || objectId == ObjectID.SEPULCHRE_COFFIN_LID
+			|| between(objectId, ObjectID.HALLOWED_REWARD_COFFIN_UNLOOTED, ObjectID.HALLOWED_FINAL_CHEST_LOOTED);
+	}
+
+	/** Whether an item is one of the Tithe Farm's three fruits. */
+	static boolean isFruit(int itemId)
+	{
+		return between(itemId, ItemID.HOSIDIUS_TITHE_FRUIT_A, ItemID.HOSIDIUS_TITHE_FRUIT_C);
+	}
+
+	/** Whether an object is a fruit sack at the Tithe Farm, empty or not. */
+	static boolean isFruitSack(int objectId)
+	{
+		return objectId == ObjectID.TITHE_SACK_OF_FRUIT_EMPTY || objectId == ObjectID.TITHE_SACK_OF_FRUIT;
+	}
+
+	/** Whether an item is the rare part of a creature that a Hunters' Rumour asks for. */
+	static boolean isRumourPart(int itemId)
+	{
+		return between(itemId, ItemID.HG_CHINCHOMPATUFT, ItemID.HG_ANTELOPEHOOF_MOON)
+			|| itemId == ItemID.HG_GOAT_PIT_HOOF;
+	}
+
+	/** Whether an item is the loot sack a finished rumour pays. */
+	static boolean isLootSack(int itemId)
+	{
+		return between(itemId, ItemID.HG_LOOTSACK_T0, ItemID.HG_LOOTSACK_T3);
+	}
+
+	/** Whether a creature is one of the Guild Hunters who give out rumours. */
+	static boolean isGuildHunter(int npcId)
+	{
+		return between(npcId, NpcID.HG_GILMAN, NpcID.HG_WOLF);
 	}
 
 	// ---- Questions about lucky finds ------------------------------------------------------------

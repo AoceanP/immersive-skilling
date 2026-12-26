@@ -24,10 +24,18 @@
  */
 package com.immersiveskilling;
 
+import com.immersiveskilling.kit.props.Props;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
 import net.runelite.api.Skill;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.gameval.VarbitID;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -58,6 +66,22 @@ public class WorkplacesTest
 	private static final double NORMAL = 1;
 	/** Any fixed seed, so the test particles come out exactly the same on every run. */
 	private static final long SEED = 7;
+	/** A Tithe Farm patch, and the farm being tested. It shows no items here. */
+	private static final LocalPoint PATCH_SPOT = new LocalPoint(6400, 6400, -1);
+	private final FakeGame game = new FakeGame();
+	private final Fieldwork farm = new Fieldwork(new Particles(SEED), new FlyingItems(new Props(game.getClient()),
+		new ItemModels(game.getClient())), (wait, show) -> show.run());
+	/** The rune pouch's own numbers for a mind rune and a nature rune, and the tick its tests start at. */
+	private static final int MIND_TYPE = 5;
+	private static final int NATURE_TYPE = 10;
+	private static final int START_TICK = 100;
+	/** The pouch being tested, and its slots as the game keeps them. */
+	private final RunePouch pouch = new RunePouch();
+	private final Map<Integer, Integer> slots = new HashMap<>();
+	private final EnumComposition runes = FakeGame.fake(EnumComposition.class, (proxy, method, args) ->
+		(Integer) args[0] == MIND_TYPE ? ItemID.MINDRUNE : ItemID.NATURERUNE);
+	private final Client bag = FakeGame.fake(Client.class, (proxy, method, args) ->
+		method.getName().equals("getEnum") ? runes : (Object) slots.getOrDefault((Integer) args[0], 0));
 
 	/**
 	 * WHAT: Checks that every star size gets the right number.
@@ -321,7 +345,102 @@ public class WorkplacesTest
 		assertTrue(Workplaces.isUnfinishedMix(ItemID.MM_POTION_MAL_UNFINISHED));
 		assertFalse(Workplaces.isUnfinishedMix(ItemID.MM_POTION_MMM_FINISHED));
 		assertTrue(Workplaces.isFinishedMix(ItemID.MM_POTION_MAL_FINISHED));
-		assertTrue(Workplaces.isCoffin(ObjectID.SEPULCHRE_COFFIN_LID));
+		assertTrue(Workplaces.isCoffin(ObjectID.SEPULCHRE_COFFIN));
+		assertTrue(Workplaces.isCoffin(ObjectID.HALLOWED_REWARD_COFFIN_UNLOOTED));
+		assertTrue(Workplaces.isCoffin(ObjectID.HALLOWED_FINAL_CHEST_LOOTED));
+		assertTrue(Workplaces.isFruit(ItemID.HOSIDIUS_TITHE_FRUIT_C));
+		assertTrue(Workplaces.isFruitSack(ObjectID.TITHE_SACK_OF_FRUIT));
+		assertTrue(Workplaces.isRumourPart(ItemID.HG_ANTELOPEHOOF_MOON));
+		assertTrue(Workplaces.isRumourPart(ItemID.HG_GOAT_PIT_HOOF));
+		assertFalse("The sack isn't a part", Workplaces.isRumourPart(ItemID.HG_LOOTSACK_T0));
+		assertTrue(Workplaces.isLootSack(ItemID.HG_LOOTSACK_T3));
+		assertTrue(Workplaces.isGuildHunter(NpcID.HG_WOLF));
+		assertFalse(Workplaces.isGuildHunter(NpcID.HG_VERITY));
+	}
+
+	/** One plant's whole life, as the game shows it, ends with its own fruit. */
+	@Test
+	public void aPlantGrowsUp()
+	{
+		assertNull("What was there already isn't news", stepTo(ObjectID.HOSIDIUS_TITHE_EMPTY));
+		assertEquals(Fieldwork.Step.PLANTED, stepTo(ObjectID.HOSIDIUS_TITHE_B_1_DRY));
+		assertEquals(Fieldwork.Step.WATERED, stepTo(ObjectID.HOSIDIUS_TITHE_B_1_WET));
+		assertEquals(Fieldwork.Step.GREW, stepTo(ObjectID.HOSIDIUS_TITHE_B_2_DRY));
+		assertEquals(Fieldwork.Step.WATERED, stepTo(ObjectID.HOSIDIUS_TITHE_B_2_WET));
+		assertEquals(Fieldwork.Step.GREW, stepTo(ObjectID.HOSIDIUS_TITHE_B_3_DRY));
+		assertEquals(Fieldwork.Step.WATERED, stepTo(ObjectID.HOSIDIUS_TITHE_B_3_WET));
+		assertNull("The same again", stepTo(ObjectID.HOSIDIUS_TITHE_B_3_WET));
+		assertEquals(Fieldwork.Step.RIPE, stepTo(ObjectID.HOSIDIUS_TITHE_B_4));
+		assertEquals(Fieldwork.Step.PICKED, stepTo(ObjectID.HOSIDIUS_TITHE_EMPTY));
+		assertEquals(ItemID.HOSIDIUS_TITHE_FRUIT_B, farm.getFruit());
+	}
+
+	/** Every plant can wilt at any stage and is then cleared, and nothing carries over to another area. */
+	@Test
+	public void aDryPlantWilts()
+	{
+		assertWilts(ObjectID.HOSIDIUS_TITHE_A_1_DRY, ObjectID.HOSIDIUS_TITHE_A_1_DEAD);
+		assertWilts(ObjectID.HOSIDIUS_TITHE_B_3_DRY, ObjectID.HOSIDIUS_TITHE_B_3_DEAD);
+		assertWilts(ObjectID.HOSIDIUS_TITHE_C_4, ObjectID.HOSIDIUS_TITHE_C_4_DEAD);
+		assertNull("Not a patch", stepTo(ObjectID.TITHE_SACK_OF_FRUIT));
+	}
+
+	/** A plant that was there when the area loaded dies, and you clear it. */
+	private void assertWilts(int alive, int dead)
+	{
+		stepTo(ObjectID.HOSIDIUS_TITHE_A_1_DRY);
+		farm.forget();
+		assertNull("A new area", stepTo(alive));
+		assertEquals(Fieldwork.Step.WILTED, stepTo(dead));
+		assertEquals(Fieldwork.Step.CLEARED, stepTo(ObjectID.HOSIDIUS_TITHE_EMPTY));
+	}
+
+	/** The patch shows another object: says what happened, and makes sure it can be drawn. */
+	private Fieldwork.Step stepTo(int objectId)
+	{
+		Fieldwork.Step step = farm.changed(PATCH_SPOT, objectId);
+		if (step != null)
+		{
+			farm.patch(step, objectId, PATCH_SPOT.getX(), PATCH_SPOT.getY(), 1);
+		}
+		return step;
+	}
+
+	/** Runes crafted into the pouch count once, however many ticks pass, and its last slot works like the first. */
+	@Test
+	public void craftedRunesAreNoticedOnce()
+	{
+		assertMindRunes("What was there already isn't new", 50, 0, START_TICK);
+		assertMindRunes("Crafted", 77, 27, START_TICK);
+		assertMindRunes("Only once", 77, 0, START_TICK + 1);
+		slots.put(VarbitID.RUNE_POUCH_TYPE_6, NATURE_TYPE);
+		slots.put(VarbitID.RUNE_POUCH_QUANTITY_6, 9);
+		assertEquals(Collections.singletonMap(ItemID.NATURERUNE, 9), pouch.added(bag, START_TICK + 2));
+	}
+
+	/** Casting a spell, a rune in another slot, and what you put in by hand aren't new. A new world starts over. */
+	@Test
+	public void otherRunesAreNotNew()
+	{
+		assertMindRunes("The first look", 50, 0, START_TICK);
+		assertMindRunes("A spell", 49, 0, START_TICK);
+		slots.put(VarbitID.RUNE_POUCH_TYPE_2, MIND_TYPE);
+		slots.put(VarbitID.RUNE_POUCH_QUANTITY_2, 49);
+		assertMindRunes("Another slot", 0, 0, START_TICK + 1);
+		pouch.leftPack(Collections.singletonList(ItemID.MINDRUNE), START_TICK + 2);
+		assertMindRunes("By hand", 11, 0, START_TICK + 3);
+		assertMindRunes("Crafted right after", 16, 5, START_TICK + 4);
+		pouch.forget();
+		assertMindRunes("A new world", 90, 0, START_TICK + 5);
+	}
+
+	/** Puts this many mind runes in the first slot, then checks how many count as new, and that nothing else does. */
+	private void assertMindRunes(String why, int amount, int added, int tick)
+	{
+		slots.put(VarbitID.RUNE_POUCH_TYPE_1, MIND_TYPE);
+		slots.put(VarbitID.RUNE_POUCH_QUANTITY_1, amount);
+		assertEquals(why, added == 0 ? Collections.emptyMap() : Collections.singletonMap(ItemID.MINDRUNE, added),
+			pouch.added(bag, tick));
 	}
 
 	/**

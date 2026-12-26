@@ -76,6 +76,7 @@ import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.ItemSpawned;
 import net.runelite.api.events.NpcChanged;
@@ -86,6 +87,7 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -136,7 +138,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.11.2";
+	static final String PLUGIN_VERSION = "1.12.0";
 	/** XP and the item it gave can arrive a tick apart; they still count as one action. */
 	static final int MATCH_TICKS = 1;
 	/** Unmatched items are forgotten after this many ticks (a bank withdrawal never matches). */
@@ -344,6 +346,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 	static final int ZALCANO_REACH = 12;
 	/** How far (tiles) a furnace, altar, mill, vessel, machine, hopper or conveyor can be when you use it. */
 	static final int STATION_REACH = 3;
+	/** How far (tiles) from you a Tithe Farm patch still shows what happens to it. */
+	private static final int TITHE_REACH = 14;
+	/** Fruit in the Tithe Farm's sack that earns something extra: bonus XP, and a full sack. */
+	private static final int SACK_BONUS = 75;
+	private static final int SACK_FULL = 100;
+	/** How long (ticks) after your last hit you still count as fighting: longer than the slowest weapon takes. */
+	private static final int FIGHT_TICKS = 10;
 	/** How far (tiles) a Sepulchre coffin can be when you loot it. */
 	static final int COFFIN_REACH = 1;
 	/** How long (seconds) toss() takes to land, so an impact can play as the item arrives. */
@@ -404,7 +413,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/** The minigame preview plays these, one per press, then starts again from the first. */
 	static final String[] MINIGAME_DEMOS =
 	{
-		"boulder", "tephra", "imbue", "zalcano", "retort", "agitator", "alembic", "coffin"
+		"boulder", "tephra", "imbue", "zalcano", "retort", "agitator", "alembic", "coffin", "tithe", "rumour"
 	};
 	/** The Shooting Stars preview cycles through this many moments: sparkle, shrink, crumble. */
 	static final int STAR_DEMOS = 3;
@@ -484,6 +493,14 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private SkillEffects effects;
 	/** The same, on the sea beside your boat. */
 	private SkillEffects seaEffects;
+	/** What goes straight into your rune pouch. */
+	private final RunePouch pouch = new RunePouch();
+	/** The Tithe Farm and Hunters' Rumours. */
+	private Fieldwork fieldwork;
+	/** How much fruit the Tithe Farm's sack held last tick. */
+	private int sackFruit;
+	/** The tick you last hit something you're fighting. */
+	private int foughtTick = -FIGHT_TICKS;
 	// What play() is showing right now: how many items, the rare find they are (or null), and where the one that
 	// went to a pile will land (or null).
 	private int batchNow = 1;
@@ -747,7 +764,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		/**
 		 * WHAT: Records one inventory change.
 		 * FUNCTION: It stores the item, how many, the tick, what left with it, and used.
-		 * WHY: Made in onItemContainerChanged() and matched in match().
+		 * WHY: Made in onItemContainerChanged() and pouchGains(), and matched in match().
 		 * PRE: quantity is 1 or more; lost is never null (it may be empty).
 		 * POST: The change exists; it waits in pending until matched or too old.
 		 * RETURN: Nothing (a constructor).
@@ -883,6 +900,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 		lookShown = null;
 		syncLook();
 		workplace = new WorkplaceEffects(overlay.getParticles());
+		fieldwork = new Fieldwork(overlay.getParticles(), flying,
+			(wait, show) -> later.add(new Later(seconds() + wait, show)));
 		overlayManager.add(overlay);
 		panel = new ImmersiveSkillingPanel(this, config, configManager);
 		BufferedImage icon = panelIcon();
@@ -1010,6 +1029,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	private void resetState()
 	{
 		lastInventory = null;
+		pouch.forget();
+		foughtTick = -FIGHT_TICKS;
 		isSeaCatch = false;
 		swingAnimation = NOT_ANIMATING;
 		lastSwingTime = Double.NEGATIVE_INFINITY;
@@ -1048,7 +1069,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * WHAT: Clears effects when you log out, hop or load a new area.
 	 * FUNCTION: When the state is LOGGED_IN it does nothing. Anything else means old positions are useless, so
 	 * clearAll() wipes the effects. LOADING (just a new area) returns early to keep your XP and inventory; a logout
-	 * or hop also calls resetState().
+	 * or hop also calls resetState(). The Tithe Farm patches are forgotten either way.
 	 * WHY: Local positions are only valid for the area that's loaded. A pile left over from the last area would
 	 * show up somewhere random.
 	 * PRE: Client thread.
@@ -1068,6 +1089,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			}
 			// Logging out, hopping or loading a new area: local positions are no longer valid.
 			clearAll();
+			fieldwork.forget();
 			if (state == GameState.LOADING)
 			{
 				// Only the area changed, not your XP or inventory. Forgetting them here made the first
@@ -1127,6 +1149,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: It only cares if you were gathering in the last SOURCE_TICKS ticks. sameSpot() checks the new
 	 * object is where your tree or rock was, and hasAction(..., actionsFor(activity)) skips it if it can still be
 	 * chopped or mined. depletedAt stops the same spot playing twice. Then deplete() plays the effect.
+	 * workplaceSpawned() and tithePatch() look at every new object, too.
 	 * WHY: When a tree falls or a rock runs out the game swaps it for a stump or an empty rock. That moment
 	 * deserved something better than a model blinking.
 	 * PRE: Client thread.
@@ -1147,6 +1170,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 			{
 				// A star shrinking, or a Forestry sapling saved.
 				workplaceSpawned(object, tick);
+				tithePatch(object);
 			}
 			if (seen == null || object == null || object.getLocalLocation() == null || !config.enabled() || paused
 				|| props == null || tick - sourceTick > SOURCE_TICKS)
@@ -1256,7 +1280,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * taken for something you made. For the inventory, counts() is compared with lastInventory to find lost and
 	 * gained items. isSip() skips a potion that just lost a dose. Gained items may be a sackHaul() or burnt() food,
 	 * then wait in pending. If nothing arrived, lost items may be a deposit() hand-in or used up (like a log on a
-	 * fire). Then match().
+	 * fire). Then match(). What was lost also goes to pouch.leftPack().
 	 * WHY: The item is the other half of the clue, next to the XP drop.
 	 * PRE: Client thread.
 	 * POST: Inventory and gear are remembered; changes are queued; effects may play.
@@ -1304,6 +1328,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 				}
 			}
 			int tick = client.getTickCount();
+			pouch.leftPack(lost, tick);
 			List<String> lostNames = new ArrayList<>();
 			for (int id : lost)
 			{
@@ -1388,8 +1413,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: The plugin's once-a-tick housekeeping.
-	 * FUNCTION: It drops old pending items and gear swaps and runs match(true). Then piles.watch() checks whether you
-	 * left a pile. After that: labelPiles(), watchSource(), syncRareLog(), syncLook(), bagFallback(),
+	 * FUNCTION: It drops old pending items and gear swaps, then runs pouchGains() and match(true). piles.watch() checks
+	 * whether you left a pile. After that: labelPiles(), watchSource(), syncRareLog(), syncLook(), bagFallback(),
 	 * herbSackFallback(), ambient(), starCheck(), rainbowCheck(), workplaceAmbient() and rememberTrap().
 	 * WHY: Some things can't be done the moment an event arrives: they need a moment to settle, or they're about
 	 * where you are now rather than what just happened.
@@ -1406,6 +1431,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 			int tick = client.getTickCount();
 			pending.removeIf(g -> tick - g.tick > PENDING_TICKS);
 			wornChanged.values().removeIf(t -> tick - t > WORN_TICKS);
+			pouchGains(tick);
+			sackFruit = client.getVarbitValue(VarbitID.HOSIDIUS_TITHE_SCORE);
 			// Items for skills that take any item wait for the end of the tick, when a gear swap is known.
 			match(true);
 			Player player = client.getLocalPlayer();
@@ -1432,6 +1459,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 			workplaceAmbient(player, tick);
 			rememberTrap(player, at, tick);
 		});
+	}
+
+	/** Runes that went straight into your rune pouch wait for their XP, like anything in your inventory (issue #32). */
+	private void pouchGains(int tick)
+	{
+		for (Map.Entry<Integer, Integer> each : pouch.added(client, tick).entrySet())
+		{
+			if (!minigameGain(each.getKey(), each.getValue(), Collections.emptyList(), tick))
+			{
+				pending.add(new Gain(each.getKey(), each.getValue(), tick, Collections.emptyList(), false));
+			}
+		}
 	}
 
 	/**
@@ -2287,7 +2326,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays the whole effect for one item. Every effect starts here.
-	 * FUNCTION: It stops if effects are off, paused, or you're not in the world. fx and fy are the way you face,
+	 * FUNCTION: It stops if effects are off, paused or quiet, or you're logged out. fx and fy are the way you face,
 	 * from getCurrentOrientation(). rollRare() rolls for a rare find, and source() finds where the item really
 	 * comes from (the trunk, the rock face, the fishing spot). A switch on the activity plays its effect, for
 	 * example WOODCUTTING bursts CHIP and calls addToPile(). Gathering effects skip the pile when itemId is -1.
@@ -2302,7 +2341,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	void play(Activity activity, int itemId, String itemName, List<Integer> lost, LocalPoint station, int quantity)
 	{
-		if (!config.enabled() || paused || props == null)
+		if (!config.enabled() || paused || props == null || isQuiet())
 		{
 			return;
 		}
@@ -2465,7 +2504,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 					at.getY() + fy * IN_FRONT, 60, plane, now), amount);
 				break;
 		}
-		if (config.itemPops() && (itemId > 0 || itemName != null))
+		if (popsFor(activity) && (itemId > 0 || itemName != null))
 		{
 			// Loot is shown over you, where it lands; the rest where it was made.
 			boolean overYou = activity == Activity.THIEVING || activity == Activity.ALCHING
@@ -3480,7 +3519,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		Integer mined = xpTick.get(Skill.MINING);
 		String name = itemName(itemId);
-		if ((mined != null && Math.abs(mined - tick) <= MATCH_TICKS) || !Activity.fromSack(name))
+		if ((mined != null && Math.abs(mined - tick) <= MATCH_TICKS) || !Activity.fromSack(name) || isQuiet())
 		{
 			return;
 		}
@@ -3662,7 +3701,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		String name = itemName(itemId);
 		LocalPoint range = Activity.isBurnt(name) ? findRange() : null;
-		if (range == null)
+		if (range == null || isQuiet())
 		{
 			return;
 		}
@@ -3670,7 +3709,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		overlay.setView(wv.getId(), wv.getPlane());
 		overlay.getParticles().burst(Particles.Kind.SMOKE, range.getX(), range.getY(), 60, 10,
 			config.amount().getScale());
-		if (config.itemPops())
+		if (popsFor(Activity.COOKING))
 		{
 			overlay.addPop(new EffectsOverlay.Pop(itemId, "+" + Math.max(1, count) + " " + name, range.getX(),
 				range.getY(),
@@ -4223,7 +4262,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 */
 	private void agility(int gained)
 	{
-		if (!config.enabled() || paused || props == null)
+		if (!config.enabled() || paused || props == null || isQuiet())
 		{
 			return;
 		}
@@ -4643,7 +4682,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * FUNCTION: All of these must hold:
 	 * - there's a last activity, the plugin is on and not paused;
 	 * - your last item came within AMBIENT_SECONDS;
-	 * - you're animating, and still within a tile of where you stood for that item.
+	 * - you're animating, within a tile of where you stood for that item, and not in a fight it's quiet for.
 	 * WHY: Shared by the swing-timed and the fallback beat, so both stop the moment you walk away or stop.
 	 * PRE: Client thread. player isn't null.
 	 * POST: Nothing changes.
@@ -4658,7 +4697,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		LocalPoint at = player.getLocalLocation();
 		return seconds() - lastActivityTime <= AMBIENT_SECONDS && player.getAnimation() != NOT_ANIMATING
-			&& at != null && at.distanceTo(lastStandPoint) <= TILE_SIZE;
+			&& at != null && at.distanceTo(lastStandPoint) <= TILE_SIZE && !isQuiet();
 	}
 
 	/** Whether each swing of a skill has its own HD effect. */
@@ -5960,9 +5999,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * 2. Refined tephra comes out of Zalcano's furnace like a freshly smelted bar.
 	 * 3. Imbued tephra: a purple flash at the altar, then it flies to you.
 	 * 4. Mastering Mixology: handed to mixologyGain(), which has its own rules.
-	 * 5. Anything that arrives right beside a Sepulchre coffin flies out of it with a puff of dust.
+	 * 5. Loot from a Sepulchre coffin beside you flies out with a puff of dust. Food, potions and gear aren't loot.
 	 * If the item fits a kind but its station can't be found nearby, it isn't claimed, and normal matching gets a go.
-	 * Called from onItemContainerChanged() for each item that went up in count.
+	 * Called from onItemContainerChanged() and pouchGains() for each item that went up in count.
 	 * WHY: Left to normal matching, fragments and tephra piled up on the lava, potions played the plain Herblore
 	 * effect, and refined tephra, imbuing and coffins showed nothing.
 	 * PRE: Client thread. lost holds what left your pack at the same time; count is how many arrived.
@@ -5979,6 +6018,10 @@ public class ImmersiveSkillingPlugin extends Plugin
 		}
 		LocalPoint at = player.getLocalLocation();
 		boolean on = effectsOn();
+		if (fieldGain(itemId, count, on, tick))
+		{
+			return true;
+		}
 		if (Workplaces.isFragment(itemId) || itemId == ItemID.ZALCANO_ORE)
 		{
 			boolean fragment = Workplaces.isFragment(itemId);
@@ -6031,7 +6074,9 @@ public class ImmersiveSkillingPlugin extends Plugin
 			return true;
 		}
 		GameObject coffin = findObjectById(COFFIN_REACH, Workplaces::isCoffin);
-		if (coffin != null && coffin.getLocalLocation() != null)
+		// Eating, drinking or swapping gear beside a coffin isn't loot: searching one uses nothing up.
+		if (coffin != null && coffin.getLocalLocation() != null && lost.isEmpty()
+			&& !lastWorn.contains(itemId) && !wornChanged.containsKey(itemId))
 		{
 			if (on && config.sepulchreLoot())
 			{
@@ -6098,12 +6143,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 
 	/**
 	 * WHAT: Spots an item handed in at a minigame with nothing given back.
-	 * FUNCTION: There are three such hand-ins:
+	 * FUNCTION: The hand-ins:
 	 * - Mixology paste into the hopper.
 	 * - A finished Mixology potion onto the conveyor.
 	 * - Imbued tephra thrown at Zalcano.
+	 * - Tithe Farm fruit into the sack (the 75th and 100th get a bonus), and a rumour's rare part to a Guild Hunter.
 	 * This is the order it works in:
-	 * 1. It finds where the item is going: Zalcano herself (within ZALCANO_REACH), or the hopper or conveyor (within
+	 * 1. It finds where the item is going: Zalcano herself (within ZALCANO_REACH), or its own station (within
 	 *    STATION_REACH). Any other item isn't a hand-in.
 	 * 2. If the target isn't nearby, it isn't a hand-in either.
 	 * 3. It is, so depositTick is set, which stops anything else from claiming the item.
@@ -6126,6 +6172,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 		LocalPoint into;
 		boolean show;
 		boolean zalcano = itemId == ItemID.ZALCANO_IMBUED_ORE;
+		boolean fruit = Workplaces.isFruit(itemId);
 		if (zalcano)
 		{
 			NPC boss = findNpcById(ZALCANO_REACH, Workplaces::isZalcano);
@@ -6138,6 +6185,18 @@ public class ImmersiveSkillingPlugin extends Plugin
 			GameObject object = findObjectById(STATION_REACH, id -> id == target);
 			into = object == null ? null : object.getLocalLocation();
 			show = config.mixologyEffects();
+		}
+		else if (fruit)
+		{
+			GameObject sack = findObjectById(STATION_REACH, Workplaces::isFruitSack);
+			into = sack == null ? null : sack.getLocalLocation();
+			show = config.titheFarm();
+		}
+		else if (Workplaces.isRumourPart(itemId))
+		{
+			NPC hunter = guildHunter();
+			into = hunter == null ? null : hunter.getLocalLocation();
+			show = config.hunterRumours();
 		}
 		else
 		{
@@ -6163,14 +6222,146 @@ public class ImmersiveSkillingPlugin extends Plugin
 			later.add(new Later(seconds() + TOSS_LANDS,
 				() -> workplace.zalcanoHit(x, y, config.amount().getScale())));
 		}
+		int sack = sackFruit + count;
+		if (fruit && (sackFruit < SACK_BONUS && sack >= SACK_BONUS || sackFruit < SACK_FULL && sack >= SACK_FULL))
+		{
+			int plane = viewOf(player).getPlane();
+			double x = into.getX();
+			double y = into.getY();
+			later.add(new Later(seconds() + TOSS_LANDS,
+				() -> fieldwork.sackBonus(itemId, x, y, plane, seconds(), config.amount().getScale())));
+		}
 		return true;
+	}
+
+	/** Plays what just happened to a Tithe Farm patch, from the object that took the last one's place. */
+	private void tithePatch(GameObject object)
+	{
+		LocalPoint spot = object.getLocalLocation();
+		Fieldwork.Step step = spot == null ? null : fieldwork.changed(spot, object.getId());
+		if (step == null || !effectsOn() || !config.titheFarm() || !near(spot, TITHE_REACH))
+		{
+			return;
+		}
+		useView();
+		// Nothing piles up there.
+		status = Activity.FARMING.getDisplayName();
+		statusCap = 0;
+		refreshPanel();
+		fieldwork.patch(step, object.getId(), spot.getX(), spot.getY(), config.amount().getScale());
+		if (step == Fieldwork.Step.PICKED)
+		{
+			flyToYou(fieldwork.getFruit(), 1, spot, Fieldwork.FRUIT_HEIGHT, client.getTickCount());
+		}
+	}
+
+	/** Shows Tithe Farm fruit, a rumour's rare part or its loot sack. True when it was one, even with effects off. */
+	private boolean fieldGain(int itemId, int count, boolean on, int tick)
+	{
+		if (Workplaces.isFruit(itemId))
+		{
+			// tithePatch() shows it, as the plant goes. Its XP comes on this tick too, maybe after it.
+			matchedXp.put(Skill.FARMING, tick);
+			return true;
+		}
+		Player player = client.getLocalPlayer();
+		LocalPoint at = player.getLocalLocation();
+		if (Workplaces.isLootSack(itemId))
+		{
+			NPC hunter = guildHunter();
+			if (hunter == null)
+			{
+				return false;
+			}
+			markMatched(Skill.HUNTER, tick);
+			if (on && config.hunterRumours())
+			{
+				LocalPoint from = hunter.getLocalLocation();
+				updateStatus(Activity.HUNTER);
+				// The part goes to them first.
+				later.add(new Later(seconds() + TOSS_LANDS, () ->
+				{
+					useView();
+					fieldwork.celebrate(at.getX(), at.getY(), viewOf(client.getLocalPlayer()).getPlane(), seconds(),
+						config.amount().getScale());
+					flyToYou(itemId, count, from, HAND_HEIGHT, client.getTickCount());
+				}));
+			}
+			return true;
+		}
+		// Taken out of the bank, it's no catch.
+		if (!Workplaces.isRumourPart(itemId) || isBanking())
+		{
+			return false;
+		}
+		if (on && config.hunterRumours())
+		{
+			LocalPoint seen = station(Activity.HUNTER, null, null);
+			LocalPoint from = seen == null ? at : seen;
+			int plane = viewOf(player).getPlane();
+			String name = itemName(itemId);
+			useView();
+			updateStatus(Activity.HUNTER);
+			fieldwork.partFound(itemId, name, from.getX(), from.getY(), hand(at), plane, seconds(),
+				config.amount().getScale());
+			if (config.itemPops())
+			{
+				overlay.addPop(new EffectsOverlay.Pop(itemId, "+" + count + " " + name, from.getX(), from.getY(), plane,
+					seconds()).moment(Fieldwork.GUILD_GOLD));
+			}
+		}
+		return true;
+	}
+
+	/** The Guild Hunter you're dealing with: the one you're talking to, or else the nearest. None at the bank. */
+	private NPC guildHunter()
+	{
+		Actor other = client.getLocalPlayer().getInteracting();
+		if (isBanking())
+		{
+			return null;
+		}
+		return other instanceof NPC && Workplaces.isGuildHunter(((NPC) other).getId()) ? (NPC) other
+			: findNpcById(STATION_REACH, Workplaces::isGuildHunter);
+	}
+
+	/** Whether the bank is open. What comes and goes then is neither a find nor a hand-in. */
+	private boolean isBanking()
+	{
+		return client.getWidget(InterfaceID.BANKMAIN, 0) != null;
+	}
+
+	/** Notices that you're in a fight, by your hits on others. Being hit doesn't: a failed pickpocket hurts, too. */
+	@Subscribe
+	public void onHitsplatApplied(HitsplatApplied event)
+	{
+		safely("onHitsplatApplied", () ->
+		{
+			Actor target = event.getActor();
+			if (event.getHitsplat().isMine() && target != client.getLocalPlayer() && target.getCombatLevel() > 0)
+			{
+				foughtTick = client.getTickCount();
+			}
+		});
+	}
+
+	/** Whether effects hold back because you're fighting. The storm at Tempoross isn't a fight. */
+	private boolean isQuiet()
+	{
+		return config.quietInCombat() && client.getTickCount() - foughtTick < FIGHT_TICKS && !atTempoross();
+	}
+
+	/** Whether a kind of work shows its item pops. */
+	private boolean popsFor(Activity activity)
+	{
+		return config.itemPops() && !config.hiddenPops().contains(activity);
 	}
 
 	/**
 	 * WHAT: Flies an item from a minigame station to your hands.
 	 * FUNCTION: toss() throws the item from the station (starting fromZ above the ground) to your hands, with a glint
 	 * and a "+N" pop that has the item's name.
-	 * Called from minigameGain() and mixologyGain().
+	 * Called from minigameGain(), mixologyGain(), tithePatch() and fieldGain().
 	 * WHY: Every minigame reward flies the same way, so the code lives in one place.
 	 * PRE: Client thread; you are logged in. from is not null.
 	 * POST: Props, particles and a pop may be added.
@@ -6187,7 +6378,7 @@ public class ImmersiveSkillingPlugin extends Plugin
 	/**
 	 * WHAT: Marks a skill's latest XP drop as "already shown".
 	 * FUNCTION: If that skill gave you XP within MATCH_TICKS of this tick, it writes that XP drop's tick into
-	 * matchedXp. Called from workplaceXp() (the lava boulder and Zalcano rocks), minigameGain() and clueFind().
+	 * matchedXp. Called from workplaceXp() (lava boulder, Zalcano rocks), minigameGain(), fieldGain() and clueFind().
 	 * WHY: The log basket and bag fallback replay your last item for any XP drop nothing else showed. Items handled by
 	 * the minigame and lucky-find code skip normal matching, so without this note the XP would look unshown and your
 	 * last item would be replayed on top.
@@ -6241,6 +6432,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 	 * 6. The agitator.
 	 * 7. The alembic.
 	 * 8. A Sepulchre coffin.
+	 * 9. A Tithe Farm patch being watered.
+	 * 10. A Hunters' Rumour's rare part.
 	 * It does nothing if you're not logged in or effects are off.
 	 * WHY: So you can see these effects without travelling to each minigame.
 	 * PRE: Any thread; it hops over to the client thread itself.
@@ -6286,6 +6479,13 @@ public class ImmersiveSkillingPlugin extends Plugin
 					break;
 				case "alembic":
 					workplace.machine(Workplaces.Machine.ALEMBIC, x, y, amount);
+					break;
+				case "tithe":
+					fieldwork.patch(Fieldwork.Step.WATERED, ObjectID.HOSIDIUS_TITHE_A_3_WET, x, y, amount);
+					break;
+				case "rumour":
+					fieldwork.partFound(ItemID.HG_KEBBITTUFT, itemName(ItemID.HG_KEBBITTUFT), x, y, hand(at),
+						viewOf(player).getPlane(), seconds(), amount);
 					break;
 				default:
 					workplace.coffin(x, y, amount);
@@ -6636,6 +6836,8 @@ public class ImmersiveSkillingPlugin extends Plugin
 				forceRare = false;
 				return;
 			}
+			// You asked to see it, so a fight doesn't hold it back.
+			foughtTick = -FIGHT_TICKS;
 			switch (activity)
 			{
 				case WOODCUTTING:

@@ -44,8 +44,10 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -254,7 +256,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 		titles.add(bold(PLUGIN_TITLE, TEXT_COLOUR));
 		titles.add(small("Visual only. Only you can see it.", SUBTLE_COLOUR));
 		header.add(titles, BorderLayout.CENTER);
-		header.add(toggle("enabled", config::enabled), BorderLayout.EAST);
+		header.add(toggle(config::enabled, () -> configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP,
+			"enabled", !config.enabled())), BorderLayout.EAST);
 		stack.add(header);
 		stack.add(lookButton());
 
@@ -377,8 +380,10 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Zalcano", "zalcanoEffects", config::zalcanoEffects),
 			row("Mastering Mixology", "mixologyEffects", config::mixologyEffects),
 			row("Sepulchre coffins", "sepulchreLoot", config::sepulchreLoot),
-			button("Preview minigame", "Each press plays the next: boulder, Zalcano, Mixology machines, coffin",
-				plugin::previewMinigame),
+			row("Tithe Farm", "titheFarm", config::titheFarm),
+			row("Hunters' Rumours", "hunterRumours", config::hunterRumours),
+			button("Preview minigame", "Each press plays the next: boulder, Zalcano, Mixology machines, coffin, Tithe "
+				+ "Farm, rumour", plugin::previewMinigame),
 			button("Preview Foundry", "Plays a trip hammer strike in front of you", plugin::previewFoundry),
 			button("Preview at your feet", "Plays a pay-dirt hand-in where you stand", plugin::previewDeposit)));
 
@@ -400,6 +405,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 		general.add(segmented("Pops appear", "popPlace", ImmersiveSkillingConfig.PopPlace.values(), config::popPlace));
 		general.add(row("Pop icon", "popIcon", config::popIcon));
 		general.add(row("Pop text", "popText", config::popText));
+		general.add(row("Quiet in combat", "quietInCombat", config::quietInCombat));
 		general.add(segmented("Effect amount", "amount", ImmersiveSkillingConfig.Amount.values(), config::amount));
 		general.add(row("Ground rings", "groundRings", config::groundRings));
 		general.add(row("Level-up moments", "levelUpMoments", config::levelUpMoments));
@@ -541,8 +547,8 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A skill card with a Preview button at the bottom.
-	 * FUNCTION: Arrays.copyOf(rows, rows.length + 1) makes room for one more row, a "Preview at your feet" button,
-	 * and fold() turns it into a card.
+	 * FUNCTION: The skill's own item pops switch goes under the other switches, a "Preview at your feet" button
+	 * at the bottom, and fold() turns it into a card.
 	 * WHY: Every skill card works the same way, so they're all made here.
 	 * PRE: Swing thread. rows are the card's switches and buttons.
 	 * POST: The card's controls register their refreshers.
@@ -551,11 +557,34 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private RoundPanel skillCard(String title, String what, Activity activity, JComponent... rows)
 	{
-		JComponent[] body = Arrays.copyOf(rows, rows.length + 1);
-		body[rows.length] = button("Preview at your feet",
-			"Plays the effect where you stand, as if you'd just made one",
-			() -> plugin.preview(activity));
-		return fold(title, what, body);
+		List<JComponent> body = new ArrayList<>(Arrays.asList(rows));
+		if (activity != Activity.AGILITY)
+		{
+			// With the other switches, above the preview buttons.
+			body.add((int) body.stream().filter(r -> r instanceof JPanel).count(),
+				activity == Activity.ALCHING ? popRow(activity, Activity.SPELLCASTING) : popRow(activity));
+		}
+		body.add(button("Preview at your feet", "Plays the effect where you stand, as if you'd just made one",
+			() -> plugin.preview(activity)));
+		return fold(title, what, body.toArray(new JComponent[0]));
+	}
+
+	/** The switch for a skill's own item pops. */
+	private JPanel popRow(Activity... kinds)
+	{
+		List<Activity> all = Arrays.asList(kinds);
+		JPanel r = row("Item pops", () -> !config.hiddenPops().containsAll(all), () ->
+		{
+			Set<Activity> hidden = new HashSet<>(config.hiddenPops());
+			if (!hidden.addAll(all))
+			{
+				// They were all hidden already.
+				hidden.removeAll(all);
+			}
+			configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, "hiddenPops", hidden);
+		});
+		r.setToolTipText("Item pops under General has to be on too");
+		return r;
 	}
 
 	/** The button that switches between the HD look and the original one. */
@@ -770,6 +799,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 			row("Hot metal", "hotMetal", config::hotMetal),
 			row("Ingredients fly in", "smithIngredients", config::smithIngredients),
 			row("Sparks and embers", "forgeSparks", config::forgeSparks),
+			popRow(Activity.SMELTING, Activity.SMITHING),
 			previews);
 	}
 
@@ -919,7 +949,7 @@ class ImmersiveSkillingPanel extends PluginPanel
 
 	/**
 	 * WHAT: A setting row: its name and its switch.
-	 * FUNCTION: The label goes on the left (BorderLayout.CENTER) and toggle(key, value) on the right (EAST).
+	 * FUNCTION: The label goes on the left (BorderLayout.CENTER) and its switch on the right (EAST).
 	 * WHY: The most common control in the panel.
 	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
 	 * POST: The switch registers its refresher.
@@ -928,24 +958,30 @@ class ImmersiveSkillingPanel extends PluginPanel
 	 */
 	private JPanel row(String label, String key, BooleanSupplier value)
 	{
+		return row(label, value,
+			() -> configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, !value.getAsBoolean()));
+	}
+
+	/** A label with a switch that saves in its own way. */
+	private JPanel row(String label, BooleanSupplier value, Runnable flip)
+	{
 		JPanel r = new JPanel(new BorderLayout(ROW_GAP, 0));
 		r.setOpaque(false);
 		r.add(small(label, MUTED_COLOUR), BorderLayout.CENTER);
-		r.add(toggle(key, value), BorderLayout.EAST);
+		r.add(toggle(value, flip), BorderLayout.EAST);
 		return r;
 	}
 
 	/**
 	 * WHAT: An on/off switch tied to a setting.
-	 * FUNCTION: Clicking it calls configManager.setConfiguration(CONFIG_GROUP, key, !value.getAsBoolean()), saving the
-	 * opposite of what it is now, then refresh(). Its refresher keeps it showing the real value.
+	 * FUNCTION: Clicking it runs flip, which saves the setting, then refresh(). Its refresher shows the real value.
 	 * WHY: Writing straight to RuneLite's settings means the panel and the settings screen always agree.
-	 * PRE: Swing thread. key is the setting's key name; value reads its current value.
+	 * PRE: Swing thread. flip saves the opposite of value, which reads the setting.
 	 * POST: The switch registers its refresher.
 	 * RETURN: the switch
 	 * THROWS: Nothing.
 	 */
-	private JComponent toggle(String key, BooleanSupplier value)
+	private JComponent toggle(BooleanSupplier value, Runnable flip)
 	{
 		Toggle t = new Toggle();
 		t.setToolTipText("Turn on or off");
@@ -963,9 +999,9 @@ class ImmersiveSkillingPanel extends PluginPanel
 			@Override
 			public void mouseReleased(MouseEvent e)
 			{
-				guarded(key, () ->
+				guarded("a switch", () ->
 				{
-					configManager.setConfiguration(ImmersiveSkillingConfig.CONFIG_GROUP, key, !value.getAsBoolean());
+					flip.run();
 					refresh();
 				});
 			}

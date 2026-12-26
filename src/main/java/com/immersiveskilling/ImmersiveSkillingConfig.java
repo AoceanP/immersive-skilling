@@ -24,6 +24,8 @@
  */
 package com.immersiveskilling;
 
+import java.util.Collections;
+import java.util.Set;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -1149,6 +1151,32 @@ public interface ImmersiveSkillingConfig extends Config
 	default boolean itemPops()
 	{
 		return true;
+	}
+
+	/** The skills that show no item pops. Kept as the ones that are off, so new skills start with theirs on. */
+	@ConfigItem(
+		keyName = "hiddenPops",
+		name = "Hide pops for",
+		description = "Skills that show no item pops. Ctrl-click to choose more than one",
+		section = generalSection,
+		position = 26
+	)
+	default Set<Activity> hiddenPops()
+	{
+		return Collections.emptySet();
+	}
+
+	/** Whether effects hold back while you fight. */
+	@ConfigItem(
+		keyName = "quietInCombat",
+		name = "Quiet in combat",
+		description = "No skill effects in a fight, such as when you alch or bury bones. Minigame hand-ins still show",
+		section = generalSection,
+		position = 27
+	)
+	default boolean quietInCombat()
+	{
+		return false;
 	}
 
 	/**
@@ -2678,6 +2706,32 @@ public interface ImmersiveSkillingConfig extends Config
 		position = 70
 	)
 	default boolean sepulchreLoot()
+	{
+		return true;
+	}
+
+	/** The switch for the Tithe Farm. */
+	@ConfigItem(
+		keyName = "titheFarm",
+		name = "Tithe Farm",
+		description = "Soil, water, growing plants, and fruit that flies to you and into the sack",
+		section = minigameSection,
+		position = 71
+	)
+	default boolean titheFarm()
+	{
+		return true;
+	}
+
+	/** The switch for Hunters' Rumours. */
+	@ConfigItem(
+		keyName = "hunterRumours",
+		name = "Hunters' Rumours",
+		description = "A moment for the rare part you were sent for, and for the loot sack you get for it",
+		section = minigameSection,
+		position = 72
+	)
+	default boolean hunterRumours()
 	{
 		return true;
 	}
